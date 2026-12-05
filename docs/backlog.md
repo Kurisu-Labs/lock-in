@@ -2,21 +2,21 @@
 
 Status kerja terkini ada di [GitHub Issues](https://github.com/Kurisu-Labs/lock-in/issues). Dokumen ini menyimpan pemetaan pekerjaan awal dan kriteria penerimaannya.
 
-Status mengikuti alur **Backlog → Ready → In progress → Review → Done**. Gunakan branch pendek per issue. A menangani protocol dan settlement. B menangani app dan pilot. Keduanya menyetujui perubahan kontrak HTTP dan IDL.
+Status mengikuti alur **Backlog → Ready → In progress → Review → Done**. Gunakan branch pendek per issue. Rakha (A) menangani protocol dan settlement. Arya (B) menangani app dan pilot. Keduanya menyetujui perubahan kontrak HTTP dan IDL.
 
 | ID | Issue | Pemilik | Dependensi |
 | --- | --- | --- | --- |
-| [A0](#a0--bootstrap-repo-kontrak-dan-tracker) | [#1](https://github.com/Kurisu-Labs/lock-in/issues/1) | A + B | — |
-| [A1](#a1--registry-permit-lock-dan-settlement-lulus) | [#2](https://github.com/Kurisu-Labs/lock-in/issues/2) | A | A0 |
-| [A2](#a2--gagal-mundur-banding-timeout-dan-recovery) | [#3](https://github.com/Kurisu-Labs/lock-in/issues/3) | A | A1 |
-| [A3](#a3--course-rules-dan-dashboard-mock) | [#4](https://github.com/Kurisu-Labs/lock-in/issues/4) | B | A0 |
-| [A4](#a4--sesi-submission-dan-integrasi-idl) | [#5](https://github.com/Kurisu-Labs/lock-in/issues/5) | B | A0, A3, IDL A1/A2 untuk transaksi |
-| [A5](#a5--integrasi-devnet-dan-dry-run) | [#6](https://github.com/Kurisu-Labs/lock-in/issues/6) | A + B | A1–A4 |
-| [A6](#a6--pilot-manual-dan-evaluasi) | [#7](https://github.com/Kurisu-Labs/lock-in/issues/7) | B, dibantu A | Persiapan dari A0, cohort devnet setelah A5 |
+| [A0](#a0--bootstrap-repo-kontrak-dan-tracker) | [#1](https://github.com/Kurisu-Labs/lock-in/issues/1) | Rakha + Arya | — |
+| [A1](#a1--registry-permit-lock-dan-settlement-lulus) | [#2](https://github.com/Kurisu-Labs/lock-in/issues/2) | Rakha (A) | A0 |
+| [A2](#a2--gagal-mundur-banding-timeout-dan-recovery) | [#3](https://github.com/Kurisu-Labs/lock-in/issues/3) | Rakha (A) | A1 |
+| [A3](#a3--course-rules-dan-dashboard-mock) | [#4](https://github.com/Kurisu-Labs/lock-in/issues/4) | Arya (B) | A0 |
+| [A4](#a4--sesi-submission-dan-integrasi-idl) | [#5](https://github.com/Kurisu-Labs/lock-in/issues/5) | Arya (B) | A0, A3, IDL A1/A2 untuk transaksi |
+| [A5](#a5--integrasi-devnet-dan-dry-run) | [#6](https://github.com/Kurisu-Labs/lock-in/issues/6) | Rakha + Arya | A1–A4 |
+| [A6](#a6--pilot-manual-dan-evaluasi) | [#7](https://github.com/Kurisu-Labs/lock-in/issues/7) | Arya (B), dibantu Rakha (A) | Persiapan dari A0, cohort devnet setelah A5 |
 
 ## A0 — Bootstrap repo, kontrak, dan tracker
 
-**Pemilik:** A + B · **Dependensi:** —
+**Pemilik:** Rakha + Arya · **Dependensi:** —
 
 **Hasil:** Peserta A dan B punya titik mulai lokal yang sama dengan OpenAPI dan fixture tervalidasi.
 
@@ -29,7 +29,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A1 — Registry, permit, lock, dan settlement lulus
 
-**Pemilik:** A · **Dependensi:** A0
+**Pemilik:** Rakha (A) · **Dependensi:** A0
 
 **Hasil:** Learner berizin mengunci pokok token tes dan menerima refund penuh saat lulus.
 
@@ -42,7 +42,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A2 — Gagal, mundur, banding, timeout, dan recovery
 
-**Pemilik:** A · **Dependensi:** A1
+**Pemilik:** Rakha (A) · **Dependensi:** A1
 
 **Hasil:** Semua jalur final untuk cohort uji dapat dijalankan lewat program dengan tujuan transfer tetap.
 
@@ -55,7 +55,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A3 — Course, rules, dan dashboard mock
 
-**Pemilik:** B · **Dependensi:** A0, paralel dengan A1
+**Pemilik:** Arya (B) · **Dependensi:** A0, paralel dengan A1
 
 **Hasil:** Demo lokal English-first untuk satu course, rubrik, layar rules, dan progres.
 
@@ -67,7 +67,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A4 — Sesi, submission, dan integrasi IDL
 
-**Pemilik:** B · **Dependensi:** A0 dan A3, transaksi terintegrasi menunggu IDL A1/A2
+**Pemilik:** Arya (B) · **Dependensi:** A0 dan A3, transaksi terintegrasi menunggu IDL A1/A2
 
 **Hasil:** App menggunakan wallet learner, API privat, PostgreSQL, dan state chain terverifikasi.
 
@@ -80,7 +80,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A5 — Integrasi devnet dan dry run
 
-**Pemilik:** A + B · **Dependensi:** A1–A4
+**Pemilik:** Rakha + Arya · **Dependensi:** A1–A4
 
 **Hasil:** Satu cohort uji lulus dry run learner dan operator dengan saldo yang direkonsiliasi.
 
@@ -92,7 +92,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 
 ## A6 — Pilot manual dan evaluasi
 
-**Pemilik:** B, dibantu A · **Dependensi:** Persiapan dan uji pemahaman rules dapat dimulai dari A0. Cohort devnet menunggu A5.
+**Pemilik:** Arya (B), dibantu Rakha (A) · **Dependensi:** Persiapan dan uji pemahaman rules dapat dimulai dari A0. Cohort devnet menunggu A5.
 
 **Hasil:** Tim punya bukti adopsi, completion, biaya operasi, dan kemauan membayar untuk keputusan tahap lanjut.
 
