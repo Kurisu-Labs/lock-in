@@ -36,31 +36,38 @@ Lock-In adalah aplikasi komitmen belajar (*Commitment as a Service / CaaS*) berb
 
 ### 2.1 Sitemap & User Journey End-to-End
 
+Arsitektur route dirancang mengikuti bentuk produk **multi-course** penuh (`/` → `/courses` → `/courses/[slug]` → `/courses/[slug]/rules` + `/dashboard` berbasis daftar kelas), sementara data Phase A secara jujur hanya menayangkan **1 kelas pilot aktif (`Solana Foundations`)** dari `GET /v1/course`. Route `/rules` dipertahankan sebagai *redirect* ke `/courses/solana-foundations/rules`.
+
 ```mermaid
 flowchart TD
-    Home["/ (Landing & Cohort Overview)"]
-    Course["/courses/solana-foundations (Curriculum, Practice Quiz, Rubric & Graded Submit)"]
-    Rules["/rules (Pre-Lock Policy Disclosures & Commitment Lock)"]
-    Dash["/dashboard (Learner Commitment Command Center)"]
+    Home["/ (Product Home & Deposit Overview)"]
+    Catalog["/courses (Course Catalog — 1 Active Pilot Class)"]
+    Course["/courses/[slug] (Course Workspace: Lessons, Practice Quiz, Passing Guide & Submit)"]
+    Rules["/courses/[slug]/rules (Per-Course Rules & Deposit Lock)"]
+    LegacyRules["/rules (Redirect to active course rules)"]
+    Dash["/dashboard (My Progress — Multi-Course List)"]
 
-    AuthModal["Modal: Connect Phantom & Sign Challenge"]
-    LockModal["Modal: Confirm Lock 20.00 Test USDC"]
-    WithdrawModal["Modal: Request Withdrawal (Danger Confirm)"]
-    AppealModal["Modal: Submit Appeal + Private Evidence"]
+    AuthModal["Modal: Sign In with Phantom"]
+    LockModal["Modal: Confirm Deposit Lock"]
+    WithdrawModal["Modal: Leave Class Early (Danger Confirm)"]
+    AppealModal["Modal: Request Review Appeal"]
 
-    Home -->|"Review rules & commitment"| Rules
-    Home -->|"Preview course & practice quiz"| Course
-    Home -->|"Open dashboard"| Dash
+    Home -->|"Browse courses"| Catalog
+    Home -->|"My progress"| Dash
+    Catalog -->|"Open course"| Course
+    Catalog -->|"Rules & deposit"| Rules
+    LegacyRules -.->|"Server redirect"| Rules
+    Course -->|"Rules & deposit"| Rules
 
     Rules -->|"Not signed in"| AuthModal
     Dash -->|"Not signed in (401)"| AuthModal
     AuthModal -->|"Session cookie active"| Rules
     AuthModal -->|"Session cookie active"| Dash
 
-    Rules -->|"Eligible + checkboxes accepted"| LockModal
+    Rules -->|"Eligible + 3 confirmations"| LockModal
     LockModal -->|"openCommitment tx confirmed"| Dash
 
-    Dash -->|"ACTIVE: Go to course & submit"| Course
+    Dash -->|"ACTIVE: Continue course / Submit retake"| Course
     Course -->|"POST /v1/me/submissions (201/200)"| Dash
     Dash -->|"ACTIVE before deadline"| WithdrawModal
     WithdrawModal -->|"requestWithdrawal tx confirmed"| Dash
@@ -68,7 +75,7 @@ flowchart TD
     Dash -->|"PROVISIONAL_FAIL before appealClosesAt"| AppealModal
     AppealModal -->|"appeal tx confirmed"| Dash
 
-    Dash -->|"FINAL (Relayer offline or manual claim)"| Settle["settleCommitment tx (Refund / Slash)"]
+    Dash -->|"FINAL (Auto relayer or manual claim)"| Settle["settleCommitment tx (Refund / Slash)"]
     Settle -->|"Confirmed on Devnet"| Dash
 ```
 
@@ -169,33 +176,35 @@ flowchart LR
 
 ## 3. Peta Halaman & Arsitektur Route (`apps/web/app/`)
 
-Aplikasi Phase A sengaja dibatasi pada **4 halaman utama learner** + **Global App Shell** + **4 Modal Interaktif** + **1 Dev Scenario Drawer (khusus mode mock A3)**. Tidak ada halaman ekstra atau link navigasi mati (selaras `antislop` R-24 & C-3).
+Aplikasi Phase A memakai arsitektur produk **multi-course** (`5 route aktif` + `1 redirect kompatibilitas`) + **Global App Shell** + **4 Modal Interaktif** + **1 Dev Scenario Drawer (khusus mode mock A3)**. Di Phase A, katalog hanya berisi **1 course nyata** (`Solana Foundations`) tanpa kartu kursus palsu (selaras `antislop` R-17, R-24, & R-38).
 
 | Route | File Next.js | Peran Utama | Akses | Notch Tab Hero (`DESIGN.md`) |
 | :--- | :--- | :--- | :--- | :---: |
-| `/` | `apps/web/app/page.tsx` | Landing & ringkasan cohort aktif | Publik | Ya (Landing Hero) |
-| `/rules` | `apps/web/app/rules/page.tsx` | Pengungkapan penuh aturan, preview dana, & eksekusi lock | Publik (baca); Wallet + Permit (lock) | Tidak |
-| `/courses/solana-foundations` | `apps/web/app/courses/solana-foundations/page.tsx` | Materi course, *practice quiz*, rubrik, & form *graded submission* | Publik (materi, practice, rubrik); `ACTIVE` (submit) | Ya (Course Hero) |
-| `/dashboard` | `apps/web/app/dashboard/page.tsx` | Pusat kendali status commitment, countdown, withdraw, appeal, timeout, & settlement | Wallet Sign-In (menampilkan prompt connect bila `401`) | Tidak (Shell 8+4) |
+| `/` | `apps/web/app/page.tsx` | Pengenalan produk Lock-In & cara kerja deposit studi (tanpa terikat 1 course) | Publik | Ya (Landing Hero) |
+| `/courses` | `apps/web/app/courses/page.tsx` | Katalog kelas tersedia (`PUBLISHED_COURSES`, saat ini 1 kelas pilot aktif) | Publik | Tidak |
+| `/courses/[slug]` | `apps/web/app/courses/[slug]/page.tsx` | Workspace per kelas: materi, *practice quiz*, passing guide, & form *submit work* | Publik (materi, practice, guide); `ACTIVE` (submit) | Ya (Course Hero) |
+| `/courses/[slug]/rules` | `apps/web/app/courses/[slug]/rules/page.tsx` | Aturan deposit, jadwal, pengungkapan kontrak, & eksekusi lock untuk kelas terpilih | Publik (baca); Wallet + Permit (lock) | Tidak (Shell 8+4) |
+| `/rules` | `apps/web/app/rules/page.tsx` | *Server redirect* menuju `/courses/solana-foundations/rules` agar tautan lama tidak 404 | Publik | Tidak |
+| `/dashboard` | `apps/web/app/dashboard/page.tsx` | `My Progress` berbasis daftar kelas aktif (`getEnrolledCourses`), countdown, withdraw, appeal, & refund | Wallet Sign-In (prompt sign-in bila `401`) | Tidak (Shell 8+4) |
 
 ---
 
 ## 4. Global App Shell, Modal & Dev Tooling (`apps/web/app/layout.tsx` & `_components/`)
 
-Komponen berikut hadir lintas halaman dan wajib memegang aturan [DESIGN.md](../DESIGN.md) (`Dial: ENERGY 2 / RHYTHM 2 / MOTION 2`):
+Komponen berikut hadir lintas halaman dan wajib memegang aturan [DESIGN.md](../DESIGN.md) (`Dial: ENERGY 2 / RHYTHM 2 / MOTION 2`) serta bahasa Inggris non-teknis yang ramah pengguna awam:
 
 ### 4.1 Global Persistent Shell
 1. **Pre-Paint Theme Script (`<head>`):** Membaca `localStorage` / `prefers-color-scheme` sebelum *first paint* agar dark mode ("Late-night study") tidak pernah berkedip terang.
 2. **Skip Link (`Skip to main content`):** Target keyboard pertama menuju `#main-content`.
-3. **Persistent Environment Strip:** Baris tipis permanen di paling atas pada setiap route berlabel **`Test USDC · Devnet`** (role status `warning` dengan ikon + teks, bukan warna saja). Pada mode simulasi A3 (`LOCKIN_MODE=mock`), tambahkan penanda jujur `Local simulation`.
+3. **Persistent Environment Strip:** Baris tipis permanen di atas `--bezel` berlabel **`Test USDC · Devnet`** + keterangan singkat `Practice mode, no real money`.
 4. **Top Navigation Header (1 baris di desktop maupun mobile 390px):**
-   - **Kiri:** Wordmark **`LOCK-IN`** dengan motif *latch cut* (`aria-label="Lock-In"`, mask hilang saat `forced-colors: active`).
-   - **Tengah (Desktop):** 4 tautan nyata saja: `Overview` (`/`), `Rules` (`/rules`), `Course` (`/courses/solana-foundations`), `Dashboard` (`/dashboard`). Status aktif ditandai warna `--maroon` + bobot + garis indikator (bukan warna saja).
+   - **Kiri:** Wordmark **`LOCK-IN`** (`Archivo` lebar 120%, tanpa garis potong/strikethrough agar terbaca jelas).
+   - **Tengah (Desktop):** 3 tautan utama yang nyata: `Home` (`/`), `Courses` (`/courses`), `My Progress` (`/dashboard`). Status aktif ditandai warna `--maroon` + bobot + garis bawah.
    - **Kanan:**
-     - **Wallet Chip:** Menampilkan status `Disconnected` (chip tenang, bukan primary CTA di halaman dashboard disconnected), `Connecting` (spinner), `Connected` dengan dot status + alamat **Solana Base58** disingkat mis. `AG9Z…JDWM` (mono, `white-space: nowrap`, **bukan** prefix `0x` EVM seperti typo kecil di `DESIGN.md` L127) + tombol salin alamat, atau `Wrong network` (danger outline + `Switch to Devnet`).
-     - **Light / Dark Theme Toggle:** Tombol ber-`aria-label`, kedua tema terverifikasi kontrasnya.
+     - **Account / Wallet Chip:** `Sign in` (saat belum masuk, tanpa titik dekoratif), alamat **Solana Base58** disingkat mis. `AG9Z...JDWM` (dengan indikator hijau saat tersambung + tombol salin alamat di desktop), atau `Switch network` (danger outline bila salah jaringan).
+     - **Light / Dark Theme Toggle:** Tombol ber-`aria-label` (pindah ke Mobile Menu Sheet pada `<768px` agar header 390px tidak meluber).
      - **Mobile Menu Trigger (<768px):** Membuka *navigation sheet* (Escape menutup, fokus kembali ke trigger, target sentuh min 44px).
-5. **Minimal Footer:** Hanya tautan yang benar-benar ada (navigasi 4 route utama, keterangan `Solana Devnet pilot · No real funds`, dan versi rubrik aktif dari `GET /v1/course`). Tanpa 4 kolom template palsu.
+5. **Minimal Footer:** Hanya 3 tautan navigasi nyata (`Home`, `Courses`, `My Progress`) dan catatan `Pilot test mode · No real money`. Tanpa 4 kolom template palsu.
 
 ### 4.2 Empat Modal Global (Focus-Trapped, Esc & Backdrop Close)
 | Modal | Dipicu Dari | Isi Wajib | Aksi & Gaya Tombol |
@@ -220,144 +229,59 @@ Komponen berikut hadir lintas halaman dan wajib memegang aturan [DESIGN.md](../D
 
 ## 5. Spesifikasi Detail Per Halaman
 
-> **Aturan Umum Copy & Data (Berlaku di Semua 4 Halaman):**
-> - Seluruh teks UI berbahasa **Inggris** (English-first), lugas, sudut pandang orang kedua (*"you"*), tanpa *em dash* (`—`), tanpa emoji dekoratif, tanpa buzzword AI, tanpa testimoni atau statistik palsu.
+> **Aturan Umum Copy & Data (Berlaku di Semua Halaman):**
+> - Seluruh teks UI berbahasa **Inggris** (English-first), lugas, non-teknis (hindari jargon *on-chain*, *escrow*, *PDA*, *bps* di teks utama; detail teknis masuk `<details>`), sudut pandang orang kedua (*"you"*), tanpa *em dash* (`—`), tanpa pil eyebrow di atas `<h1>`, tanpa testimoni atau kursus palsu.
 > - **Semua angka uang, bps, attempt, dan durasi** wajib ditarik dari data `GET /v1/course` / `SETTLEMENT_POLICY` dan diformat dengan `BigInt` (`formatUsdcAmount`) + `JetBrains Mono` + `tabular-nums` + `white-space: nowrap`.
-> - **Semua deadline** wajib menampilkan **waktu lokal browser + timestamp UTC eksak** (contoh: `Jan 15, 2027, 07:00 WIB (2027-01-15T00:00:00Z)`).
+> - **Semua deadline di UI utama** memakai format hari & jam yang ramah dibaca (contoh: `Fri, Jan 15 · 07:00`, bukan string mentah `UTC 2027-01-01T00:00:00Z`), dengan `<time dateTime={iso}>` dan waktu UTC di dalam panel *Technical details*.
 > - Maksimal **1 primary CTA** (`--maroon`) dan maksimal **1 aksen brass** (`--brass`) per layar.
 
 ---
 
-### Halaman 1: `/` — Landing & Cohort Overview
+### Halaman 1: `/` — Product Home & Deposit Overview
 
 - **File:** `apps/web/app/page.tsx`
-- **Pekerjaan Utama Halaman:** Menjelaskan secara jujur apa itu Lock-In Pilot, menampilkan ringkasan kebijakan cohort aktif, dan mengarahkan learner ke `/rules` (sebelum mengunci) atau `/courses/solana-foundations` (untuk melihat materi lebih dulu).
-- **Sumber Data:** `GET /v1/course` (fixture: `course`), opsional cek status sesi untuk menyesuaikan CTA sekunder ke `/dashboard`.
-- **Layout (`DESIGN.md`):** Panel-panel membulat (`28px` desktop / `20px` mobile) mengapung di atas `--bezel`. Hero panel memakai `--hero-grad` dan **Notch Tab** di atas, diikuti garis *latch line* 2px maroon. Ritme seksi bervariasi (tidak mengulang pola kartu seragam).
-
-#### Konten Per Section di `/`
-1. **Hero Panel (dengan Notch Tab):**
-   - Headline `display-xl` (`Archivo` stretch 112–125%), dengan satu kata kunci memakai motif *latch cut* (contoh: `Finish your Solana course, backed by escrow.`).
-   - Subheadline singkat dan jujur: menjelaskan cohort undangan Devnet memakai `Test USDC`, tanpa uang nyata, dengan rubrik & jalur banding tetap.
-   - **Primary CTA (satu-satunya tombol maroon terisi):** `Review rules & commit` → `/rules`.
-   - **Secondary CTA (outline):** `Preview course & practice quiz` → `/courses/solana-foundations`.
-   - **Cohort Snapshot Strip (data asli dari `GET /v1/course`, bukan stat palsu):** Nama course (`Solana Foundations`), pokok stake (`20.00 Test USDC`), batas enrollment & deadline course (lokal + UTC), dan status enrollment (`Open` / `Paused`).
-2. **Alur Komitmen Nyata (Commit Flow Strip — 3 fase faktual Lock-In):**
-   - *(Catatan R-05/R-37: hindari bentuk template 3 kartu ikon bulat 1-2-3 yang identik; gunakan strip ledger bernomor gelap `--ink` pill sesuai `DESIGN.md` §6 yang memetakan alur nyata protocol)*:
-     1. **Read rules & lock escrow** — Hubungkan Phantom Devnet, tinjau rubrik & konsekuensi dana, lalu kunci `20.00 Test USDC` ke vault on-chain.
-     2. **Complete modules & submit work** — Pelajari materi, kerjakan *practice quiz*, lalu kirim jawaban quiz + tautan artefak HTTPS sebelum cutoff (termasuk 1 retake bila tersedia).
-     3. **Verify, appeal if needed, & settle** — Reviewer memeriksa dalam 48 jam. Gagal bersifat sementara selama 72 jam untuk banding ke reviewer berbeda. Settlement berjalan otomatis via relayer atau lewat klaim manual.
-3. **Settlement Outcome Preview Table (dari `cohort.openingPreview`):**
-   - Tabel jelas 4 kolom: `Outcome` | `Refund to your wallet` | `Slashed amount` | `Condition`
-   - Baris `PASS`: `20.00 Test USDC` | `0.00 Test USDC` | Submission meets published rubric (`solana-foundations-v1`).
-   - Baris `FAIL (after appeal window)`: `10.00 Test USDC` | `10.00 Test USDC` (`50%`) | Cutoff missed, withdrawal with failing work, or appeal upheld.
-   - Baris `CANCELLED (timeout / incident)`: `20.00 Test USDC` | `0.00 Test USDC` | Initial review (>48h), appeal review (>72h), or operator incident cancellation.
-   - Di mobile (390px): tabel berubah menjadi baris label/nilai bertumpuk tanpa memotong angka.
-4. **Active Course Preview Panel:**
-   - Judul (`course.title`), deskripsi (`course.description`), versi rubrik (`course.rubricVersion`), ringkasan cakupan modul, dan link langsung `Open course workspace` → `/courses/solana-foundations`.
-
-#### State yang Wajib Ditangani di `/`
-- **Loading:** Skeleton terstruktur untuk hero snapshot & tabel outcome (menyebut *"Loading active cohort policy..."*).
-- **Course 404 (`COHORT_NOT_FOUND`):** Empty state jujur: *"No cohort is currently published for enrollment."*
-- **Error 503 (`TEMPORARILY_UNAVAILABLE`):** Banner error jelas dengan tombol `Retry`.
-- **Enrollment Paused (`cohort.enrollmentPaused === true`):** Badge netral/warning jelas *"Enrollment paused"* pada snapshot cohort; CTA tetap mengarah ke `/rules` untuk melihat detail status & jalur recovery.
+- **Pekerjaan Utama Halaman:** Memperkenalkan Lock-In di level **produk** (bukan terikat ke 1 course), menjelaskan mekanisme deposit belajar yang dikembalikan penuh saat lulus, dan mengarahkan pengguna ke katalog `/courses`.
+- **Layout (`DESIGN.md`):** 2 panel membulat di atas `--bezel`:
+  1. **Hero Panel (Notch Tab, split asimetris):** Kiri berisi `<h1>Finish what you lock.</h1>`, 1 kalimat penjelasan deposit studi, primary CTA `Browse courses` → `/courses`, dan link tersier `My progress` → `/dashboard`. Kanan berisi *Deposit Slip* umum (`Refundable study deposit`, `100% back on pass`, `0%` platform fee, `1 free retake`, `72 hours appeal window`, tombol `See open courses (1)` → `/courses`).
+  2. **How the Deposit Works (4+8 hairline ledger):** Penjelasan 3 kemungkinan hasil (`Pass before the deadline`, `Miss the deadline or fail`, `Review takes too long`) berbasis rasio kebijakan aktif dari `COURSE_DATA` & `SETTLEMENT_POLICY`.
 
 ---
 
-### Halaman 2: `/rules` — Pre-Lock Rules, Policy Disclosures & Commitment Lock
+### Halaman 2: `/courses` — Course Catalog
 
-- **File:** `apps/web/app/rules/page.tsx`
-- **Pekerjaan Utama Halaman:** Menjadi gerbang kepercayaan sebelum learner menandatangani transaksi `openCommitment`. Learner harus memahami seluruh aturan, risiko, jadwal, dan tujuan dana sebelum mengunci token tes.
-- **Sumber Data:** `GET /v1/course` + `GET /v1/me/commitment` (jika sudah sign-in) + Anchor IDL `openCommitment` (A4) / simulasi lock (A3).
-- **Layout (`DESIGN.md`):** Tanpa notch tab. Layout 2 kolom di desktop (8 kolom rincian aturan & pengungkapan + 4 kolom panel aksi *Eligibility & Lock* yang lengket/terstruktur rapi; 1 kolom di mobile).
-
-#### Konten Per Section di `/rules`
-1. **Page Header:** Judul `h1` (`Commitment Rules & Pre-Lock Disclosure`), versi rubrik aktif (`solana-foundations-v1`), cluster (`devnet`), dan alamat kontrak (`programId`, `cohortAddress`, `testMint` dalam `JetBrains Mono` dengan tombol salin).
-2. **Financial Terms & Settlement Table:**
-   - Pokok stake (`20.00 Test USDC`, 6 desimal), tarif slash (`5000 bps` / 50%), hasil lengkap untuk `PASS`, `FAIL`, dan `CANCELLED`.
-   - **Slash Destination Address:** Menampilkan alamat penerima slash simulasi yang terkunci di policy *(lihat Bagian 7 terkait penambahan field `slashDestination` di OpenAPI; selama A3 mock, ambil dari konstanta policy terpusat dan tandai dengan jelas sebagai alamat simulasi Devnet)*.
-   - **Fee & Bonus Disclosure:** Secara eksplisit menyatakan `Protocol slash fee: 0%`, `Pooled bonus: 0`, dan `Network transaction fee`: jelaskan biaya SOL Devnet saat learner menandatangani lock/withdraw/appeal serta subsidi relayer terbatas untuk settlement (+ klaim manual tetap tersedia).
-3. **Timeline & Boundaries (`<` vs `>=`):**
-   - Enrollment opens (`enrollmentOpensAt`), Enrollment closes (`enrollmentClosesAt`), Course submission deadline (`courseDeadlineAt`) — semuanya dalam **waktu lokal + UTC eksak**.
-   - Aturan ketat batas detik UTC: submission harus diterima **sebelum** (`<`) `cutoffAt`; pengajuan mundur mempercepat `cutoffAt`.
-   - Tenggat review awal (`48 hours`), window pengajuan banding (`72 hours`), dan batas putusan reviewer banding berbeda (`72 hours`), plus hak refund penuh saat timeout.
-4. **Attempts, Withdrawal, Rubric & AI Policy:**
-   - Maksimal `2` attempt (`1` attempt awal + `1` retake setelah attempt pertama gagal pemeriksaan rubrik sebelum cutoff).
-   - `0` grace pass pada pilot.
-   - Aturan mundur: menutup submission baru, bukti yang sudah masuk tetap dinilai, kegagalan tetap memakai tarif slash 50% (tanpa diskon progres).
-   - Aturan penggunaan AI: bantuan AI diizinkan untuk artefak selama memenuhi kriteria rubrik `solana-foundations-v1` yang dipublikasikan.
-   - Tautan langsung ke `Inspect full rubric & try practice quiz` → `/courses/solana-foundations`.
-5. **On-Chain Privacy & Authority Disclosure (`v1.1 §9 & §12`):**
-   - Pengungkapan jujur: jawaban quiz, skor, artefak, dan alasan reviewer disimpan privat off-chain, **tetapi** pola transaksi deposit dan settlement di Solana bersifat publik dan dapat dikaitkan dengan wallet Anda.
-   - Penjelasan singkat peran Verifier (menerbitkan hasil), Reviewer Banding berbeda, Operator (pembatalan insiden / pause enrollment baru), dan Relayer (settlement otomatis).
-6. **Side Panel: Eligibility, Risk Checkboxes & Lock Action:**
-   - **Jika belum connect / `401`:** Menampilkan status `Wallet not connected` + Primary CTA `Connect Phantom to check eligibility`.
-   - **Jika `503`:** Error state eksplisit (*"Cannot verify Devnet eligibility right now"*) + `Retry` (tombol lock nonaktif).
-   - **Jika `canEnroll: false, commitment: null` (`noPermit`):** Status netral `Invite required` — menjelaskan bahwa cohort pilot ini bersifat undangan tertutup dan wallet aktif belum memiliki *EnrollmentPermit* (dengan link ke `/courses/solana-foundations` untuk tetap membaca materi & mencoba *practice quiz*).
-   - **Jika sudah punya `commitment != null`:** Status `Already enrolled` + tombol `Go to your dashboard` → `/dashboard` (mencegah lock ganda).
-   - **Jika `cohort.enrollmentPaused === true`:** Status warning `Enrollment paused` (tombol lock nonaktif).
-   - **Jika `canEnroll: true, commitment: null` (`eligible`):**
-     - 3 kotak centang konfirmasi eksplisit (`<label>` visible + `cursor: pointer`):
-       1. Saya memahami ini adalah cohort pilot `Test USDC · Devnet` tanpa uang nyata.
-       2. Saya memahami aturan deadline (UTC), 50% slash pada gagal final (termasuk mundur dengan hasil gagal), dan jendela banding 72 jam.
-       3. Saya memahami transaksi escrow di Solana bersifat publik dan dapat menampakkan pola settlement wallet saya.
-     - **Primary CTA:** `Lock 20.00 Test USDC` (aktif hanya bila 3 centang terisi → membuka **Modal Confirm Commitment Lock**).
-     - **Signature Moment (`DESIGN.md` §7):** Begitu transaksi `openCommitment` terkonfirmasi (atau selesai di simulasi A3), tampilkan **Locked Brass Seal** (*latch cut* menutup 450ms, satu-satunya momen brass di layar) bertuliskan `20.00 Test USDC locked` + tombol lanjut ke `/dashboard`.
+- **File:** `apps/web/app/courses/page.tsx`
+- **Pekerjaan Utama Halaman:** Menjadi pintu masuk katalog kelas multi-course yang merender daftar `PUBLISHED_COURSES` (saat ini berisi 1 kelas nyata `Solana Foundations` dari `GET /v1/course`, tanpa kartu "coming soon" palsu).
+- **Konten Utama:**
+  - `<h1>Courses</h1>` + 1 kalimat pengantar.
+  - Daftar baris hairline (`.catalog-row`) per kelas: judul kelas (tautan ke `/courses/[slug]`), tag status dinamis hanya bila user sudah bergabung (`Joined`/`Passed`) atau pendaftaran dipause (`Sign-ups paused`), deskripsi, jumlah materi & durasi (`4 lessons · 14 days · 2 tries allowed`), jumlah deposit (`20.00 Test USDC`), tenggat pengumpulan, serta tombol `Open course` (`/courses/[slug]`) dan `Rules & deposit` (`/courses/[slug]/rules`).
+  - Catatan jujur satu kalimat di bawah daftar: *"One class is open during this pilot. More courses will be added in future batches."*
 
 ---
 
-### Halaman 3: `/courses/solana-foundations` — Course Workspace, Practice Quiz, Rubric & Graded Submission
+### Halaman 3: `/courses/[slug]/rules` (plus redirect `/rules`) — Per-Course Rules & Deposit Lock
 
-- **File:** `apps/web/app/courses/solana-foundations/page.tsx` (tepat cocok dengan `course.courseUrl` di [http.json](../contracts/fixtures/http.json#L11)).
-- **Pekerjaan Utama Halaman:** Menyediakan materi belajar yang ringkas dan dapat diikuti publik, *practice quiz* tanpa risiko sebelum lock, rubrik penilaian resmi, serta form *graded submission* yang aman secara idempotensi untuk learner berstatus `ACTIVE`.
-- **Sumber Data:** Konten course & rubrik berversi di repo (`solana-foundations-v1`) + `GET /v1/course` + `GET /v1/me/commitment` + `POST /v1/me/submissions`.
-- **Layout (`DESIGN.md`):** Hero panel memakai **Notch Tab** & judul `display`, diikuti layout terstruktur dengan navigasi seksi internal (`Curriculum` | `Practice Quiz` | `Rubric` | `Graded Submission` — setiap tab/anchor bekerja penuh secara keyboard & URL hash).
-
-#### Konten Per Section di `/courses/solana-foundations`
-1. **Course Hero Panel (dengan Notch Tab):**
-   - Judul `Solana Foundations`, deskripsi singkat, badge versi rubrik (`solana-foundations-v1`), estimasi durasi 14 hari, dan status personal ringkas (mis. `Preview mode` jika belum lock, atau `Active · Cutoff in Xd Yh · 0/2 attempts used` jika sudah lock).
-2. **Section 1: Versioned Curriculum Modules (3–4 modul pendek terkurasi):**
-   - Modul 1: *Solana Account Model* (owner, executable flag, lamports, rent, data buffer).
-   - Modul 2: *PDAs & Program Derived Addresses* (seeds, bump, deterministic vault/commitment lookup).
-   - Modul 3: *Reading & Tracing a Solana Transaction* (signatures, account keys, instructions, token balance diffs di Explorer Devnet).
-   - Modul 4: *Hands-On Artifact Task* (membuat & mendokumentasikan bukti lookup akun/transaksi pada Solana Devnet sesuai kriteria rubrik).
-   - Progres baca lokal (disimpan di client untuk kenyamanan belajar tanpa mengubah status on-chain; progress bar 10px `--surface-tint` / `--maroon`).
-3. **Section 2: Practice Quiz (Ungraded — Bisa Dicoba Sebelum Lock):**
-   - 3–5 contoh soal pilihan ganda dengan format persis seperti kuis penilaian (mis. pertanyaan *account owner*, *PDA derivation*, *cutoff timestamp*).
-   - Memberikan umpan balik langsung per soal setelah dicek, plus penjelasan jelas bahwa ini latihan dan **tidak** mengurangi kuota attempt maupun dikirim ke server.
-4. **Section 3: Published Rubric & Acceptance Criteria (`solana-foundations-v1`):**
-   - Syarat lulus eksplisit (mis. skor minimum kuis + kriteria wajib artefak HTTPS: demonstrasi account lookup & trace transaksi).
-   - Aturan penggunaan AI (diizinkan untuk membantu artefak selama memenuhi semua kriteria rubrik) & kebijakan *retake* (1 retake sebelum cutoff jika Attempt 1 gagal pemeriksaan rubrik).
-   - Aturan URL artefak: wajib `https://` (disarankan tautan *immutable* seperti commit SHA GitHub / Explorer Devnet agar bukti tidak berubah setelah cutoff).
-5. **Section 4: Graded Submission Panel (`POST /v1/me/submissions`):**
-   - **Kondisi Gating:**
-     - Belum login / belum lock (`commitment === null`): Menampilkan info tenang *"Lock your commitment on the Rules page to unlock graded submissions"* + tombol ke `/rules`.
-     - State bukan `ACTIVE` (`PROVISIONAL_FAIL`, `APPEALED`, `FINAL`, `SETTLED`) atau `canSubmit === false`: Form terkunci (read-only/disabled) dengan penjelasan penyebab (`Submission window closed`, `Attempt limit reached (2/2)`, atau `Withdrawal submitted — awaiting review`).
-     - State `ACTIVE` & `canSubmit === true`:
-       - Menampilkan indikator attempt (`Attempt 1 of 2` atau `Retake: Attempt 2 of 2`), cutoff lokal + UTC.
-       - Daftar soal kuis pilihan ganda (setiap `questionId` unik, semua `<label>` terpasang jelas, keyboard-accessible).
-       - Input opsional/wajib sesuai rubrik: `Artifact URL (https://...)` dengan validasi format `^https://` dan maks 2048 karakter sebelum submit.
-       - **Idempotency Handling (Kritis di A4):** Client membangkitkan UUID `Idempotency-Key` per payload unik dan mempertahankannya selama retry jaringan atas isi yang sama; bila user mengubah jawaban/URL setelah konflik, client membangkitkan key baru.
-       - **Primary CTA:** `Submit attempt 1` (atau `Submit retake (attempt 2)`), dengan state `submitting` (loading spinner + tombol disabled agar tidak double-click).
-   - **Hasil & Error Handling Submission:**
-     - `201 Created`: Tampilkan **Submission Receipt Card** (`submissionId`, `attempt`, `receivedAt` lokal + UTC) dan tautan ke `/dashboard`.
-     - `200 OK` (`submissionReplay`): Tampilkan receipt asli dengan catatan tenang *"Original submission receipt returned."*
-     - `409 IDEMPOTENCY_CONFLICT`: Error jelas *"This submission key was used with different answers. Review your answers and submit again."*
-     - `409 SUBMISSION_CLOSED` / `RETAKE_NOT_AVAILABLE` / `ATTEMPT_LIMIT_REACHED`: Tampilkan pesan error spesifik dari server dan kunci form.
-     - `400` / `429` / `503`: Pertahankan isi form user agar tidak hilang, tampilkan penyebab dan aksi berikutnya (`Retry`).
+- **File:** `apps/web/app/courses/[slug]/rules/page.tsx` + `course-rules.tsx` (dengan `apps/web/app/rules/page.tsx` melakukan `redirect("/courses/solana-foundations/rules")`).
+- **Pekerjaan Utama Halaman:** Menjadi gerbang kepercayaan sebelum learner mengunci deposit untuk **kelas tertentu** (`Rules & deposit for {course.title}`). Dilengkapi breadcrumb `Courses / {course.title} / Rules & deposit`.
+- **Sumber Data:** `CourseCatalogItem` (dari `GET /v1/course`) + `GET /v1/me/commitment` + Anchor IDL `openCommitment` (A4) / simulasi lock (A3).
+- **Layout (`DESIGN.md`):** Tanpa notch tab. Layout 2 kolom di desktop (8 kolom rincian aturan & pengungkapan + 4 kolom panel aksi `Join {course.title}`; 1 kolom di mobile). Detail kontrak (`Program ID`, `Class policy ID`, `Test USDC mint`, `Passing guide version`, `Deadline in UTC`) diletakkan rapi di dalam `<details>Technical & contract details</details>`. Modal konfirmasi lock turut menampilkan baris `Class: {course.title}`.
 
 ---
 
-### Halaman 4: `/dashboard` — Learner Commitment Command Center
+### Halaman 4: `/courses/[slug]` — Dynamic Course Workspace, Practice Quiz, Passing Guide & Submit Work
+
+- **File:** `apps/web/app/courses/[slug]/page.tsx` + `course-workspace.tsx` (menggunakan `generateStaticParams` dan `notFound()` untuk slug tak dikenal; mencocokkan `course.courseUrl` `/courses/solana-foundations` di [http.json](../contracts/fixtures/http.json#L11)).
+- **Pekerjaan Utama Halaman:** Menyediakan ruang belajar per kelas lengkap dengan breadcrumb `Courses / {course.title}`, tombol akses cepat ke `Rules & deposit` (`/courses/[slug]/rules`) atau `View my progress`, progress bar baca materi, dan 4 tab: `Lessons (4)`, `Practice quiz`, `Passing guide`, dan `Submit work`.
+
+---
+
+### Halaman 5: `/dashboard` — My Progress (Multi-Course List)
 
 - **File:** `apps/web/app/dashboard/page.tsx`
-- **Pekerjaan Utama Halaman:** Satu layar pusat bagi learner untuk memantau status on-chain commitment mereka secara real-time, melihat tenggat waktu aktif, mengirim/memantau banding, dan mengklaim settlement secara manual bila diperlukan.
-- **Sumber Data:** `GET /v1/course` + `GET /v1/me/commitment` + Anchor IDL (`requestWithdrawal`, `appeal`, `finalizeUnappealedFail`, `cancelTimedOut`, `settleCommitment`).
-- **Layout (`DESIGN.md`):** Tanpa notch tab. **8 kolom main panel + 4 kolom side panel** di desktop (`>=1024px`), 1 kolom bertumpuk di mobile. Tidak memakai layout *"4 stat card angka palsu + grafik donat"* (`antislop-ui` *Default Dashboard Shell*).
-
-#### Struktur Panel `/dashboard`
-- **Main Panel (8 kolom):** Fokus pada **status saat ini dan 1 keputusan utama** yang harus diambil learner sekarang (Status Banner + Countdown + Alasan Keputusan jika ada + Primary CTA + Aksi Pemulihan/Banding/Settlement).
-- **Side Panel (4 kolom):** Ringkasan Ledger Escrow (`Commitment PDA`, `Principal`, `Preview/Final Refund`, `Preview/Final Slash`, `Cohort Policy & Rubric Version`, Timeline Tanggal Penting: `lockedAt`, `cutoffAt`, `withdrawnAt`, `reviewDueAt`, `appealClosesAt`, `appealReviewDueAt` dalam lokal + UTC, serta tombol `Refresh chain state`).
+- **Pekerjaan Utama Halaman:** Menampilkan seluruh kelas yang sedang atau pernah diikuti learner melalui `getEnrolledCourses(scenario)` (saat ini 0 atau 1 kelas dari `GET /v1/me/commitment`, siap merender N kelas dari `GET /v1/me/commitments` di Phase B tanpa mengubah layout).
+- **Struktur:**
+  - Saat belum sign-in (`401`) atau error (`503`): tampilkan state jelas + CTA `Sign in with Phantom` / `Try again` + tautan `Browse courses` (`/courses`).
+  - Saat belum ada kelas aktif (`0` commitment): panel kiri menampilkan status undangan/pause dengan CTA ke `/courses/[slug]/rules` atau `/courses`; panel kanan menampilkan ringkasan kelas yang sedang terbuka (`Open now: Solana Foundations`).
+  - Saat ada >=1 kelas aktif: baris header `<h1>My Progress</h1>` + link `Browse courses`, diikuti daftar panel `split-8-4` per kelas (main panel status + aksi; side panel `Deposit summary`, `Key dates`, dan `<details>Technical details</details>`).
 
 #### Matriks Lengkap State `/dashboard` (Pemetaan ke `http.json` & Anchor IDL)
 

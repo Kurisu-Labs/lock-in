@@ -1,0 +1,77 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  formatDayAndTime,
+  formatRelativeTime,
+  formatUtcDayAndTime,
+} from "../../lib/format";
+import { SIM_REFERENCE_NOW } from "../../lib/policy";
+import { CheckCircleIcon, CopyIcon } from "./icons";
+
+interface DeadlineValueProps {
+  iso: string;
+  showRemaining?: boolean;
+}
+
+export function DeadlineValue({ iso, showRemaining = false }: DeadlineValueProps) {
+  const [local, setLocal] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocal(formatDayAndTime(iso));
+  }, [iso]);
+
+  const utcLabel = formatUtcDayAndTime(iso);
+  const remaining = showRemaining ? formatRelativeTime(iso, SIM_REFERENCE_NOW) : null;
+
+  return (
+    <span className="deadline-value" title={utcLabel}>
+      <span className="money">{local ?? utcLabel}</span>
+      {remaining && <span className="deadline-remaining">({remaining})</span>}
+    </span>
+  );
+}
+
+interface CopyButtonProps {
+  value: string;
+  label: string;
+}
+
+export function CopyButton({ value, label }: CopyButtonProps) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="icon-btn"
+      onClick={handleCopy}
+      aria-label={copied ? `${label} copied` : `Copy ${label}`}
+      title={copied ? "Copied" : `Copy ${label}`}
+    >
+      {copied ? <CheckCircleIcon width={16} height={16} /> : <CopyIcon width={16} height={16} />}
+      <span className="sr-only">{copied ? "Copied" : `Copy ${label}`}</span>
+    </button>
+  );
+}

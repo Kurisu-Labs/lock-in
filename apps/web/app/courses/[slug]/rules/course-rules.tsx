@@ -1,0 +1,425 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import {
+  formatDurationFriendly,
+  formatSlashPercent,
+  formatUsdcAmount,
+  formatUtcDayAndTime,
+  shortenSolanaAddress,
+} from "../../../../lib/format";
+import {
+  SETTLEMENT_POLICY,
+  SLASH_DESTINATION_PLACEHOLDER,
+  type CourseCatalogItem,
+} from "../../../../lib/policy";
+import { TopNavBar } from "../../../_components/app-shell";
+import { LockIcon } from "../../../_components/icons";
+import { useMockApp } from "../../../_components/mock-provider";
+import { Modal } from "../../../_components/modal";
+import { CopyButton, DeadlineValue } from "../../../_components/ui-primitives";
+
+export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
+  const {
+    scenario,
+    isLoading,
+    isBusy,
+    lockedJustNow,
+    enrollmentPaused,
+    openModal,
+    simulateLock,
+    simulateRetrySync,
+  } = useMockApp();
+
+  const [ackTestMode, setAckTestMode] = useState(false);
+  const [ackTerms, setAckTerms] = useState(false);
+  const [ackPublic, setAckPublic] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const { course } = courseItem;
+  const { cohort } = course;
+  const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
+  const passRefund = formatUsdcAmount(cohort.openingPreview.passRefund, cohort.decimals);
+  const failRefund = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
+  const failSlash = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
+
+  const isSignedIn = scenario.status !== 401;
+  const isUnavailable = scenario.status === 503;
+  const commitment = scenario.data?.commitment ?? null;
+  const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused;
+  const allChecked = ackTestMode && ackTerms && ackPublic;
+
+  return (
+    <>
+      <section className="panel panel-hero panel-hero-compact stack-sm" aria-labelledby="rules-heading">
+        <TopNavBar variant="hero" />
+
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <Link href="/courses" className="breadcrumb-link">
+            Courses
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link href={courseItem.coursePath} className="breadcrumb-link">
+            {course.title}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Rules &amp; deposit</span>
+        </nav>
+
+        <h1 id="rules-heading" className="display-md">
+          Rules &amp; deposit for {course.title}
+        </h1>
+        <p className="prose">
+          Read these terms before putting down your deposit. Once you join, the schedule and payout
+          rules stay fixed for this class.
+        </p>
+      </section>
+
+      <div className="split-8-4">
+        <section className="panel stack-lg" aria-label="Class rules and terms">
+          <div className="stack-md">
+            <h2 className="section-h2">Deposit &amp; refund outcomes</h2>
+
+          <table className="ledger-table">
+            <thead>
+              <tr>
+                <th>Result</th>
+                <th>Refunded</th>
+                <th>Deducted</th>
+                <th>When this happens</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Result">
+                  <strong>Pass</strong>
+                </td>
+                <td data-label="Refunded" className="money">
+                  {passRefund} Test USDC
+                </td>
+                <td data-label="Deducted" className="money">
+                  0.00
+                </td>
+                <td data-label="When this happens">
+                  Your work passes before the deadline, or wins on appeal.
+                </td>
+              </tr>
+              <tr>
+                <td data-label="Result">
+                  <strong>Did not pass</strong>
+                </td>
+                <td data-label="Refunded" className="money">
+                  {failRefund} Test USDC
+                </td>
+                <td data-label="Deducted" className="money">
+                  {failSlash} ({formatSlashPercent(cohort.slashBps)})
+                </td>
+                <td data-label="When this happens">
+                  Deadline missed, appeal upheld, or left early without passing work.
+                </td>
+              </tr>
+              <tr>
+                <td data-label="Result">
+                  <strong>Cancelled</strong>
+                </td>
+                <td data-label="Refunded" className="money">
+                  {passRefund} Test USDC
+                </td>
+                <td data-label="Deducted" className="money">
+                  0.00
+                </td>
+                <td data-label="When this happens">
+                  Review takes longer than allowed, or organizers cancel the class.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <p className="meta-text" style={{ margin: 0 }}>
+            No platform fee and no pooled bonus. Refunds are sent automatically, and you can also
+            claim manually anytime.
+          </p>
+        </div>
+
+        <hr className="section-rule" />
+
+        <div className="stack-md">
+          <h2 className="section-h2">Schedule &amp; fairness windows</h2>
+          <dl className="kv-list">
+            <div className="kv-row">
+              <dt>Sign-ups open</dt>
+              <dd>
+                <DeadlineValue iso={cohort.enrollmentOpensAt} />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Sign-ups close</dt>
+              <dd>
+                <DeadlineValue iso={cohort.enrollmentClosesAt} />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Submit by</dt>
+              <dd>
+                <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Tries allowed</dt>
+              <dd>{cohort.maxAttempts} tries (1 free retake before the deadline)</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Review turnaround</dt>
+              <dd>
+                Within {formatDurationFriendly(SETTLEMENT_POLICY.reviewSeconds)} (late review gives
+                a full refund)
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Appeal window</dt>
+              <dd>
+                {formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)} to appeal ·{" "}
+                {formatDurationFriendly(SETTLEMENT_POLICY.appealReviewSeconds)} for a second
+                reviewer
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <hr className="section-rule" />
+
+        <div className="stack-md">
+          <h2 className="section-h2">Leaving early, AI tools &amp; privacy</h2>
+          <p className="prose">
+            If you leave this class early, new submissions close right away and work already sent is
+            still checked. Failing after leaving carries the same{" "}
+            <span className="money">{formatSlashPercent(cohort.slashBps)}</span> deduction.
+          </p>
+          <p className="prose">
+            You may use AI tools while preparing your project, as long as your submission meets the
+            passing guide. Quiz answers, feedback, and project links stay private, while deposit and
+            refund transfers are recorded on a public ledger.
+          </p>
+
+          <details className="details-box">
+            <summary className="details-summary">Technical &amp; contract details</summary>
+            <div className="details-body">
+              <dl className="kv-list">
+                <div className="kv-row">
+                  <dt>Deducted funds go to</dt>
+                  <dd className="meta-text">{SLASH_DESTINATION_PLACEHOLDER}</dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Passing guide version</dt>
+                  <dd className="mono">{course.rubricVersion}</dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Deadline in UTC</dt>
+                  <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
+                </div>
+                {[
+                  { label: "Program ID", value: cohort.programId },
+                  { label: "Class policy ID", value: cohort.cohortAddress },
+                  { label: "Test USDC mint", value: cohort.testMint },
+                ].map((item) => (
+                  <div key={item.label} className="kv-row">
+                    <dt>{item.label}</dt>
+                    <dd style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <span className="money" title={item.value}>
+                        {shortenSolanaAddress(item.value, 6, 6)}
+                      </span>
+                      <CopyButton value={item.value} label={item.label} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <aside className="panel stack-md" aria-labelledby="lock-action-heading">
+        <h2 id="lock-action-heading" className="panel-h3">
+          Join {course.title}
+        </h2>
+
+        {isLoading ? (
+          <div className="stack-sm" aria-live="polite">
+            <div className="skeleton-line" style={{ width: "65%" }} />
+            <div className="skeleton-line" style={{ width: "100%" }} />
+            <span className="meta-text">Checking your invite...</span>
+          </div>
+        ) : !isSignedIn ? (
+          <div className="stack-md">
+            <p className="prose">
+              Sign in to check whether your account is invited and put down your deposit.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openModal("connect")}
+            >
+              Sign in with Phantom
+            </button>
+          </div>
+        ) : isUnavailable ? (
+          <div className="stack-md">
+            <p className="prose">Could not check your status right now. Please try again.</p>
+            <button type="button" className="btn btn-primary" onClick={simulateRetrySync}>
+              Try again
+            </button>
+          </div>
+        ) : commitment ? (
+          <div className="stack-md">
+            {lockedJustNow && (
+              <div className="brass-seal brass-seal-pop" role="status">
+                <LockIcon width={18} height={18} />
+                <span className="money">{principal} Test USDC locked</span>
+              </div>
+            )}
+            <p className="prose">
+              You already have an active deposit for this class. Track your deadline and submit work
+              from My Progress.
+            </p>
+            <Link href="/dashboard" className="btn btn-primary">
+              Go to My Progress
+            </Link>
+          </div>
+        ) : enrollmentPaused ? (
+          <div className="stack-md">
+            <p className="prose">
+              New sign-ups are paused for now. You can still preview the lessons and practice quiz.
+            </p>
+            <Link href={courseItem.coursePath} className="btn btn-secondary">
+              Open course
+            </Link>
+          </div>
+        ) : !canEnroll ? (
+          <div className="stack-md">
+            <p className="prose">
+              This pilot class is invite-only and your account is not on the list yet. You can still
+              read all lessons and try the practice quiz.
+            </p>
+            <Link href={courseItem.coursePath} className="btn btn-primary">
+              Open course
+            </Link>
+          </div>
+        ) : (
+          <div className="stack-md">
+            <p className="meta-text" style={{ margin: 0 }}>
+              Your account is invited. Confirm the three points below to lock your deposit.
+            </p>
+
+            <div className="stack-sm">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={ackTestMode}
+                  onChange={(event) => setAckTestMode(event.target.checked)}
+                />
+                <span>I understand this pilot uses Test USDC with no real money.</span>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={ackTerms}
+                  onChange={(event) => setAckTerms(event.target.checked)}
+                />
+                <span>
+                  I understand the deadline, the{" "}
+                  <span className="money">{formatSlashPercent(cohort.slashBps)}</span> deduction if
+                  I do not pass, and the {formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)}{" "}
+                  appeal window.
+                </span>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={ackPublic}
+                  onChange={(event) => setAckPublic(event.target.checked)}
+                />
+                <span>I understand deposit and refund records are visible on a public ledger.</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!allChecked || isBusy}
+              onClick={() => setConfirmOpen(true)}
+            >
+              Lock {principal} Test USDC
+            </button>
+
+            <Link href={courseItem.coursePath} className="btn btn-tertiary">
+              Try the practice quiz first
+            </Link>
+          </div>
+        )}
+      </aside>
+
+      <Modal
+        open={confirmOpen}
+        title={`Confirm ${principal} Test USDC deposit`}
+        onClose={() => setConfirmOpen(false)}
+      >
+        <div className="stack-md">
+          <dl className="kv-list">
+            <div className="kv-row">
+              <dt>Class</dt>
+              <dd>{course.title}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>Your deposit</dt>
+              <dd className="money">{principal} Test USDC</dd>
+            </div>
+            <div className="kv-row">
+              <dt>If you pass</dt>
+              <dd className="money">{passRefund} refunded</dd>
+            </div>
+            <div className="kv-row">
+              <dt>If you do not pass</dt>
+              <dd>
+                <span className="money">{failRefund} refunded</span>{" "}
+                <span className="meta-text" aria-hidden="true">
+                  ·
+                </span>{" "}
+                <span className="money">{failSlash} forfeited</span>
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Submit by</dt>
+              <dd>
+                <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />
+              </dd>
+            </div>
+          </dl>
+          <p className="meta-text" style={{ margin: 0 }}>
+            Your spot activates as soon as your wallet confirmation completes.
+          </p>
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={isBusy}
+              onClick={() => {
+                simulateLock(() => setConfirmOpen(false));
+              }}
+            >
+              {isBusy ? "Confirming..." : "Confirm & lock deposit"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setConfirmOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+    </>
+  );
+}

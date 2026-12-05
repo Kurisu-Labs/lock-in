@@ -1,0 +1,603 @@
+"use client";
+
+import Link from "next/link";
+import {
+  formatDurationFriendly,
+  formatUsdcAmount,
+  shortenSolanaAddress,
+} from "../../lib/format";
+import {
+  PUBLISHED_COURSES,
+  SETTLEMENT_POLICY,
+  getEnrolledCourses,
+  isFinalOrSettled,
+} from "../../lib/policy";
+import { TopNavBar } from "../_components/app-shell";
+import { LockIcon, RefreshIcon, UnlockIcon } from "../_components/icons";
+import { useMockApp } from "../_components/mock-provider";
+import { CopyButton, DeadlineValue } from "../_components/ui-primitives";
+
+function finalHeading(outcome: "PASS" | "FAIL" | "CANCELLED"): string {
+  if (outcome === "PASS") return "You passed · Refund ready";
+  if (outcome === "FAIL") return "Did not pass · Partial refund ready";
+  return "Class cancelled · Full refund ready";
+}
+
+export default function DashboardPage() {
+  const {
+    scenario,
+    isLoading,
+    isBusy,
+    lockedJustNow,
+    enrollmentPaused,
+    openModal,
+    simulateClaimSettlement,
+    simulateTimeoutRefund,
+    simulateRetrySync,
+  } = useMockApp();
+
+  const defaultCourseItem = PUBLISHED_COURSES[0];
+  const defaultCohort = defaultCourseItem.course.cohort;
+  const defaultPrincipal = formatUsdcAmount(
+    defaultCohort.openingPreview.principal,
+    defaultCohort.decimals,
+  );
+
+  const isSignedIn = scenario.status !== 401;
+  const isUnavailable = scenario.status === 503;
+  const enrolledCourses = getEnrolledCourses(scenario);
+  const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused;
+
+  const heroSubtitle = !isSignedIn
+    ? "Sign in to view your active classes, submission deadlines, and refunds."
+    : enrolledCourses.length > 0
+      ? "Track your active class deadlines, reviews, and deposit refunds in one place."
+      : "Check your class invites and join an open course to start tracking progress.";
+
+  return (
+    <>
+      <section
+        className="panel panel-hero panel-hero-compact stack-sm"
+        aria-labelledby="dash-page-heading"
+      >
+        <TopNavBar variant="hero" />
+
+        <div className="page-header-row" style={{ padding: 0 }}>
+          <h1 id="dash-page-heading" className="display-md">
+            My Progress
+          </h1>
+          {isSignedIn && enrolledCourses.length > 0 && (
+            <Link href="/courses" className="btn btn-primary">
+              Browse courses
+            </Link>
+          )}
+        </div>
+        <p className="prose">{heroSubtitle}</p>
+      </section>
+
+      {isLoading ? (
+        <section className="panel stack-md" aria-live="polite">
+          <div className="stack-sm">
+            <div className="skeleton-line" style={{ width: "40%" }} />
+            <div className="skeleton-line" style={{ width: "85%" }} />
+            <span className="meta-text">Loading your progress...</span>
+          </div>
+        </section>
+      ) : !isSignedIn ? (
+        <section className="panel stack-md" aria-labelledby="dash-signin-heading">
+          <h2 id="dash-signin-heading" className="section-h2">
+            Sign in to view your progress
+          </h2>
+          <p className="prose">
+            See your active classes, check submission deadlines, or claim your refund.
+          </p>
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openModal("connect")}
+            >
+              Sign in with Phantom
+            </button>
+            <Link href="/courses" className="btn btn-tertiary">
+              Browse courses
+            </Link>
+          </div>
+        </section>
+      ) : isUnavailable ? (
+        <section className="panel stack-md" aria-labelledby="dash-error-heading" role="alert">
+          <h2 id="dash-error-heading" className="section-h2">
+            Could not load your status right now
+          </h2>
+          <p className="prose">
+            Your deposits and progress are safe. Try refreshing in a moment.
+          </p>
+          <div className="action-row">
+            <button type="button" className="btn btn-primary" onClick={simulateRetrySync}>
+              <RefreshIcon width={16} height={16} />
+              <span>Try again</span>
+            </button>
+            <Link href="/courses" className="btn btn-secondary">
+              Browse courses
+            </Link>
+          </div>
+        </section>
+      ) : enrolledCourses.length === 0 ? (
+        <div className="split-8-4">
+          <section className="panel stack-md" aria-labelledby="dash-empty-heading">
+            <h2 id="dash-empty-heading" className="section-h2">
+              {enrollmentPaused
+                ? "Sign-ups are temporarily paused"
+                : canEnroll
+                  ? "You're invited to join"
+                  : "No active classes yet"}
+            </h2>
+            <p className="prose">
+              {enrollmentPaused
+                ? "New sign-ups are paused for now. You can still browse courses and try the practice quizzes."
+                : canEnroll
+                  ? `Review the rules and lock your ${defaultPrincipal} Test USDC deposit to start ${defaultCourseItem.course.title}.`
+                  : "This pilot class is invite-only and your account is not on the list yet. You can still browse courses and try the practice quizzes."}
+            </p>
+            <div className="action-row">
+              {canEnroll ? (
+                <Link href={defaultCourseItem.rulesPath} className="btn btn-primary">
+                  Join {defaultCourseItem.course.title}
+                </Link>
+              ) : (
+                <Link href="/courses" className="btn btn-primary">
+                  Browse courses
+                </Link>
+              )}
+              {canEnroll ? (
+                <Link href="/courses" className="btn btn-tertiary">
+                  Browse all courses
+                </Link>
+              ) : (
+                <Link href={defaultCourseItem.rulesPath} className="btn btn-tertiary">
+                  Read class rules
+                </Link>
+              )}
+            </div>
+          </section>
+
+          <aside className="panel stack-md" aria-label="Open class summary">
+            <h2 className="panel-h3">Open now: {defaultCourseItem.course.title}</h2>
+            <dl className="kv-list">
+              <div className="kv-row">
+                <dt>Deposit</dt>
+                <dd className="money">{defaultPrincipal} Test USDC</dd>
+              </div>
+              <div className="kv-row">
+                <dt>Sign-ups close</dt>
+                <dd>
+                  <DeadlineValue iso={defaultCohort.enrollmentClosesAt} />
+                </dd>
+              </div>
+              <div className="kv-row">
+                <dt>Submit by</dt>
+                <dd>
+                  <DeadlineValue iso={defaultCohort.courseDeadlineAt} showRemaining />
+                </dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
+      ) : (
+        <div className="stack-md">
+          {enrolledCourses.map(({ courseItem, commitment }) => {
+            const { course } = courseItem;
+            const { cohort } = course;
+            const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
+            const passRefund = formatUsdcAmount(cohort.openingPreview.passRefund, cohort.decimals);
+            const failRefund = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
+            const failSlash = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
+
+            const finalized = isFinalOrSettled(commitment) ? commitment : null;
+            const isSettledPass = finalized?.state === "SETTLED" && finalized.outcome === "PASS";
+            const isSettledFail = finalized?.state === "SETTLED" && finalized.outcome === "FAIL";
+            const isWithdrawnActive =
+              commitment.state === "ACTIVE" && commitment.withdrawnAt !== null;
+            const headingId = `class-heading-${courseItem.slug}`;
+            const ledgerId = `ledger-heading-${courseItem.slug}`;
+
+            return (
+              <div key={commitment.address} className="split-8-4">
+                <section className="panel stack-md" aria-labelledby={headingId}>
+                  {commitment.state === "ACTIVE" && !isWithdrawnActive && (
+                    <>
+                      <h2 id={headingId} className="page-h1">
+                        {course.title}
+                      </h2>
+
+                      <div className={`brass-seal ${lockedJustNow ? "brass-seal-pop" : ""}`}>
+                        <LockIcon width={18} height={18} />
+                        <span className="money">{principal} Test USDC locked</span>
+                      </div>
+
+                      <p className="prose">
+                        {commitment.submissionStatus.attemptsUsed === 0
+                          ? `Finish the ${courseItem.lessonsCount} lessons and submit your quiz and project link before the deadline.`
+                          : "Your first try is recorded. You still have 1 free retake before the deadline."}
+                      </p>
+
+                      <dl className="kv-list">
+                        <div className="kv-row">
+                          <dt>Tries used</dt>
+                          <dd>
+                            {commitment.submissionStatus.attemptsUsed} of {cohort.maxAttempts}
+                          </dd>
+                        </div>
+                        <div className="kv-row">
+                          <dt>Submit by</dt>
+                          <dd>
+                            <DeadlineValue iso={commitment.cutoffAt} showRemaining />
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <div className="action-row">
+                        <Link href={courseItem.coursePath} className="btn btn-primary">
+                          {commitment.submissionStatus.attemptsUsed === 0
+                            ? "Continue course"
+                            : "Submit retake"}
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline"
+                          onClick={() => openModal("withdraw")}
+                        >
+                          Leave class early
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {isWithdrawnActive && (
+                    <>
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <span className="section-kicker">{course.title}</span>
+                        <h2 id={headingId} className="page-h1">
+                          You left this class early
+                        </h2>
+                      </div>
+                      <p className="prose">
+                        New submissions are closed. Any work you sent before leaving will be
+                        reviewed within{" "}
+                        <strong>{formatDurationFriendly(SETTLEMENT_POLICY.reviewSeconds)}</strong>.
+                        If the review is late, you can claim a full refund.
+                      </p>
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={simulateRetrySync}
+                          disabled={isBusy}
+                        >
+                          <RefreshIcon width={16} height={16} />
+                          <span>Refresh status</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={simulateTimeoutRefund}
+                          disabled={isBusy}
+                        >
+                          Claim late-review refund
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {commitment.state === "PROVISIONAL_FAIL" && (
+                    <>
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <span className="section-kicker">{course.title}</span>
+                        <h2 id={headingId} className="page-h1">
+                          Your work did not pass review
+                        </h2>
+                      </div>
+                      {commitment.reason && (
+                        <div className="callout-tint stack-sm">
+                          <span className="section-kicker">Reviewer feedback</span>
+                          <p style={{ margin: 0 }}>{commitment.reason}</p>
+                        </div>
+                      )}
+                      <p className="prose">
+                        Your full <span className="money">{principal} Test USDC</span> is still held
+                        while appeals are open. Without an appeal,{" "}
+                        <span className="money">{failRefund}</span> is refunded and{" "}
+                        <span className="money">{failSlash}</span> is deducted.
+                      </p>
+                      {commitment.appealClosesAt && (
+                        <dl className="kv-list">
+                          <div className="kv-row">
+                            <dt>Appeal by</dt>
+                            <dd>
+                              <DeadlineValue iso={commitment.appealClosesAt} />
+                            </dd>
+                          </div>
+                        </dl>
+                      )}
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => openModal("appeal")}
+                        >
+                          Request an appeal
+                        </button>
+                        <Link href={courseItem.coursePath} className="btn btn-secondary">
+                          Check passing guide
+                        </Link>
+                      </div>
+                    </>
+                  )}
+
+                  {commitment.state === "APPEALED" && (
+                    <>
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <span className="section-kicker">{course.title}</span>
+                        <h2 id={headingId} className="page-h1">
+                          A second reviewer is checking your work
+                        </h2>
+                      </div>
+                      {commitment.reason && (
+                        <div className="callout-tint stack-sm">
+                          <span className="section-kicker">First review feedback</span>
+                          <p style={{ margin: 0 }}>{commitment.reason}</p>
+                        </div>
+                      )}
+                      <p className="prose">
+                        Your full deposit stays held until the second reviewer finishes within{" "}
+                        <strong>
+                          {formatDurationFriendly(SETTLEMENT_POLICY.appealReviewSeconds)}
+                        </strong>
+                        .
+                      </p>
+                      {commitment.appealReviewDueAt && (
+                        <dl className="kv-list">
+                          <div className="kv-row">
+                            <dt>Decision expected by</dt>
+                            <dd>
+                              <DeadlineValue iso={commitment.appealReviewDueAt} />
+                            </dd>
+                          </div>
+                        </dl>
+                      )}
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={simulateRetrySync}
+                          disabled={isBusy}
+                        >
+                          <RefreshIcon width={16} height={16} />
+                          <span>Refresh status</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={simulateTimeoutRefund}
+                          disabled={isBusy}
+                        >
+                          Claim late-review refund
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {finalized && finalized.state === "FINAL" && (
+                    <>
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <span className="section-kicker">{course.title}</span>
+                        <h2 id={headingId} className="page-h1">
+                          {finalHeading(finalized.outcome)}
+                        </h2>
+                      </div>
+                      {finalized.reason && (
+                        <div className="callout-tint stack-sm">
+                          <span className="section-kicker">Final feedback</span>
+                          <p style={{ margin: 0 }}>{finalized.reason}</p>
+                        </div>
+                      )}
+                      <p className="prose">
+                        Refunds are sent automatically. You can also claim yours right now directly
+                        from here.
+                      </p>
+                      <div className="action-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={simulateClaimSettlement}
+                          disabled={isBusy}
+                        >
+                          {isBusy ? "Sending refund..." : "Claim your refund"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={simulateRetrySync}
+                          disabled={isBusy}
+                        >
+                          Refresh status
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {finalized && finalized.state === "SETTLED" && (
+                    <>
+                      {isSettledPass ? (
+                        <>
+                          <div className="stack-sm" style={{ gap: 4 }}>
+                            <span className="section-kicker">{course.title}</span>
+                            <h2 id={headingId} className="display-md">
+                              You passed.
+                            </h2>
+                          </div>
+                          <div className="brass-seal brass-seal-pop">
+                            <UnlockIcon width={18} height={18} />
+                            <span className="money">
+                              {formatUsdcAmount(finalized.funds.refund, cohort.decimals)} Test USDC
+                              refunded
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="stack-sm" style={{ gap: 4 }}>
+                          <span className="section-kicker">{course.title}</span>
+                          <h2 id={headingId} className="page-h1">
+                            {isSettledFail
+                              ? "Class ended · Partial refund sent"
+                              : "Class cancelled · Full refund sent"}
+                          </h2>
+                        </div>
+                      )}
+
+                      {finalized.reason && (
+                        <div className="callout-tint stack-sm">
+                          <span className="section-kicker">Final feedback</span>
+                          <p style={{ margin: 0 }}>{finalized.reason}</p>
+                        </div>
+                      )}
+
+                      <p className="prose">
+                        Your deposit payout is complete. You can revisit the lessons anytime.
+                      </p>
+
+                      <div className="action-row">
+                        <Link href={courseItem.coursePath} className="btn btn-secondary">
+                          Revisit lessons
+                        </Link>
+                      </div>
+                    </>
+                  )}
+                </section>
+
+                <aside className="panel stack-md" aria-labelledby={ledgerId}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <h3 id={ledgerId} className="panel-h3">
+                      Deposit summary
+                    </h3>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={simulateRetrySync}
+                      aria-label="Refresh status"
+                      title="Refresh status"
+                    >
+                      <RefreshIcon width={16} height={16} />
+                    </button>
+                  </div>
+
+                  <dl className="kv-list">
+                    <div className="kv-row">
+                      <dt>Your deposit</dt>
+                      <dd className="money">
+                        {finalized
+                          ? formatUsdcAmount(finalized.funds.principal, cohort.decimals)
+                          : principal}{" "}
+                        Test USDC
+                      </dd>
+                    </div>
+                    <div className="kv-row">
+                      <dt>{finalized ? "Refunded" : "If you pass"}</dt>
+                      <dd className="money">
+                        {finalized
+                          ? formatUsdcAmount(finalized.funds.refund, cohort.decimals)
+                          : passRefund}{" "}
+                        Test USDC
+                      </dd>
+                    </div>
+                    <div className="kv-row">
+                      <dt>{finalized ? "Deducted" : "If you do not pass"}</dt>
+                      <dd className="money">
+                        {finalized
+                          ? formatUsdcAmount(finalized.funds.slash, cohort.decimals)
+                          : failSlash}{" "}
+                        Test USDC
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <hr className="section-rule" />
+
+                  <h3 className="panel-h3">Key dates</h3>
+                  <dl className="kv-list">
+                    <div className="kv-row">
+                      <dt>Joined</dt>
+                      <dd>
+                        <DeadlineValue iso={commitment.lockedAt} />
+                      </dd>
+                    </div>
+                    <div className="kv-row">
+                      <dt>Submit by</dt>
+                      <dd>
+                        <DeadlineValue iso={commitment.cutoffAt} showRemaining />
+                      </dd>
+                    </div>
+                    {commitment.withdrawnAt && (
+                      <div className="kv-row">
+                        <dt>Left early</dt>
+                        <dd>
+                          <DeadlineValue iso={commitment.withdrawnAt} />
+                        </dd>
+                      </div>
+                    )}
+                    <div className="kv-row">
+                      <dt>Review due</dt>
+                      <dd>
+                        <DeadlineValue iso={commitment.reviewDueAt} />
+                      </dd>
+                    </div>
+                    {commitment.appealClosesAt && (
+                      <div className="kv-row">
+                        <dt>Appeal by</dt>
+                        <dd>
+                          <DeadlineValue iso={commitment.appealClosesAt} />
+                        </dd>
+                      </div>
+                    )}
+                    {commitment.appealReviewDueAt && (
+                      <div className="kv-row">
+                        <dt>Appeal decision by</dt>
+                        <dd>
+                          <DeadlineValue iso={commitment.appealReviewDueAt} />
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  <details className="details-box">
+                    <summary className="details-summary">Technical details</summary>
+                    <div className="details-body">
+                      <dl className="kv-list">
+                        <div className="kv-row">
+                          <dt>Commitment ID</dt>
+                          <dd style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <span className="money" title={commitment.address}>
+                              {shortenSolanaAddress(commitment.address)}
+                            </span>
+                            <CopyButton value={commitment.address} label="commitment ID" />
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  </details>
+                </aside>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
