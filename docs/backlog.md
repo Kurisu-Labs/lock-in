@@ -1,18 +1,18 @@
 # Lock-In — Backlog Tahap A
 
-Tracker sementara untuk checkout lokal. Saat repo dan tracker bersama terverifikasi, pindahkan tiap bagian sebagai satu issue, pertahankan dependensinya, lalu catat nomor issue di sini. Jika memakai GitHub, masukkan issue ke satu Project. Status kerja mengikuti tracker setelah migrasi.
+Status kerja terkini ada di [GitHub Issues](https://github.com/Kurisu-Labs/lock-in/issues). Dokumen ini menyimpan pemetaan pekerjaan awal dan kriteria penerimaannya.
 
 Status mengikuti alur **Backlog → Ready → In progress → Review → Done**. Gunakan branch pendek per issue. A menangani protocol dan settlement. B menangani app dan pilot. Keduanya menyetujui perubahan kontrak HTTP dan IDL.
 
-| ID | Pemilik | Status | Dependensi |
+| ID | Issue | Pemilik | Dependensi |
 | --- | --- | --- | --- |
-| [A0](#a0--bootstrap-repo-kontrak-dan-tracker) | A + B | Done | — |
-| [A1](#a1--registry-permit-lock-dan-settlement-lulus) | A | Ready | A0 |
-| [A2](#a2--gagal-mundur-banding-timeout-dan-recovery) | A | Backlog | A1 |
-| [A3](#a3--course-rules-dan-dashboard-mock) | B | Ready | A0 |
-| [A4](#a4--sesi-submission-dan-integrasi-idl) | B | Backlog | A0, A3, IDL A1/A2 untuk transaksi |
-| [A5](#a5--integrasi-devnet-dan-dry-run) | A + B | Backlog | A1–A4 |
-| [A6](#a6--pilot-manual-dan-evaluasi) | B, dibantu A | Backlog | Persiapan dari A0, cohort devnet setelah A5 |
+| [A0](#a0--bootstrap-repo-kontrak-dan-tracker) | [#1](https://github.com/Kurisu-Labs/lock-in/issues/1) | A + B | — |
+| [A1](#a1--registry-permit-lock-dan-settlement-lulus) | [#2](https://github.com/Kurisu-Labs/lock-in/issues/2) | A | A0 |
+| [A2](#a2--gagal-mundur-banding-timeout-dan-recovery) | [#3](https://github.com/Kurisu-Labs/lock-in/issues/3) | A | A1 |
+| [A3](#a3--course-rules-dan-dashboard-mock) | [#4](https://github.com/Kurisu-Labs/lock-in/issues/4) | B | A0 |
+| [A4](#a4--sesi-submission-dan-integrasi-idl) | [#5](https://github.com/Kurisu-Labs/lock-in/issues/5) | B | A0, A3, IDL A1/A2 untuk transaksi |
+| [A5](#a5--integrasi-devnet-dan-dry-run) | [#6](https://github.com/Kurisu-Labs/lock-in/issues/6) | A + B | A1–A4 |
+| [A6](#a6--pilot-manual-dan-evaluasi) | [#7](https://github.com/Kurisu-Labs/lock-in/issues/7) | B, dibantu A | Persiapan dari A0, cohort devnet setelah A5 |
 
 ## A0 — Bootstrap repo, kontrak, dan tracker
 
@@ -23,7 +23,7 @@ Status mengikuti alur **Backlog → Ready → In progress → Review → Done**.
 - [x] Siapkan monorepo, scaffold Anchor dan Next.js, panduan build, serta contoh konfigurasi tanpa secret.
 - [x] Adopsi OpenAPI, hasilkan tipe HTTP, dan validasi fixture HTTP serta ekspektasi settlement. Catat rencana handoff IDL.
 - [x] Tetapkan validator lokal untuk pengujian program, Solana Devnet untuk integrasi, dan Phantom desktop sebagai wallet referensi.
-- [x] Catat A/B, A1 dan A3 Ready, serta status akses. Repo Git lokal di `main` dengan remote publik [Kurisu-Labs/lock-in](https://github.com/Kurisu-Labs/lock-in). Issues aktif dan backlog masih lokal. Akses GitHub Projects belum terverifikasi karena token CLI tidak punya scope `read:project`.
+- [x] Publikasikan baseline di `main` dan buat GitHub Issues A0–A6. Catat A/B, serta label Ready awal untuk A1 dan A3. Akses GitHub Projects belum terverifikasi karena token CLI tidak punya scope `read:project`.
 
 **PR/demo:** [Cek lokal dan demo mock](../README.md#local-web-and-contract-checks).
 

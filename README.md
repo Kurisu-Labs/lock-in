@@ -39,6 +39,6 @@ The bootstrap crate in `programs/lock-in` builds an empty program. The build use
 - [Phase A PRD](docs/prd.md)
 - [Final Plan v1.1](docs/lock-in-final-plan-v1.1.md)
 - [Development Handoff](docs/development-handoff.md)
-- [Local backlog A0–A6](docs/backlog.md)
+- [Backlog A0–A6 and GitHub issue links](docs/backlog.md)
 
 Phase A covers local simulation and devnet. Activation of real funds requires the legal and privacy, security, and operational gates for the specific mode and program version. Paid modes, external integrations, pooled rewards, and further features follow their own gates. [Final Plan §12](docs/lock-in-final-plan-v1.1.md#12-risiko-dan-legal) · [Final Plan §13](docs/lock-in-final-plan-v1.1.md#13-scope-mvp)
