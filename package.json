@@ -1,0 +1,29 @@
+{
+  "name": "lock-in",
+  "private": true,
+  "packageManager": "npm@11.6.2",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "npm run dev --workspace @lock-in/web",
+    "build": "npm run build --workspace @lock-in/web",
+    "lint": "biome lint apps/web/app contracts/check-fixtures.mjs",
+    "typecheck": "npm run typecheck --workspace @lock-in/web",
+    "contract:lint": "redocly lint --config contracts/redocly.yaml",
+    "contract:types": "openapi-typescript contracts/lock-in-phase-a.openapi.yaml -o apps/web/lib/generated/phase-a.ts",
+    "contract:check": "node contracts/check-fixtures.mjs && npm run contract:lint && npm run contract:types -- --check",
+    "check": "npm run contract:check && npm run lint && npm run typecheck",
+    "program:check": "cargo fmt --all -- --check && cargo test --locked --workspace",
+    "program:build": "anchor build --arch v3 --tools-version v1.57 --ignore-keys"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@redocly/cli": "2.87.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "openapi-typescript": "7.13.0",
+    "yaml": "2.9.1"
+  }
+}

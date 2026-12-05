@@ -1,0 +1,475 @@
+openapi: 3.1.0
+info:
+  title: Lock-In Phase A App API
+  version: 0.1.0
+  description: >
+    Draft contract for the invited B2C pilot on Solana devnet. The API projects
+    commitment state from Solana and stores private learning records.
+    Wallet transactions and reviewer instructions use the Anchor IDL.
+tags:
+  - name: Course
+  - name: Auth
+  - name: Learner
+paths:
+  /v1/course:
+    get:
+      tags: [Course]
+      operationId: getCourse
+      summary: Get the published Phase A course and policy.
+      responses:
+        '200':
+          description: Published course and its immutable cohort policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Course'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/auth/challenge:
+    post:
+      tags: [Auth]
+      operationId: createWalletChallenge
+      summary: Issue a single-use message for the supplied devnet wallet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [wallet]
+              additionalProperties: false
+              properties:
+                wallet:
+                  $ref: '#/components/schemas/PublicKey'
+      responses:
+        '201':
+          description: Wallet challenge created with a five-minute lifetime.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletChallenge'
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/auth/session:
+    post:
+      tags: [Auth]
+      operationId: createWalletSession
+      summary: Verify the signature and consume the challenge to create a session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletSessionRequest'
+      responses:
+        '200':
+          description: Session established for the verified wallet.
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: HttpOnly lockin_session cookie with SameSite and Secure on HTTPS.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wallet]
+                additionalProperties: false
+                properties:
+                  wallet:
+                    $ref: '#/components/schemas/PublicKey'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/me/commitment:
+    get:
+      tags: [Learner]
+      operationId: getMyCommitment
+      summary: Get the current wallet's eligibility and commitment.
+      security:
+        - walletSession: []
+      responses:
+        '200':
+          description: The authenticated wallet's view, with null commitment before lock.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyCommitment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/me/submissions:
+    post:
+      tags: [Learner]
+      operationId: submitWork
+      summary: Record quiz answers and optional artifact evidence for the current commitment.
+      description: >
+        The server records submission time. A retry with the same
+        Idempotency-Key and equivalent body returns the original receipt,
+        even after the submission window closes. Keys are scoped to the
+        authenticated wallet's commitment.
+      security:
+        - walletSession: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionRequest'
+      responses:
+        '201':
+          description: New submission accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionReceipt'
+        '200':
+          description: Original receipt returned for an equivalent replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionReceipt'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    walletSession:
+      type: apiKey
+      in: cookie
+      name: lockin_session
+  responses:
+    Error:
+      description: >
+        400 invalid input. 401 invalid or expired challenge, signature, or
+        session. 404 no published cohort or active commitment for the action.
+        409 submission unavailable or idempotency conflict. 429 retry later.
+        503 source state temporarily unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Id:
+      type: string
+      format: uuid
+    PublicKey:
+      type: string
+      pattern: '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
+      description: Base58 Solana public key. Provider also verifies decoded length.
+    Amount:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,19})$'
+      description: Unsigned u64 as a decimal string, in the mint's smallest unit.
+      examples: ['20000000', '10000000', '0']
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC RFC 3339 with seconds precision and a Z suffix.
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'
+    HttpsUrl:
+      type: string
+      maxLength: 2048
+      format: uri
+      pattern: '^https://'
+    WalletChallenge:
+      type: object
+      required: [challengeId, message, expiresAt]
+      additionalProperties: false
+      properties:
+        challengeId:
+          $ref: '#/components/schemas/Id'
+        message:
+          type: string
+          minLength: 1
+          description: Exact UTF-8 text to sign, bound to wallet, origin and devnet.
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    WalletSessionRequest:
+      type: object
+      required: [challengeId, signature]
+      additionalProperties: false
+      properties:
+        challengeId:
+          $ref: '#/components/schemas/Id'
+        signature:
+          type: string
+          pattern: '^[A-Za-z0-9+/]{86}==$'
+          description: Standard base64 encoding of the 64-byte wallet signature.
+    Course:
+      type: object
+      required: [courseId, title, description, rubricVersion, courseUrl, cohort]
+      additionalProperties: false
+      properties:
+        courseId:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        rubricVersion:
+          type: string
+          minLength: 1
+        courseUrl:
+          type: string
+          pattern: '^/courses/[a-z0-9-]+$'
+          description: Relative URL for course content, quiz and rubric.
+        cohort:
+          $ref: '#/components/schemas/Cohort'
+    Cohort:
+      type: object
+      required:
+        [cohortId, cluster, programId, cohortAddress, testMint, decimals,
+         enrollmentOpensAt, enrollmentClosesAt, courseDeadlineAt,
+         enrollmentPaused, openingPreview, slashBps, maxAttempts]
+      additionalProperties: false
+      properties:
+        cohortId:
+          $ref: '#/components/schemas/Id'
+        cluster:
+          const: devnet
+        programId:
+          $ref: '#/components/schemas/PublicKey'
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        testMint:
+          $ref: '#/components/schemas/PublicKey'
+        decimals:
+          const: 6
+        enrollmentOpensAt:
+          $ref: '#/components/schemas/Timestamp'
+        enrollmentClosesAt:
+          $ref: '#/components/schemas/Timestamp'
+        courseDeadlineAt:
+          $ref: '#/components/schemas/Timestamp'
+        enrollmentPaused:
+          type: boolean
+        openingPreview:
+          $ref: '#/components/schemas/OpeningPreview'
+        slashBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 5000
+        maxAttempts:
+          const: 2
+    OpeningPreview:
+      type: object
+      required: [principal, passRefund, failRefund, failSlash]
+      additionalProperties: false
+      properties:
+        principal:
+          $ref: '#/components/schemas/Amount'
+        passRefund:
+          $ref: '#/components/schemas/Amount'
+        failRefund:
+          $ref: '#/components/schemas/Amount'
+        failSlash:
+          $ref: '#/components/schemas/Amount'
+      examples:
+        - principal: '20000000'
+          passRefund: '20000000'
+          failRefund: '10000000'
+          failSlash: '10000000'
+    MyCommitment:
+      type: object
+      required: [wallet, canEnroll, commitment]
+      additionalProperties: false
+      properties:
+        wallet:
+          $ref: '#/components/schemas/PublicKey'
+        canEnroll:
+          type: boolean
+          description: True when permit, policy, cap, timing and current enrollment permit a new lock.
+        commitment:
+          oneOf:
+            - $ref: '#/components/schemas/Commitment'
+            - type: 'null'
+    Commitment:
+      type: object
+      required:
+        [address, cohortId, state, outcome, lockedAt, cutoffAt, withdrawnAt,
+         reviewDueAt, appealClosesAt, appealReviewDueAt, funds,
+         reason, submissionStatus]
+      additionalProperties: false
+      properties:
+        address:
+          $ref: '#/components/schemas/PublicKey'
+        cohortId:
+          $ref: '#/components/schemas/Id'
+        state:
+          enum: [ACTIVE, PROVISIONAL_FAIL, APPEALED, FINAL, SETTLED]
+        outcome:
+          type: [string, 'null']
+          enum: [PASS, FAIL, CANCELLED, null]
+        lockedAt:
+          $ref: '#/components/schemas/Timestamp'
+        cutoffAt:
+          $ref: '#/components/schemas/Timestamp'
+        withdrawnAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        reviewDueAt:
+          $ref: '#/components/schemas/Timestamp'
+        appealClosesAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        appealReviewDueAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        funds:
+          oneOf:
+            - $ref: '#/components/schemas/FinalFunds'
+            - type: 'null'
+        reason:
+          type: [string, 'null']
+          description: Learner-facing decision reason if published. Null when none is available.
+        submissionStatus:
+          $ref: '#/components/schemas/SubmissionStatus'
+      allOf:
+        - if:
+            properties:
+              state:
+                enum: [FINAL, SETTLED]
+          then:
+            properties:
+              outcome:
+                type: string
+              funds:
+                type: object
+          else:
+            properties:
+              outcome:
+                type: 'null'
+              funds:
+                type: 'null'
+        - if:
+            properties:
+              state:
+                enum: [PROVISIONAL_FAIL, APPEALED]
+          then:
+            properties:
+              appealClosesAt:
+                $ref: '#/components/schemas/Timestamp'
+        - if:
+            properties:
+              state:
+                const: APPEALED
+          then:
+            properties:
+              appealReviewDueAt:
+                $ref: '#/components/schemas/Timestamp'
+    NullableTimestamp:
+      oneOf:
+        - $ref: '#/components/schemas/Timestamp'
+        - type: 'null'
+    FinalFunds:
+      type: object
+      required: [principal, refund, slash]
+      additionalProperties: false
+      properties:
+        principal:
+          $ref: '#/components/schemas/Amount'
+        refund:
+          $ref: '#/components/schemas/Amount'
+        slash:
+          $ref: '#/components/schemas/Amount'
+    SubmissionStatus:
+      type: object
+      required: [attemptsUsed, canSubmit]
+      additionalProperties: false
+      properties:
+        attemptsUsed:
+          type: integer
+          minimum: 0
+          maximum: 2
+        canSubmit:
+          type: boolean
+          description: The current commitment accepts a new first attempt or rubric-authorized retake.
+    SubmissionRequest:
+      type: object
+      required: [answers]
+      additionalProperties: false
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Each question ID may appear once. The server validates against the fixed rubric.
+          items:
+            type: object
+            required: [questionId, optionId]
+            additionalProperties: false
+            properties:
+              questionId:
+                type: string
+                minLength: 1
+                maxLength: 64
+              optionId:
+                type: string
+                minLength: 1
+                maxLength: 64
+        artifactUrl:
+          $ref: '#/components/schemas/HttpsUrl'
+    SubmissionReceipt:
+      type: object
+      required: [submissionId, attempt, receivedAt]
+      additionalProperties: false
+      properties:
+        submissionId:
+          $ref: '#/components/schemas/Id'
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 2
+        receivedAt:
+          $ref: '#/components/schemas/Timestamp'
+    Error:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code:
+          enum:
+            - BAD_REQUEST
+            - UNAUTHENTICATED
+            - CHALLENGE_INVALID
+            - COHORT_NOT_FOUND
+            - COMMITMENT_NOT_FOUND
+            - SUBMISSION_CLOSED
+            - RETAKE_NOT_AVAILABLE
+            - ATTEMPT_LIMIT_REACHED
+            - IDEMPOTENCY_CONFLICT
+            - RATE_LIMITED
+            - TEMPORARILY_UNAVAILABLE
+        message:
+          type: string
+          minLength: 1

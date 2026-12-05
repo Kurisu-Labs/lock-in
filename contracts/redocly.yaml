@@ -1,0 +1,8 @@
+apis:
+  phase-a:
+    root: ./lock-in-phase-a.openapi.yaml
+extends:
+  - spec
+rules:
+  operation-operationId: error
+  operation-operationId-unique: error

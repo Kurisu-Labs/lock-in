@@ -1,0 +1,467 @@
+{
+  "course": {
+    "operationId": "getCourse",
+    "response": {
+      "status": 200,
+      "body": {
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "title": "Solana Foundations",
+        "description": "Practice reading Solana accounts and tracing a transaction.",
+        "rubricVersion": "solana-foundations-v1",
+        "courseUrl": "/courses/solana-foundations",
+        "cohort": {
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "cluster": "devnet",
+          "programId": "AZSkbtG1S2eeccz2qeRavvhHVTp3n9CZhiFknA8y1FZu",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "testMint": "2qs6HjDex23LnHNu3p6nzEwLiRffGKteaLvUedyGtFDC",
+          "decimals": 6,
+          "enrollmentOpensAt": "2027-01-01T00:00:00Z",
+          "enrollmentClosesAt": "2027-01-02T00:00:00Z",
+          "courseDeadlineAt": "2027-01-15T00:00:00Z",
+          "enrollmentPaused": false,
+          "openingPreview": {
+            "principal": "20000000",
+            "passRefund": "20000000",
+            "failRefund": "10000000",
+            "failSlash": "10000000"
+          },
+          "slashBps": 5000,
+          "maxAttempts": 2
+        }
+      }
+    }
+  },
+  "walletChallenge": {
+    "operationId": "createWalletChallenge",
+    "response": {
+      "status": 201,
+      "body": {
+        "challengeId": "fadb13fa-b155-42d5-abc9-f75ede05d850",
+        "message": "Lock-In local simulation\nOrigin: http://localhost:3000\nCluster: devnet\nWallet: AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM\nChallenge: fadb13fa-b155-42d5-abc9-f75ede05d850",
+        "expiresAt": "2027-01-01T12:05:00Z"
+      }
+    },
+    "request": {
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM"
+      }
+    }
+  },
+  "walletSession": {
+    "operationId": "createWalletSession",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM"
+      },
+      "headers": {
+        "Set-Cookie": "lockin_session=mock-session; HttpOnly; SameSite=Lax; Path=/"
+      }
+    },
+    "request": {
+      "body": {
+        "challengeId": "fadb13fa-b155-42d5-abc9-f75ede05d850",
+        "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+    }
+  },
+  "eligible": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": true,
+        "commitment": null
+      }
+    }
+  },
+  "noPermit": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": null
+      }
+    }
+  },
+  "active": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "ACTIVE",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "funds": null,
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 0,
+            "canSubmit": true
+          }
+        }
+      }
+    }
+  },
+  "retakeAvailable": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "ACTIVE",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "funds": null,
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": true
+          }
+        }
+      }
+    }
+  },
+  "provisionalFail": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "PROVISIONAL_FAIL",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": "2027-01-18T00:00:00Z",
+          "appealReviewDueAt": null,
+          "funds": null,
+          "reason": "The artifact did not demonstrate the required account lookup.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "appealed": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "APPEALED",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": "2027-01-18T00:00:00Z",
+          "appealReviewDueAt": "2027-01-19T00:00:00Z",
+          "funds": null,
+          "reason": "The artifact did not demonstrate the required account lookup.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "finalPass": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "FINAL",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "The submission met the published rubric.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "settledPass": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "The submission met the published rubric.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "settledFail": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "FAIL",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": "2027-01-18T00:00:00Z",
+          "appealReviewDueAt": null,
+          "funds": {
+            "principal": "20000000",
+            "refund": "10000000",
+            "slash": "10000000"
+          },
+          "reason": "The artifact did not demonstrate the required account lookup.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "appealOverturned": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": "2027-01-18T00:00:00Z",
+          "appealReviewDueAt": "2027-01-19T00:00:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "The appeal reviewer confirmed the artifact met the rubric.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "reviewTimedOut": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "FINAL",
+          "outcome": "CANCELLED",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "The initial review window expired.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          }
+        }
+      }
+    }
+  },
+  "unauthenticated": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 401,
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Sign in with your wallet."
+      }
+    }
+  },
+  "chainUnavailable": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 503,
+      "body": {
+        "code": "TEMPORARILY_UNAVAILABLE",
+        "message": "Devnet state is temporarily unavailable."
+      }
+    }
+  },
+  "submissionAccepted": {
+    "operationId": "submitWork",
+    "response": {
+      "status": 201,
+      "body": {
+        "submissionId": "3dbd3597-f7f2-4f7e-9150-8c2d149ccdf3",
+        "attempt": 1,
+        "receivedAt": "2027-01-04T10:00:00Z"
+      }
+    },
+    "request": {
+      "headers": {
+        "Idempotency-Key": "8e5cbbb4-28e2-4d27-8292-d9a9c1de1d8c"
+      },
+      "body": {
+        "answers": [
+          {
+            "questionId": "account-owner",
+            "optionId": "program-id"
+          }
+        ],
+        "artifactUrl": "https://example.test/solana-artifact"
+      }
+    }
+  },
+  "submissionReplay": {
+    "operationId": "submitWork",
+    "response": {
+      "status": 200,
+      "body": {
+        "submissionId": "3dbd3597-f7f2-4f7e-9150-8c2d149ccdf3",
+        "attempt": 1,
+        "receivedAt": "2027-01-04T10:00:00Z"
+      }
+    },
+    "request": {
+      "headers": {
+        "Idempotency-Key": "8e5cbbb4-28e2-4d27-8292-d9a9c1de1d8c"
+      },
+      "body": {
+        "answers": [
+          {
+            "questionId": "account-owner",
+            "optionId": "program-id"
+          }
+        ],
+        "artifactUrl": "https://example.test/solana-artifact"
+      }
+    }
+  },
+  "submissionConflict": {
+    "operationId": "submitWork",
+    "response": {
+      "status": 409,
+      "body": {
+        "code": "IDEMPOTENCY_CONFLICT",
+        "message": "The key was already used for different content."
+      }
+    },
+    "request": {
+      "headers": {
+        "Idempotency-Key": "8e5cbbb4-28e2-4d27-8292-d9a9c1de1d8c"
+      },
+      "body": {
+        "answers": [
+          {
+            "questionId": "account-owner",
+            "optionId": "wallet-address"
+          }
+        ],
+        "artifactUrl": "https://example.test/solana-artifact"
+      }
+    }
+  },
+  "submissionClosed": {
+    "operationId": "submitWork",
+    "response": {
+      "status": 409,
+      "body": {
+        "code": "SUBMISSION_CLOSED",
+        "message": "The submission window has closed."
+      }
+    }
+  }
+}
