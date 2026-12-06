@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   COURSE_MODULES,
   GRADED_QUESTIONS,
@@ -12,9 +12,7 @@ import {
 import { formatUsdcAmount } from "../../../lib/format";
 import {
   SUBMISSION_FIXTURES,
-  type ApiError,
   type CourseCatalogItem,
-  type SubmissionReceipt,
 } from "../../../lib/policy";
 import { TopNavBar } from "../../_components/app-shell";
 import { AlertIcon, CheckCircleIcon, LockIcon, UnlockIcon } from "../../_components/icons";
@@ -32,6 +30,8 @@ const TABS: readonly { id: CourseTab; label: string }[] = [
 
 export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem }) {
   const {
+    mode,
+    course: liveCourse,
     scenario,
     submissionMockMode,
     completedModules,
@@ -40,6 +40,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
     toggleModuleComplete,
     setLastReceipt,
     simulateRetrySync,
+    submitWork,
   } = useMockApp();
 
   const [activeTab, setActiveTab] = useState<CourseTab>("modules");
@@ -49,23 +50,16 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
   const [gradedAnswers, setGradedAnswers] = useState<Record<string, string>>({});
   const [artifactUrl, setArtifactUrl] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorCode, setSubmitErrorCode] = useState<string | null>(null);
   const [replayNotice, setReplayNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState(
-    SUBMISSION_FIXTURES.accepted.request.headers["Idempotency-Key"],
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    mode === "live" && typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : SUBMISSION_FIXTURES.accepted.request.headers["Idempotency-Key"],
   );
 
-  const submitTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (submitTimerRef.current !== null) {
-        window.clearTimeout(submitTimerRef.current);
-      }
-    };
-  }, []);
-
-  const { course } = courseItem;
+  const course = mode === "live" ? liveCourse : courseItem.course;
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const commitment = scenario.data?.commitment ?? null;
@@ -78,9 +72,10 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
   const canSubmitGraded =
     commitment?.state === "ACTIVE" && Boolean(commitment.submissionStatus.canSubmit);
 
-  const handleGradedSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleGradedSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError(null);
+    setSubmitErrorCode(null);
     setReplayNotice(null);
     setLastReceipt(null);
 
@@ -97,38 +92,27 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
     }
 
     setSubmitting(true);
-    if (submitTimerRef.current !== null) {
-      window.clearTimeout(submitTimerRef.current);
-    }
-
-    submitTimerRef.current = window.setTimeout(() => {
-      setSubmitting(false);
-
-      if (submissionMockMode === "conflict") {
-        const err = SUBMISSION_FIXTURES.conflict.response.body as ApiError;
-        setSubmitError(err.message);
-        return;
-      }
-
-      if (submissionMockMode === "closed") {
-        const err = SUBMISSION_FIXTURES.closed.response.body as ApiError;
-        setSubmitError(err.message);
-        return;
-      }
-
-      if (submissionMockMode === "replay") {
-        const receipt = SUBMISSION_FIXTURES.replay.response.body as SubmissionReceipt;
-        setLastReceipt(receipt);
-        setReplayNotice("Your earlier submission receipt was returned.");
-        return;
-      }
-
-      const receipt = SUBMISSION_FIXTURES.accepted.response.body as SubmissionReceipt;
-      setLastReceipt({
-        ...receipt,
-        attempt: (commitment?.submissionStatus.attemptsUsed ?? 0) + 1,
+    try {
+      const answers = GRADED_QUESTIONS.map((q) => ({
+        questionId: q.questionId,
+        optionId: gradedAnswers[q.questionId],
+      }));
+      const result = await submitWork({
+        idempotencyKey,
+        answers,
+        ...(trimmedUrl.length > 0 ? { artifactUrl: trimmedUrl } : {}),
       });
-    }, 360);
+      if (!result.ok) {
+        setSubmitError(result.message);
+        setSubmitErrorCode(result.code ?? null);
+        return;
+      }
+      if (result.replayed) {
+        setReplayNotice("Your earlier submission receipt was returned.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetSubmissionKey = () => {
@@ -138,6 +122,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
         : "9f4cbbb4-28e2-4d27-8292-d9a9c1de2a10",
     );
     setSubmitError(null);
+    setSubmitErrorCode(null);
     setReplayNotice(null);
   };
 
@@ -585,7 +570,8 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                   <div className="callout-danger stack-sm" role="alert">
                     <strong>Could not submit</strong>
                     <p style={{ margin: 0 }}>{submitError}</p>
-                    {submissionMockMode === "conflict" && (
+                    {(submitErrorCode === "IDEMPOTENCY_CONFLICT" ||
+                      (mode === "mock" && submissionMockMode === "conflict")) && (
                       <div>
                         <button
                           type="button"
@@ -649,7 +635,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                   <summary className="details-summary">Technical submission info</summary>
                   <div className="details-body stack-sm meta-text mono">
                     <span className="break-url">Idempotency-Key: {idempotencyKey}</span>
-                    <span>Simulated response: {submissionMockMode}</span>
+                    {mode === "mock" && <span>Simulated response: {submissionMockMode}</span>}
                   </div>
                 </details>
               </form>

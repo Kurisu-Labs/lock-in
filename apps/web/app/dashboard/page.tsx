@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import {
   formatDurationFriendly,
   formatUsdcAmount,
@@ -8,6 +9,7 @@ import {
 } from "../../lib/format";
 import {
   PUBLISHED_COURSES,
+  SIM_REFERENCE_NOW,
   getEnrolledCourses,
   isFinalOrSettled,
 } from "../../lib/policy";
@@ -24,18 +26,34 @@ function finalHeading(outcome: "PASS" | "FAIL" | "CANCELLED"): string {
 
 export default function DashboardPage() {
   const {
+    mode,
+    course: liveCourse,
     scenario,
     isLoading,
     isBusy,
     lockedJustNow,
     enrollmentPaused,
+    actionError,
+    txPhase,
     openModal,
+    clearActionError,
+    simulateFinalizeUnappealed,
     simulateClaimSettlement,
     simulateTimeoutRefund,
     simulateRetrySync,
   } = useMockApp();
 
-  const defaultCourseItem = PUBLISHED_COURSES[0];
+  const defaultCourseItem =
+    mode === "live"
+      ? { ...PUBLISHED_COURSES[0], course: liveCourse }
+      : PUBLISHED_COURSES[0];
+  const [nowMs, setNowMs] = useState<number | null>(() =>
+    mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : null,
+  );
+
+  useEffect(() => {
+    setNowMs(mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : Date.now());
+  }, [mode]);
   const defaultCohort = defaultCourseItem.course.cohort;
   const defaultPrincipal = formatUsdcAmount(
     defaultCohort.openingPreview.principal,
@@ -44,7 +62,11 @@ export default function DashboardPage() {
 
   const isSignedIn = scenario.status !== 401;
   const isUnavailable = scenario.status === 503;
-  const enrolledCourses = getEnrolledCourses(scenario);
+  const enrolledCourses = getEnrolledCourses(scenario).map((entry) =>
+    mode === "live"
+      ? { ...entry, courseItem: { ...entry.courseItem, course: liveCourse } }
+      : entry,
+  );
   const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused;
 
   const heroSubtitle = !isSignedIn
@@ -184,6 +206,24 @@ export default function DashboardPage() {
         </div>
       ) : (
         <div className="stack-md">
+          {actionError && (
+            <div className="callout-danger" role="alert">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <p style={{ margin: 0 }}>{actionError}</p>
+                <button type="button" className="btn btn-secondary" onClick={clearActionError}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           {enrolledCourses.map(({ courseItem, commitment }) => {
             const { course } = courseItem;
             const { cohort } = course;
@@ -197,6 +237,19 @@ export default function DashboardPage() {
             const isSettledFail = finalized?.state === "SETTLED" && finalized.outcome === "FAIL";
             const isWithdrawnActive =
               commitment.state === "ACTIVE" && commitment.withdrawnAt !== null;
+            const cutoffMs = new Date(commitment.cutoffAt).getTime();
+            const hoursUntilCutoff =
+              nowMs !== null ? (cutoffMs - nowMs) / (1000 * 60 * 60) : null;
+            const showDeadlineReminder =
+              commitment.state === "ACTIVE" &&
+              !isWithdrawnActive &&
+              hoursUntilCutoff !== null &&
+              hoursUntilCutoff > 0 &&
+              hoursUntilCutoff <= 72;
+            const canFinalizeUnappealed =
+              commitment.appealClosesAt !== null &&
+              nowMs !== null &&
+              nowMs >= new Date(commitment.appealClosesAt).getTime();
             const headingId = `class-heading-${courseItem.slug}`;
             const ledgerId = `ledger-heading-${courseItem.slug}`;
 
@@ -219,6 +272,17 @@ export default function DashboardPage() {
                           ? `Finish the ${courseItem.lessonsCount} lessons and submit your quiz and project link before the deadline.`
                           : "Your first try is recorded. You still have 1 free retake before the deadline."}
                       </p>
+
+                      {showDeadlineReminder && (
+                        <div className="callout-tint stack-sm" role="status">
+                          <span className="section-kicker">Deadline reminder</span>
+                          <p style={{ margin: 0 }}>
+                            {hoursUntilCutoff <= 24
+                              ? "Less than 24 hours left before the submission cutoff. Submit your quiz and project link on time so your work can be reviewed."
+                              : "Less than 3 days left before the submission cutoff. Submit your quiz and project link on time so your work can be reviewed."}
+                          </p>
+                        </div>
+                      )}
 
                       <dl className="kv-list">
                         <div className="kv-row">
@@ -325,6 +389,16 @@ export default function DashboardPage() {
                         >
                           Request an appeal
                         </button>
+                        {canFinalizeUnappealed && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={simulateFinalizeUnappealed}
+                            disabled={isBusy}
+                          >
+                            {isBusy ? (txPhase ?? "Finalizing...") : "Finalize result"}
+                          </button>
+                        )}
                         <Link href={courseItem.coursePath} className="btn btn-secondary">
                           Check passing guide
                         </Link>
@@ -407,7 +481,7 @@ export default function DashboardPage() {
                           onClick={simulateClaimSettlement}
                           disabled={isBusy}
                         >
-                          {isBusy ? "Sending refund..." : "Claim your refund"}
+                          {isBusy ? (txPhase ?? "Sending refund...") : "Claim your refund"}
                         </button>
                         <button
                           type="button"

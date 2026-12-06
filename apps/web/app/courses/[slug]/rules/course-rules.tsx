@@ -18,11 +18,15 @@ import { CopyButton, DeadlineValue } from "../../../_components/ui-primitives";
 
 export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const {
+    mode,
+    course: liveCourse,
     scenario,
     isLoading,
     isBusy,
     lockedJustNow,
     enrollmentPaused,
+    actionError,
+    txPhase,
     openModal,
     simulateLock,
     simulateRetrySync,
@@ -33,7 +37,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const [ackPublic, setAckPublic] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const { course } = courseItem;
+  const course = mode === "live" ? liveCourse : courseItem.course;
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const passRefund = formatUsdcAmount(cohort.openingPreview.passRefund, cohort.decimals);
@@ -390,6 +394,11 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
           <p className="meta-text" style={{ margin: 0 }}>
             Your spot activates as soon as your wallet confirmation completes.
           </p>
+          {actionError && (
+            <div className="callout-danger" role="alert">
+              <p style={{ margin: 0 }}>{actionError}</p>
+            </div>
+          )}
           <div className="action-row">
             <button
               type="button"
@@ -399,7 +408,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                 simulateLock(() => setConfirmOpen(false));
               }}
             >
-              {isBusy ? "Confirming..." : "Confirm & lock deposit"}
+              {isBusy ? (txPhase ?? "Confirming...") : "Confirm & lock deposit"}
             </button>
             <button
               type="button"

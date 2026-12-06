@@ -13,7 +13,18 @@ npm run build
 npm run dev
 ```
 
-Open http://localhost:3000. The home page reads the shared mock course. The mock and its checks run with no database, wallet, RPC, or environment file. The Next.js app lives in `apps/web`. Phase A uses its route handlers for the private API and PostgreSQL for sessions, submissions, decisions, and synchronization. The settings in [`.env.example`](.env.example) are for implementation in A4, when the app can load them from `apps/web/.env.local`.
+Open http://localhost:3000. By default (`LOCKIN_MODE=mock`), the app runs with shared contract fixtures and needs no database, wallet, RPC, or environment file. The Next.js app lives in `apps/web`. Phase A uses its route handlers (`/v1/*`) for the private API and PostgreSQL (Supabase or local Postgres) for sessions, submissions, decisions, snapshots, and reminders.
+
+### Live Devnet mode, migrations, and ops tools (A4)
+
+Copy [`.env.example`](.env.example) to `apps/web/.env.local`, set `LOCKIN_MODE=live`, `NEXT_PUBLIC_LOCKIN_MODE=live`, `LOCKIN_DATABASE_URL`, `LOCKIN_SESSION_SECRET`, `LOCKIN_COHORT_ADDRESS`, and `LOCKIN_TEST_MINT`, then run:
+
+```sh
+npm run db:migrate
+npm run test:web
+npm run ops -- --help
+npm run worker -- --once
+```
 
 The local validator is the program test environment. Solana Devnet is the integration environment. Phantom's desktop browser extension is the reference wallet for A4, using a dedicated test wallet under the learner's control. Program, test mint, and cohort addresses for actual devnet integration are filled in after A1 prepares and verifies them. The fixture addresses and signatures are synthetic. [Phantom Solana integration](https://docs.phantom.com/solana/integrating-phantom)
 

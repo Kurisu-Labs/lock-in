@@ -1,0 +1,296 @@
+import { Program } from "@anchor-lang/core";
+import { Connection, PublicKey } from "@solana/web3.js";
+import lockInIdl from "../../../../contracts/anchor/lock_in.json";
+import type { LockIn } from "../../../../contracts/anchor/lock_in";
+import { bytes16ToUuid, uuidToBytes16 } from "./crypto";
+
+export class ChainUnavailableError extends Error {
+  constructor(message = "Devnet state is temporarily unavailable.", cause?: unknown) {
+    super(message, { cause });
+    this.name = "ChainUnavailableError";
+  }
+}
+
+export type OnChainCommitmentState =
+  | "ACTIVE"
+  | "PROVISIONAL_FAIL"
+  | "APPEALED"
+  | "FINAL"
+  | "SETTLED";
+
+export type OnChainOutcome = "PASS" | "FAIL" | "CANCELLED";
+
+export interface OnChainCohortState {
+  programId: string;
+  cohortAddress: string;
+  cohortId: string;
+  operator: string;
+  testMint: string;
+  tokenProgram: string;
+  principal: bigint;
+  slashBps: number;
+  slashDestination: string;
+  enrollmentOpensAt: number;
+  enrollmentClosesAt: number;
+  courseDeadlineAt: number;
+  reviewSeconds: number;
+  appealSeconds: number;
+  appealReviewSeconds: number;
+  enrollmentCap: number;
+  rubricVersion: string;
+  verifier: string;
+  appealReviewer: string;
+  enrolledCount: number;
+  enrollmentPaused: boolean;
+}
+
+export interface OnChainCommitment {
+  address: string;
+  policyAddress: string;
+  learner: string;
+  principal: bigint;
+  state: OnChainCommitmentState;
+  outcome: OnChainOutcome | null;
+  funds: { refund: bigint; slash: bigint } | null;
+  lockedAt: number;
+  cutoffAt: number;
+  reviewDueAt: number;
+  finalizedAt: number | null;
+  settledAt: number | null;
+  withdrawnAt: number | null;
+  appealClosesAt: number | null;
+  appealReviewDueAt: number | null;
+}
+
+export interface ChainClient {
+  getCohort(cohortAddress: string): Promise<OnChainCohortState | null>;
+  getPermitAndCommitment(
+    cohortAddress: string,
+    wallet: string,
+  ): Promise<{ hasPermit: boolean; commitment: OnChainCommitment | null }>;
+  getChainUnixTime(): Promise<number>;
+}
+
+export function derivePolicyPda(
+  programId: PublicKey,
+  operator: PublicKey,
+  cohortIdUuid: string,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveEnrollmentPda(programId: PublicKey, policy: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("enrollment"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function derivePermitPda(
+  programId: PublicKey,
+  policy: PublicKey,
+  learner: PublicKey,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("permit"), policy.toBuffer(), learner.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveCommitmentPda(
+  programId: PublicKey,
+  policy: PublicKey,
+  learner: PublicKey,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("commitment"), policy.toBuffer(), learner.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveVaultPda(programId: PublicKey, commitment: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("vault"), commitment.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+function bnToBigInt(value: { toString(): string }): bigint {
+  return BigInt(value.toString());
+}
+
+function bnToNumber(value: { toNumber(): number }): number {
+  return value.toNumber();
+}
+
+function mapAnchorState(raw: Record<string, unknown>): OnChainCommitmentState {
+  if ("active" in raw) return "ACTIVE";
+  if ("provisionalFail" in raw) return "PROVISIONAL_FAIL";
+  if ("appealed" in raw) return "APPEALED";
+  if ("final" in raw) return "FINAL";
+  if ("settled" in raw) return "SETTLED";
+  throw new Error(`Unknown Anchor CommitmentState variant: ${JSON.stringify(raw)}`);
+}
+
+function mapAnchorOutcome(raw: Record<string, unknown> | null): OnChainOutcome | null {
+  if (!raw) return null;
+  if ("pass" in raw) return "PASS";
+  if ("fail" in raw) return "FAIL";
+  if ("cancelled" in raw) return "CANCELLED";
+  throw new Error(`Unknown Anchor Outcome variant: ${JSON.stringify(raw)}`);
+}
+
+export class SolanaChainClient implements ChainClient {
+  private readonly connection: Connection;
+  private readonly program: Program<LockIn>;
+  private readonly programId: PublicKey;
+
+  constructor(rpcUrl: string, programIdOverride?: string) {
+    this.connection = new Connection(rpcUrl, "confirmed");
+    const idl = programIdOverride
+      ? ({ ...lockInIdl, address: programIdOverride } as LockIn)
+      : (lockInIdl as LockIn);
+    this.program = new Program<LockIn>(idl, { connection: this.connection });
+    this.programId = this.program.programId;
+  }
+
+  async getCohort(cohortAddress: string): Promise<OnChainCohortState | null> {
+    let policyPubkey: PublicKey;
+    try {
+      policyPubkey = new PublicKey(cohortAddress);
+    } catch {
+      return null;
+    }
+
+    const enrollmentPubkey = deriveEnrollmentPda(this.programId, policyPubkey);
+
+    try {
+      const [policy, enrollment] = await Promise.all([
+        this.program.account.cohortPolicy.fetchNullable(policyPubkey, "confirmed"),
+        this.program.account.cohortEnrollment.fetchNullable(enrollmentPubkey, "confirmed"),
+      ]);
+
+      if (!policy || !enrollment) {
+        return null;
+      }
+
+      const cfg = policy.config;
+      return {
+        programId: this.programId.toBase58(),
+        cohortAddress: policyPubkey.toBase58(),
+        cohortId: bytes16ToUuid(cfg.cohortId),
+        operator: policy.operator.toBase58(),
+        testMint: policy.mint.toBase58(),
+        tokenProgram: policy.tokenProgram.toBase58(),
+        principal: bnToBigInt(cfg.principal),
+        slashBps: cfg.slashBps,
+        slashDestination: cfg.slashDestination.toBase58(),
+        enrollmentOpensAt: bnToNumber(cfg.enrollmentOpensAt),
+        enrollmentClosesAt: bnToNumber(cfg.enrollmentClosesAt),
+        courseDeadlineAt: bnToNumber(cfg.courseDeadlineAt),
+        reviewSeconds: bnToNumber(cfg.reviewSeconds),
+        appealSeconds: bnToNumber(cfg.appealSeconds),
+        appealReviewSeconds: bnToNumber(cfg.appealReviewSeconds),
+        enrollmentCap: cfg.enrollmentCap,
+        rubricVersion: cfg.rubricVersion,
+        verifier: cfg.verifier.toBase58(),
+        appealReviewer: cfg.appealReviewer.toBase58(),
+        enrolledCount: enrollment.count,
+        enrollmentPaused: enrollment.paused,
+      };
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to fetch cohort policy from Solana RPC.", error);
+    }
+  }
+
+  async getPermitAndCommitment(
+    cohortAddress: string,
+    wallet: string,
+  ): Promise<{ hasPermit: boolean; commitment: OnChainCommitment | null }> {
+    const policyPubkey = new PublicKey(cohortAddress);
+    const learnerPubkey = new PublicKey(wallet);
+    const permitPubkey = derivePermitPda(this.programId, policyPubkey, learnerPubkey);
+    const commitmentPubkey = deriveCommitmentPda(this.programId, policyPubkey, learnerPubkey);
+
+    try {
+      const [permit, rawCommitment] = await Promise.all([
+        this.program.account.enrollmentPermit.fetchNullable(permitPubkey, "confirmed"),
+        this.program.account.commitment.fetchNullable(commitmentPubkey, "confirmed"),
+      ]);
+
+      if (!rawCommitment) {
+        return { hasPermit: Boolean(permit), commitment: null };
+      }
+
+      return {
+        hasPermit: Boolean(permit),
+        commitment: {
+          address: commitmentPubkey.toBase58(),
+          policyAddress: rawCommitment.policy.toBase58(),
+          learner: rawCommitment.learner.toBase58(),
+          principal: bnToBigInt(rawCommitment.principal),
+          state: mapAnchorState(rawCommitment.state as Record<string, unknown>),
+          outcome: mapAnchorOutcome(rawCommitment.outcome as Record<string, unknown> | null),
+          funds: rawCommitment.funds
+            ? {
+                refund: bnToBigInt(rawCommitment.funds.refund),
+                slash: bnToBigInt(rawCommitment.funds.slash),
+              }
+            : null,
+          lockedAt: bnToNumber(rawCommitment.lockedAt),
+          cutoffAt: bnToNumber(rawCommitment.cutoffAt),
+          reviewDueAt: bnToNumber(rawCommitment.reviewDueAt),
+          finalizedAt: rawCommitment.finalizedAt ? bnToNumber(rawCommitment.finalizedAt) : null,
+          settledAt: rawCommitment.settledAt ? bnToNumber(rawCommitment.settledAt) : null,
+          withdrawnAt: rawCommitment.withdrawnAt ? bnToNumber(rawCommitment.withdrawnAt) : null,
+          appealClosesAt: rawCommitment.appealClosesAt
+            ? bnToNumber(rawCommitment.appealClosesAt)
+            : null,
+          appealReviewDueAt: rawCommitment.appealReviewDueAt
+            ? bnToNumber(rawCommitment.appealReviewDueAt)
+            : null,
+        },
+      };
+    } catch (error) {
+      throw new ChainUnavailableError(
+        "Failed to fetch learner commitment state from Solana RPC.",
+        error,
+      );
+    }
+  }
+
+  async getChainUnixTime(): Promise<number> {
+    try {
+      const slot = await this.connection.getSlot("confirmed");
+      const blockTime = await this.connection.getBlockTime(slot);
+      if (typeof blockTime === "number" && Number.isFinite(blockTime)) {
+        return blockTime;
+      }
+      return Math.floor(Date.now() / 1000);
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to read Solana clock time.", error);
+    }
+  }
+}
+
+const globalForSolana = globalThis as unknown as {
+  lockInChainClient?: SolanaChainClient;
+  lockInChainKey?: string;
+};
+
+export function getSolanaChainClient(rpcUrl: string, programId?: string): SolanaChainClient {
+  const key = `${rpcUrl}|${programId ?? ""}`;
+  if (!globalForSolana.lockInChainClient || globalForSolana.lockInChainKey !== key) {
+    globalForSolana.lockInChainClient = new SolanaChainClient(rpcUrl, programId);
+    globalForSolana.lockInChainKey = key;
+  }
+  return globalForSolana.lockInChainClient;
+}

@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { formatDurationFriendly, formatSlashPercent } from "../lib/format";
-import { COURSE_DATA, PUBLISHED_COURSES } from "../lib/policy";
+import { PUBLISHED_COURSES } from "../lib/policy";
 import { TopNavBar } from "./_components/app-shell";
 import { useMockApp } from "./_components/mock-provider";
 
 export default function HomePage() {
-  const { scenario } = useMockApp();
-  const { cohort } = COURSE_DATA;
+  const { course, scenario } = useMockApp();
+  const { cohort } = course;
   const slashPercent = Math.round(cohort.slashBps / 100);
   const failRefundPercent = 100 - slashPercent;
   const hasCommitment = Boolean(scenario.data?.commitment);

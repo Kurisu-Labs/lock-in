@@ -11,7 +11,6 @@ import {
   shortenSolanaAddress,
 } from "../../lib/format";
 import {
-  COURSE_DATA,
   MOCK_CHALLENGE,
   MOCK_WALLET_ADDRESS,
   SCENARIOS,
@@ -195,6 +194,8 @@ const SUBMISSION_MODES: readonly { id: SubmissionMockMode; label: string }[] = [
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const {
+    mode,
+    course,
     scenarioId,
     scenario,
     submissionMockMode,
@@ -203,6 +204,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     enrollmentPaused,
     activeModal,
     theme,
+    actionError,
+    txPhase,
     setScenarioId,
     setSubmissionMockMode,
     setWrongNetwork,
@@ -229,7 +232,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isSignedIn = scenario.status !== 401;
   const walletAddress = scenario.data?.wallet ?? MOCK_WALLET_ADDRESS;
-  const { cohort } = COURSE_DATA;
+  const { cohort } = course;
   const principalDisplay = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const failRefundDisplay = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
   const failSlashDisplay = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
@@ -312,14 +315,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               Sign in with Phantom to check your class invite, lock your deposit, and track your
               progress.
             </p>
-            <details className="details-box">
-              <summary className="details-summary">View sign-in message</summary>
-              <div className="details-body">
-                <pre className="code-block" style={{ marginTop: 0 }}>
-                  {challengePreview}
-                </pre>
+            {actionError && (
+              <div className="callout-danger" role="alert">
+                <p style={{ margin: 0 }}>{actionError}</p>
               </div>
-            </details>
+            )}
+            {mode === "mock" && (
+              <details className="details-box">
+                <summary className="details-summary">View sign-in message</summary>
+                <div className="details-body">
+                  <pre className="code-block" style={{ marginTop: 0 }}>
+                    {challengePreview}
+                  </pre>
+                </div>
+              </details>
+            )}
             <div className="action-row">
               <button
                 type="button"
@@ -327,7 +337,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={simulateSignIn}
                 disabled={isBusy}
               >
-                {isBusy ? "Signing in..." : "Continue with Phantom"}
+                {isBusy ? (txPhase ?? "Signing in...") : "Continue with Phantom"}
               </button>
               <button type="button" className="btn btn-secondary" onClick={closeModal}>
                 Cancel
@@ -384,6 +394,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               {formatSlashPercent(cohort.slashBps)}) is deducted.
             </p>
           </div>
+          {actionError && (
+            <div className="callout-danger" role="alert">
+              <p style={{ margin: 0 }}>{actionError}</p>
+            </div>
+          )}
           <div className="action-row">
             <button
               type="button"
@@ -391,7 +406,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={simulateWithdraw}
               disabled={isBusy}
             >
-              {isBusy ? "Leaving class..." : "Confirm & leave"}
+              {isBusy ? (txPhase ?? "Leaving class...") : "Confirm & leave"}
             </button>
             <button type="button" className="btn btn-secondary" onClick={closeModal}>
               Keep learning
@@ -418,6 +433,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <p style={{ margin: 0 }}>{scenario.data.commitment.reason}</p>
             </div>
           )}
+          {actionError && (
+            <div className="callout-danger" role="alert">
+              <p style={{ margin: 0 }}>{actionError}</p>
+            </div>
+          )}
           <div className="action-row">
             <button
               type="button"
@@ -425,7 +445,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={simulateAppeal}
               disabled={isBusy}
             >
-              {isBusy ? "Submitting appeal..." : "Submit appeal"}
+              {isBusy ? (txPhase ?? "Submitting appeal...") : "Submit appeal"}
             </button>
             <button type="button" className="btn btn-secondary" onClick={closeModal}>
               Cancel
@@ -434,20 +454,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </Modal>
 
-      <div className="dev-drawer-anchor">
-        <button
-          type="button"
-          className="dev-drawer-trigger"
-          onClick={() => setDevDrawerOpen((prev) => !prev)}
-          aria-expanded={devDrawerOpen}
-          aria-controls="dev-fixture-drawer"
-        >
-          <SlidersIcon width={16} height={16} />
-          <span>Dev: {scenarioId}</span>
-        </button>
-      </div>
+      {mode === "mock" && (
+        <div className="dev-drawer-anchor">
+          <button
+            type="button"
+            className="dev-drawer-trigger"
+            onClick={() => setDevDrawerOpen((prev) => !prev)}
+            aria-expanded={devDrawerOpen}
+            aria-controls="dev-fixture-drawer"
+          >
+            <SlidersIcon width={16} height={16} />
+            <span>Dev: {scenarioId}</span>
+          </button>
+        </div>
+      )}
 
-      {devDrawerOpen && (
+      {mode === "mock" && devDrawerOpen && (
         <aside
           id="dev-fixture-drawer"
           className="dev-drawer-panel"

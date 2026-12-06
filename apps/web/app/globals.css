@@ -1444,6 +1444,33 @@ select:disabled,
   }
 }
 
+/* Compact phone breakpoint (320px–479px) */
+@media (max-width: 479px) {
+  .hero-nav-header {
+    padding: 14px 14px 0;
+  }
+
+  .brand-wordmark {
+    font-size: 0.94rem;
+  }
+
+  .wallet-chip {
+    gap: 6px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+
+  .mobile-menu-btn,
+  .hero-nav-header .mobile-menu-btn {
+    width: 44px;
+    padding: 0;
+  }
+
+  .mobile-menu-btn span {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

@@ -1,0 +1,402 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { PublicKey } from "@solana/web3.js";
+import type { Pool } from "pg";
+import { getServerConfig } from "../lib/server/config";
+import { toRfc3339Seconds } from "../lib/server/crypto";
+import { createDbPool } from "../lib/server/db";
+import { loadLocalEnv } from "../lib/server/env-loader";
+import {
+  type ExistingSettlementJob,
+  RetryExhaustedError,
+  createSignedAnchorProgram,
+  dispatchReminderWebhook,
+  evaluateDueReminders,
+  executeWithRetry,
+  loadKeypairFromEnv,
+  reconcileCohortCommitments,
+  sendSettleTransactionWithAtas,
+  shouldAttemptJobNow,
+} from "../lib/server/ops-core";
+import {
+  type OnChainCohortState,
+  type OnChainCommitment,
+  SolanaChainClient,
+} from "../lib/server/solana";
+
+async function upsertSnapshot(
+  pool: Pool,
+  cohort: OnChainCohortState,
+  commitment: OnChainCommitment,
+): Promise<void> {
+  await pool.query(
+    `
+    INSERT INTO commitment_snapshots (
+      commitment_address, cohort_id, wallet, state, outcome,
+      principal, refund, slash, locked_at, cutoff_at, withdrawn_at,
+      review_due_at, appeal_closes_at, appeal_review_due_at,
+      finalized_at, settled_at, synced_at
+    )
+    VALUES (
+      $1, $2, $3, $4, $5,
+      $6, $7, $8, $9, $10, $11,
+      $12, $13, $14,
+      $15, $16, NOW()
+    )
+    ON CONFLICT (commitment_address) DO UPDATE SET
+      state = EXCLUDED.state,
+      outcome = EXCLUDED.outcome,
+      refund = EXCLUDED.refund,
+      slash = EXCLUDED.slash,
+      cutoff_at = EXCLUDED.cutoff_at,
+      withdrawn_at = EXCLUDED.withdrawn_at,
+      review_due_at = EXCLUDED.review_due_at,
+      appeal_closes_at = EXCLUDED.appeal_closes_at,
+      appeal_review_due_at = EXCLUDED.appeal_review_due_at,
+      finalized_at = EXCLUDED.finalized_at,
+      settled_at = EXCLUDED.settled_at,
+      synced_at = NOW()
+    `,
+    [
+      commitment.address,
+      cohort.cohortId,
+      commitment.learner,
+      commitment.state,
+      commitment.outcome,
+      commitment.principal.toString(),
+      commitment.funds ? commitment.funds.refund.toString() : null,
+      commitment.funds ? commitment.funds.slash.toString() : null,
+      toRfc3339Seconds(commitment.lockedAt),
+      toRfc3339Seconds(commitment.cutoffAt),
+      commitment.withdrawnAt !== null ? toRfc3339Seconds(commitment.withdrawnAt) : null,
+      toRfc3339Seconds(commitment.reviewDueAt),
+      commitment.appealClosesAt !== null ? toRfc3339Seconds(commitment.appealClosesAt) : null,
+      commitment.appealReviewDueAt !== null
+        ? toRfc3339Seconds(commitment.appealReviewDueAt)
+        : null,
+      commitment.finalizedAt !== null ? toRfc3339Seconds(commitment.finalizedAt) : null,
+      commitment.settledAt !== null ? toRfc3339Seconds(commitment.settledAt) : null,
+    ],
+  );
+}
+
+async function getSettlementJob(
+  pool: Pool,
+  commitmentAddress: string,
+  jobType: "FINALIZE_UNAPPEALED" | "CANCEL_TIMED_OUT" | "SETTLE",
+): Promise<ExistingSettlementJob | null> {
+  const result = await pool.query<{
+    status: string;
+    attempts: number;
+    updated_at: Date | string;
+  }>(
+    `
+    SELECT status, attempts, updated_at
+    FROM settlement_jobs
+    WHERE commitment_address = $1 AND job_type = $2
+    LIMIT 1
+    `,
+    [commitmentAddress, jobType],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    status: row.status,
+    attempts: row.attempts,
+    updatedAt: new Date(row.updated_at),
+  };
+}
+
+async function recordSettlementJob(
+  pool: Pool,
+  commitmentAddress: string,
+  jobType: "FINALIZE_UNAPPEALED" | "CANCEL_TIMED_OUT" | "SETTLE",
+  status: "CONFIRMED" | "FAILED",
+  txSignature: string | null,
+  lastError: string | null,
+  attemptIncrement = 1,
+): Promise<void> {
+  await pool.query(
+    `
+    INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
+    VALUES ($1, $2, $3, $4, $7, $5, $6, NOW())
+    ON CONFLICT (commitment_address, job_type) DO UPDATE SET
+      status = EXCLUDED.status,
+      attempts = settlement_jobs.attempts + $7,
+      tx_signature = COALESCE(EXCLUDED.tx_signature, settlement_jobs.tx_signature),
+      last_error = EXCLUDED.last_error,
+      updated_at = NOW()
+    `,
+    [
+      randomUUID(),
+      commitmentAddress,
+      jobType,
+      status,
+      txSignature,
+      lastError,
+      Math.max(1, attemptIncrement),
+    ],
+  );
+}
+
+async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<void> {
+  const config = getServerConfig();
+  if (!config.cohortAddress) {
+    console.log("[worker] LOCKIN_COHORT_ADDRESS not set; skipping cycle.");
+    return;
+  }
+
+  const cohort = await chain.getCohort(config.cohortAddress);
+  if (!cohort) {
+    console.log(`[worker] Cohort ${config.cohortAddress} not found on-chain.`);
+    return;
+  }
+
+  const chainNow = await chain.getChainUnixTime();
+  const walletRows = await pool.query<{ wallet: string }>(
+    `
+    SELECT DISTINCT wallet FROM (
+      SELECT wallet FROM invitations WHERE cohort_id = $1
+      UNION
+      SELECT wallet FROM commitment_snapshots WHERE cohort_id = $1
+    ) AS tracked
+    `,
+    [cohort.cohortId],
+  );
+
+  const relayer = process.env.LOCKIN_RELAYER_KEYPAIR
+    ? await loadKeypairFromEnv("LOCKIN_RELAYER_KEYPAIR")
+    : null;
+  const signed = relayer
+    ? createSignedAnchorProgram(config.rpcUrl, relayer, cohort.programId)
+    : null;
+
+  const syncedCommitments: OnChainCommitment[] = [];
+
+  for (const { wallet } of walletRows.rows) {
+    const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+    if (!commitment) continue;
+
+    let current = commitment;
+    await upsertSnapshot(pool, cohort, current);
+
+    const cycleNow = new Date();
+
+    // 1. Permissionless finalization after appeal window expires (with backoff retry).
+    if (
+      signed &&
+      current.state === "PROVISIONAL_FAIL" &&
+      current.appealClosesAt !== null &&
+      chainNow >= current.appealClosesAt
+    ) {
+      const priorJob = await getSettlementJob(pool, current.address, "FINALIZE_UNAPPEALED");
+      if (shouldAttemptJobNow(priorJob, cycleNow)) {
+        try {
+          const { value: sig, attempts } = await executeWithRetry(() =>
+            signed.program.methods
+              .finalizeUnappealedFail()
+              .accountsStrict({
+                policy: new PublicKey(cohort.cohortAddress),
+                commitment: new PublicKey(current.address),
+              })
+              .rpc(),
+          );
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "FINALIZE_UNAPPEALED",
+            "CONFIRMED",
+            sig,
+            null,
+            attempts,
+          );
+          const refreshed = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+          if (refreshed.commitment) {
+            current = refreshed.commitment;
+            await upsertSnapshot(pool, cohort, current);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "FINALIZE_UNAPPEALED",
+            "FAILED",
+            null,
+            message,
+            attempts,
+          );
+        }
+      }
+    }
+
+    // 2. Permissionless timeout cancellation (48h initial review or 72h appeal review).
+    const initialTimedOut = current.state === "ACTIVE" && chainNow >= current.reviewDueAt;
+    const appealTimedOut =
+      current.state === "APPEALED" &&
+      current.appealReviewDueAt !== null &&
+      chainNow >= current.appealReviewDueAt;
+    if (signed && (initialTimedOut || appealTimedOut)) {
+      const priorJob = await getSettlementJob(pool, current.address, "CANCEL_TIMED_OUT");
+      if (shouldAttemptJobNow(priorJob, cycleNow)) {
+        try {
+          const { value: sig, attempts } = await executeWithRetry(() =>
+            signed.program.methods
+              .cancelTimedOut()
+              .accountsStrict({
+                policy: new PublicKey(cohort.cohortAddress),
+                commitment: new PublicKey(current.address),
+              })
+              .rpc(),
+          );
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "CANCEL_TIMED_OUT",
+            "CONFIRMED",
+            sig,
+            null,
+            attempts,
+          );
+          const refreshed = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+          if (refreshed.commitment) {
+            current = refreshed.commitment;
+            await upsertSnapshot(pool, cohort, current);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "CANCEL_TIMED_OUT",
+            "FAILED",
+            null,
+            message,
+            attempts,
+          );
+        }
+      }
+    }
+
+    // 3. Automatic settlement with idempotent ATA creation when state reaches FINAL.
+    if (signed && current.state === "FINAL") {
+      const priorJob = await getSettlementJob(pool, current.address, "SETTLE");
+      if (shouldAttemptJobNow(priorJob, cycleNow)) {
+        try {
+          const { value: sig, attempts } = await executeWithRetry(() =>
+            sendSettleTransactionWithAtas(signed.program, signed.provider, cohort, current),
+          );
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "SETTLE",
+            "CONFIRMED",
+            sig,
+            null,
+            attempts,
+          );
+          const refreshed = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+          if (refreshed.commitment) {
+            current = refreshed.commitment;
+            await upsertSnapshot(pool, cohort, current);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
+          await recordSettlementJob(
+            pool,
+            current.address,
+            "SETTLE",
+            "FAILED",
+            null,
+            message,
+            attempts,
+          );
+        }
+      }
+    }
+
+    // 4. Idempotent reminders & SLA alerts.
+    const dueReminders = evaluateDueReminders(current, cohort, chainNow);
+    for (const reminder of dueReminders) {
+      const existing = await pool.query(
+        "SELECT 1 FROM reminder_logs WHERE commitment_address = $1 AND reminder_type = $2",
+        [current.address, reminder.type],
+      );
+      if (existing.rowCount && existing.rowCount > 0) continue;
+
+      const sent = await dispatchReminderWebhook(config.reminderWebhookUrl, {
+        commitmentAddress: current.address,
+        wallet: current.learner,
+        reminder,
+      });
+
+      await pool.query(
+        `
+        INSERT INTO reminder_logs (id, commitment_address, wallet, reminder_type, channel, status, payload_json)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+        ON CONFLICT (commitment_address, reminder_type) DO NOTHING
+        `,
+        [
+          randomUUID(),
+          current.address,
+          current.learner,
+          reminder.type,
+          sent.channel,
+          sent.status,
+          JSON.stringify(reminder),
+        ],
+      );
+    }
+
+    syncedCommitments.push(current);
+  }
+
+  const reconciliation = reconcileCohortCommitments(syncedCommitments);
+  console.log(
+    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} mismatches=${reconciliation.mismatchCommitments.length}`,
+  );
+}
+
+async function main() {
+  await loadLocalEnv();
+  const config = getServerConfig();
+  if (!config.databaseUrl) {
+    throw new Error("LOCKIN_DATABASE_URL is required to run the sync worker.");
+  }
+
+  const args = process.argv.slice(2);
+  const runOnce = args.includes("--once") || !args.includes("--interval-seconds");
+  const intervalIdx = args.indexOf("--interval-seconds");
+  const intervalSeconds =
+    intervalIdx >= 0 ? Math.max(5, Number(args[intervalIdx + 1] ?? 60)) : 60;
+
+  const pool = createDbPool(config.databaseUrl);
+  const chain = new SolanaChainClient(config.rpcUrl, config.programId);
+
+  let stopping = false;
+  const onStop = () => {
+    stopping = true;
+  };
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+
+  try {
+    while (!stopping) {
+      await runWorkerCycle(pool, chain);
+      if (runOnce || stopping) break;
+      await delay(intervalSeconds * 1000);
+    }
+  } finally {
+    process.off("SIGINT", onStop);
+    process.off("SIGTERM", onStop);
+    await pool.end();
+  }
+}
+
+main().catch((error) => {
+  console.error("worker error:", error);
+  process.exit(1);
+});

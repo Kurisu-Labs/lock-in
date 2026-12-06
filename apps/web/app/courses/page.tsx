@@ -8,8 +8,12 @@ import { useMockApp } from "../_components/mock-provider";
 import { DeadlineValue } from "../_components/ui-primitives";
 
 export default function CoursesCatalogPage() {
-  const { scenario, enrollmentPaused } = useMockApp();
+  const { mode, course: liveCourse, scenario, enrollmentPaused } = useMockApp();
   const activeCommitment = scenario.data?.commitment ?? null;
+  const catalogItems =
+    mode === "live"
+      ? PUBLISHED_COURSES.map((item) => ({ ...item, course: liveCourse }))
+      : PUBLISHED_COURSES;
 
   return (
     <>
@@ -30,7 +34,7 @@ export default function CoursesCatalogPage() {
 
       <section className="panel" aria-label="Available courses">
         <div className="catalog-list">
-          {PUBLISHED_COURSES.map((item) => {
+          {catalogItems.map((item) => {
             const { course } = item;
             const { cohort } = course;
             const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);

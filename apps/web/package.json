@@ -5,17 +5,27 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "db:migrate": "tsx db/migrate.ts",
+    "ops": "tsx scripts/ops-cli.ts",
+    "worker": "tsx scripts/worker.ts",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@solana/spl-token": "0.4.14",
+    "@solana/web3.js": "1.98.4",
     "next": "16.5.0",
+    "pg": "^8.16.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "@types/pg": "^8.15.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "tsx": "^4.19.4",
     "typescript": "5.9.3"
   }
 }
