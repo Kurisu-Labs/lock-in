@@ -93,6 +93,21 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    delete:
+      tags: [Auth]
+      operationId: deleteWalletSession
+      summary: Clear the current wallet session cookie and revoke the session.
+      responses:
+        '204':
+          description: Session cleared.
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: Clears the HttpOnly lockin_session cookie.
+        '503':
+          $ref: '#/components/responses/Error'
   /v1/me/commitment:
     get:
       tags: [Learner]
@@ -251,7 +266,8 @@ components:
       type: object
       required:
         [cohortId, cluster, programId, cohortAddress, testMint, decimals,
-         enrollmentOpensAt, enrollmentClosesAt, courseDeadlineAt,
+         slashDestination, enrollmentOpensAt, enrollmentClosesAt,
+         courseDeadlineAt, reviewSeconds, appealSeconds, appealReviewSeconds,
          enrollmentPaused, openingPreview, slashBps, maxAttempts]
       additionalProperties: false
       properties:
@@ -267,12 +283,27 @@ components:
           $ref: '#/components/schemas/PublicKey'
         decimals:
           const: 6
+        slashDestination:
+          $ref: '#/components/schemas/PublicKey'
+          description: Fixed simulated slash recipient wallet configured on the cohort policy.
         enrollmentOpensAt:
           $ref: '#/components/schemas/Timestamp'
         enrollmentClosesAt:
           $ref: '#/components/schemas/Timestamp'
         courseDeadlineAt:
           $ref: '#/components/schemas/Timestamp'
+        reviewSeconds:
+          type: integer
+          minimum: 1
+          description: Maximum initial review window duration in seconds after cutoff.
+        appealSeconds:
+          type: integer
+          minimum: 1
+          description: Window duration in seconds to submit an appeal after provisional failure.
+        appealReviewSeconds:
+          type: integer
+          minimum: 1
+          description: Maximum appeal review duration in seconds after an appeal is recorded.
         enrollmentPaused:
           type: boolean
         openingPreview:
@@ -320,8 +351,8 @@ components:
       type: object
       required:
         [address, cohortId, state, outcome, lockedAt, cutoffAt, withdrawnAt,
-         reviewDueAt, appealClosesAt, appealReviewDueAt, funds,
-         reason, submissionStatus]
+         reviewDueAt, appealClosesAt, appealReviewDueAt, finalizedAt,
+         settledAt, funds, reason, submissionStatus]
       additionalProperties: false
       properties:
         address:
@@ -345,6 +376,10 @@ components:
           $ref: '#/components/schemas/NullableTimestamp'
         appealReviewDueAt:
           $ref: '#/components/schemas/NullableTimestamp'
+        finalizedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        settledAt:
+          $ref: '#/components/schemas/NullableTimestamp'
         funds:
           oneOf:
             - $ref: '#/components/schemas/FinalFunds'
@@ -365,11 +400,27 @@ components:
                 type: string
               funds:
                 type: object
+              finalizedAt:
+                $ref: '#/components/schemas/Timestamp'
           else:
             properties:
               outcome:
                 type: 'null'
               funds:
+                type: 'null'
+              finalizedAt:
+                type: 'null'
+        - if:
+            properties:
+              state:
+                const: SETTLED
+          then:
+            properties:
+              settledAt:
+                $ref: '#/components/schemas/Timestamp'
+          else:
+            properties:
+              settledAt:
                 type: 'null'
         - if:
             properties:

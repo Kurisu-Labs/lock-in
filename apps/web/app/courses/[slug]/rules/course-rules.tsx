@@ -9,11 +9,7 @@ import {
   formatUtcDayAndTime,
   shortenSolanaAddress,
 } from "../../../../lib/format";
-import {
-  SETTLEMENT_POLICY,
-  SLASH_DESTINATION_PLACEHOLDER,
-  type CourseCatalogItem,
-} from "../../../../lib/policy";
+import type { CourseCatalogItem } from "../../../../lib/policy";
 import { TopNavBar } from "../../../_components/app-shell";
 import { LockIcon } from "../../../_components/icons";
 import { useMockApp } from "../../../_components/mock-provider";
@@ -172,16 +168,15 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <div className="kv-row">
               <dt>Review turnaround</dt>
               <dd>
-                Within {formatDurationFriendly(SETTLEMENT_POLICY.reviewSeconds)} (late review gives
-                a full refund)
+                Within {formatDurationFriendly(cohort.reviewSeconds)} (late review gives a full
+                refund)
               </dd>
             </div>
             <div className="kv-row">
               <dt>Appeal window</dt>
               <dd>
-                {formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)} to appeal ·{" "}
-                {formatDurationFriendly(SETTLEMENT_POLICY.appealReviewSeconds)} for a second
-                reviewer
+                {formatDurationFriendly(cohort.appealSeconds)} to appeal ·{" "}
+                {formatDurationFriendly(cohort.appealReviewSeconds)} for a second reviewer
               </dd>
             </div>
           </dl>
@@ -207,10 +202,6 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <div className="details-body">
               <dl className="kv-list">
                 <div className="kv-row">
-                  <dt>Deducted funds go to</dt>
-                  <dd className="meta-text">{SLASH_DESTINATION_PLACEHOLDER}</dd>
-                </div>
-                <div className="kv-row">
                   <dt>Passing guide version</dt>
                   <dd className="mono">{course.rubricVersion}</dd>
                 </div>
@@ -219,6 +210,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
                 </div>
                 {[
+                  { label: "Forfeited funds destination", value: cohort.slashDestination },
                   { label: "Program ID", value: cohort.programId },
                   { label: "Class policy ID", value: cohort.cohortAddress },
                   { label: "Test USDC mint", value: cohort.testMint },
@@ -329,8 +321,8 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                 <span>
                   I understand the deadline, the{" "}
                   <span className="money">{formatSlashPercent(cohort.slashBps)}</span> deduction if
-                  I do not pass, and the {formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)}{" "}
-                  appeal window.
+                  I do not pass, and the {formatDurationFriendly(cohort.appealSeconds)} appeal
+                  window.
                 </span>
               </label>
               <label className="check-row">

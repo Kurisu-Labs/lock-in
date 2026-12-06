@@ -8,7 +8,6 @@ import {
 } from "../../lib/format";
 import {
   PUBLISHED_COURSES,
-  SETTLEMENT_POLICY,
   getEnrolledCourses,
   isFinalOrSettled,
 } from "../../lib/policy";
@@ -263,8 +262,7 @@ export default function DashboardPage() {
                       </div>
                       <p className="prose">
                         New submissions are closed. Any work you sent before leaving will be
-                        reviewed within{" "}
-                        <strong>{formatDurationFriendly(SETTLEMENT_POLICY.reviewSeconds)}</strong>.
+                        reviewed within <strong>{formatDurationFriendly(cohort.reviewSeconds)}</strong>.
                         If the review is late, you can claim a full refund.
                       </p>
                       <div className="action-row">
@@ -350,10 +348,7 @@ export default function DashboardPage() {
                       )}
                       <p className="prose">
                         Your full deposit stays held until the second reviewer finishes within{" "}
-                        <strong>
-                          {formatDurationFriendly(SETTLEMENT_POLICY.appealReviewSeconds)}
-                        </strong>
-                        .
+                        <strong>{formatDurationFriendly(cohort.appealReviewSeconds)}</strong>.
                       </p>
                       {commitment.appealReviewDueAt && (
                         <dl className="kv-list">
@@ -571,6 +566,22 @@ export default function DashboardPage() {
                         <dt>Appeal decision by</dt>
                         <dd>
                           <DeadlineValue iso={commitment.appealReviewDueAt} />
+                        </dd>
+                      </div>
+                    )}
+                    {commitment.finalizedAt && (
+                      <div className="kv-row">
+                        <dt>Finalized</dt>
+                        <dd>
+                          <DeadlineValue iso={commitment.finalizedAt} />
+                        </dd>
+                      </div>
+                    )}
+                    {commitment.settledAt && (
+                      <div className="kv-row">
+                        <dt>Settled</dt>
+                        <dd>
+                          <DeadlineValue iso={commitment.settledAt} />
                         </dd>
                       </div>
                     )}

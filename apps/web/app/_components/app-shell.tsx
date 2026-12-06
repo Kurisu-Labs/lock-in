@@ -15,7 +15,6 @@ import {
   MOCK_CHALLENGE,
   MOCK_WALLET_ADDRESS,
   SCENARIOS,
-  SETTLEMENT_POLICY,
   type SubmissionMockMode,
 } from "../../lib/policy";
 import {
@@ -410,8 +409,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <p className="prose">
             Your full <span className="money">{principalDisplay} Test USDC</span> deposit stays
             held while a different reviewer rechecks your work within{" "}
-            <strong>{formatDurationFriendly(SETTLEMENT_POLICY.appealReviewSeconds)}</strong>. If the
-            review is late, you get a full refund.
+            <strong>{formatDurationFriendly(cohort.appealReviewSeconds)}</strong>. If the review is
+            late, you get a full refund.
           </p>
           {scenario.data?.commitment?.reason && (
             <div className="callout-tint stack-sm">
