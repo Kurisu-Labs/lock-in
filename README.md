@@ -24,9 +24,10 @@ The bootstrap was verified with Rust 1.96.1 and `rustfmt`, Solana CLI 4.3.2, `ca
 ```sh
 npm run program:check
 npm run program:build
+npm run program:test
 ```
 
-The bootstrap crate in `programs/lock-in` builds an empty program. The build uses a placeholder program ID and emits `target/idl/lock_in.json` and `target/types/lock_in.ts`. A1 assigns the program keypair, syncs the program ID for local tests, and drops the bootstrap build's `--ignore-keys` flag. A then shares the generated IDL and TypeScript type for app integration, versioned with the program source. B uses those artifacts with the matching Anchor TypeScript client (`@anchor-lang/core` 1.2.2 for this bootstrap). A and B review IDL changes together before wiring transactions. [Anchor IDL](https://www.anchor-lang.com/docs/basics/idl)
+The local validator test provisions a six-decimal SPL test mint and checks pass, unappealed failure, and overturned appeal against the shared settlement fixtures. Use the [program handoff](docs/program-a1.md) for the generated client files, PDA seeds, and test evidence.
 
 ## Shared contract and fixtures
 
