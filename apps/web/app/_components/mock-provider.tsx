@@ -1,21 +1,56 @@
 "use client";
 
+import { PublicKey } from "@solana/web3.js";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  apiCreateChallenge,
+  apiCreateSession,
+  apiDeleteSession,
+  apiGetCourse,
+  apiGetMyCommitment,
+  apiSubmitWork,
+} from "../../lib/client/api";
+import {
+  buildAppealTransaction,
+  buildCancelTimedOutTransaction,
+  buildFinalizeUnappealedFailTransaction,
+  buildOpenCommitmentTransaction,
+  buildRequestWithdrawalTransaction,
+  buildSettleCommitmentTransaction,
+  createClientConnection,
+} from "../../lib/client/escrow";
+import {
+  connectPhantomWallet,
+  extractWalletErrorMessage,
+  sendAndConfirmWithPhantom,
+  signUtf8MessageWithPhantom,
+} from "../../lib/client/phantom";
+import {
   COURSE_DATA,
   MOCK_WALLET_ADDRESS,
+  SUBMISSION_FIXTURES,
+  type ApiError,
+  type Course,
   type ScenarioDefinition,
   type ScenarioId,
   type SubmissionMockMode,
   type SubmissionReceipt,
   getScenario,
+  isFinalOrSettled,
 } from "../../lib/policy";
 
 export type GlobalModalType = "connect" | "withdraw" | "appeal" | null;
 export type ThemeMode = "light" | "dark";
+export type AppMode = "mock" | "live";
+
+export type SubmitWorkResult =
+  | { ok: true; receipt: SubmissionReceipt; replayed: boolean }
+  | { ok: false; code?: ApiError["code"]; message: string };
 
 interface MockContextValue {
+  mode: AppMode;
+  course: Course;
   scenarioId: ScenarioId;
   scenario: ScenarioDefinition;
   submissionMockMode: SubmissionMockMode;
@@ -28,12 +63,16 @@ interface MockContextValue {
   lastReceipt: SubmissionReceipt | null;
   activeModal: GlobalModalType;
   theme: ThemeMode;
+  actionError: string | null;
+  txPhase: string | null;
+  lastTxSignature: string | null;
   setScenarioId: (id: ScenarioId) => void;
   setSubmissionMockMode: (mode: SubmissionMockMode) => void;
   setWrongNetwork: (value: boolean) => void;
   setEnrollmentPaused: (value: boolean) => void;
   openModal: (modal: GlobalModalType) => void;
   closeModal: () => void;
+  clearActionError: () => void;
   toggleTheme: () => void;
   toggleModuleComplete: (moduleId: string) => void;
   simulateSignIn: () => void;
@@ -41,18 +80,41 @@ interface MockContextValue {
   simulateLock: (onComplete?: () => void) => void;
   simulateWithdraw: () => void;
   simulateAppeal: () => void;
+  simulateFinalizeUnappealed: () => void;
   simulateClaimSettlement: () => void;
   simulateTimeoutRefund: () => void;
   simulateRetrySync: () => void;
   setLastReceipt: (receipt: SubmissionReceipt | null) => void;
+  submitWork: (params: {
+    idempotencyKey: string;
+    answers: { questionId: string; optionId: string }[];
+    artifactUrl?: string;
+  }) => Promise<SubmitWorkResult>;
 }
+
+const APP_MODE: AppMode =
+  process.env.NEXT_PUBLIC_LOCKIN_MODE === "live" ? "live" : "mock";
 
 const MockContext = createContext<MockContextValue | null>(null);
 
+const LIVE_UNAUTHENTICATED_SCENARIO: ScenarioDefinition = {
+  id: "unauthenticated",
+  label: "401 Not signed in",
+  group: "Auth & Errors",
+  status: 401,
+  error: { code: "UNAUTHENTICATED", message: "Sign in with your wallet." },
+};
+
 export function MockProvider({ children }: { children: ReactNode }) {
-  const [scenarioId, setScenarioIdState] = useState<ScenarioId>("eligible");
+  const [course, setCourse] = useState<Course>(COURSE_DATA);
+  const [scenarioId, setScenarioIdState] = useState<ScenarioId>(
+    APP_MODE === "live" ? "unauthenticated" : "eligible",
+  );
+  const [liveScenario, setLiveScenario] = useState<ScenarioDefinition>(
+    LIVE_UNAUTHENTICATED_SCENARIO,
+  );
   const [submissionMockMode, setSubmissionMockMode] = useState<SubmissionMockMode>("accepted");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(APP_MODE === "live");
   const [isBusy, setIsBusy] = useState(false);
   const [wrongNetwork, setWrongNetwork] = useState(false);
   const [lockedJustNow, setLockedJustNow] = useState(false);
@@ -61,6 +123,9 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const [lastReceipt, setLastReceipt] = useState<SubmissionReceipt | null>(null);
   const [activeModal, setActiveModal] = useState<GlobalModalType>(null);
   const [theme, setTheme] = useState<ThemeMode>("light");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [txPhase, setTxPhase] = useState<string | null>(null);
+  const [lastTxSignature, setLastTxSignature] = useState<string | null>(null);
 
   const timersRef = useRef<number[]>([]);
 
@@ -79,11 +144,52 @@ export function MockProvider({ children }: { children: ReactNode }) {
     timersRef.current.push(id);
   }, []);
 
+  const refreshLiveState = useCallback(async () => {
+    if (APP_MODE !== "live") return;
+    setIsLoading(true);
+    try {
+      const [courseRes, commitmentRes] = await Promise.all([
+        apiGetCourse(),
+        apiGetMyCommitment(),
+      ]);
+
+      if (courseRes.ok) {
+        setCourse(courseRes.data);
+        setEnrollmentPaused(courseRes.data.cohort.enrollmentPaused);
+      }
+
+      if (commitmentRes.ok) {
+        setLiveScenario({
+          id: commitmentRes.data.commitment ? "active" : "eligible",
+          label: "Live Devnet",
+          group: "Active",
+          status: commitmentRes.status,
+          data: commitmentRes.data,
+        });
+      } else if (commitmentRes.status === 401) {
+        setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
+      } else {
+        setLiveScenario({
+          id: "chainUnavailable",
+          label: `${commitmentRes.status} Error`,
+          group: "Auth & Errors",
+          status: commitmentRes.status,
+          error: commitmentRes.error,
+        });
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const current = document.documentElement.dataset.theme;
     setTheme(current === "dark" ? "dark" : "light");
+    if (APP_MODE === "live") {
+      void refreshLiveState();
+    }
     return () => clearTimers();
-  }, [clearTimers]);
+  }, [clearTimers, refreshLiveState]);
 
   const setScenarioId = useCallback(
     (id: ScenarioId) => {
@@ -92,6 +198,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setLockedJustNow(false);
       setLastReceipt(null);
+      setActionError(null);
+      setTxPhase(null);
       setScenarioIdState(id);
     },
     [clearTimers],
@@ -116,10 +224,59 @@ export function MockProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const openModal = useCallback((modal: GlobalModalType) => setActiveModal(modal), []);
-  const closeModal = useCallback(() => setActiveModal(null), []);
+  const clearActionError = useCallback(() => setActionError(null), []);
+
+  const openModal = useCallback((modal: GlobalModalType) => {
+    setActionError(null);
+    setTxPhase(null);
+    setActiveModal(modal);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setActionError(null);
+    setTxPhase(null);
+    setActiveModal(null);
+  }, []);
+
+  const scenario = APP_MODE === "live" ? liveScenario : getScenario(scenarioId);
 
   const simulateSignIn = useCallback(() => {
+    setActionError(null);
+    if (APP_MODE === "live") {
+      void (async () => {
+        setIsBusy(true);
+        try {
+          setTxPhase("Connecting Phantom...");
+          const wallet = await connectPhantomWallet();
+
+          setTxPhase("Requesting sign-in challenge...");
+          const challengeRes = await apiCreateChallenge(wallet);
+          if (!challengeRes.ok) {
+            throw new Error(challengeRes.error.message);
+          }
+
+          setTxPhase("Approve the sign-in message in Phantom...");
+          const signature = await signUtf8MessageWithPhantom(challengeRes.data.message);
+
+          setTxPhase("Verifying signature...");
+          const sessionRes = await apiCreateSession(challengeRes.data.challengeId, signature);
+          if (!sessionRes.ok) {
+            throw new Error(sessionRes.error.message);
+          }
+
+          setWrongNetwork(false);
+          setActiveModal(null);
+          await refreshLiveState();
+        } catch (error) {
+          setActionError(extractWalletErrorMessage(error, "Could not sign in with Phantom."));
+        } finally {
+          setIsBusy(false);
+          setTxPhase(null);
+        }
+      })();
+      return;
+    }
+
     clearTimers();
     setIsBusy(true);
     schedule(() => {
@@ -128,17 +285,88 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState((prev) => (prev === "unauthenticated" ? "eligible" : prev));
     }, 320);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, refreshLiveState, schedule]);
 
   const simulateSignOut = useCallback(() => {
+    setActionError(null);
+    if (APP_MODE === "live") {
+      void (async () => {
+        setIsBusy(true);
+        try {
+          await apiDeleteSession();
+          setLockedJustNow(false);
+          setWrongNetwork(false);
+          setLastReceipt(null);
+          setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
+        } finally {
+          setIsBusy(false);
+        }
+      })();
+      return;
+    }
+
     clearTimers();
     setLockedJustNow(false);
     setWrongNetwork(false);
     setScenarioIdState("unauthenticated");
   }, [clearTimers]);
 
+  const runLiveChainTx = useCallback(
+    async (
+      buildTx: (wallet: string, connection: ReturnType<typeof createClientConnection>) => Promise<
+        ReturnType<typeof buildRequestWithdrawalTransaction>
+      >,
+      onConfirmed?: () => void,
+    ) => {
+      const wallet = scenario.data?.wallet;
+      if (!wallet) {
+        setActionError("Sign in with Phantom before sending a transaction.");
+        return;
+      }
+
+      setActionError(null);
+      setIsBusy(true);
+      try {
+        setTxPhase("Preparing Devnet transaction...");
+        const connection = createClientConnection();
+        const tx = await buildTx(wallet, connection);
+
+        setTxPhase("Confirm transaction in Phantom...");
+        const signature = await sendAndConfirmWithPhantom(
+          connection,
+          tx,
+          new PublicKey(wallet),
+        );
+        setLastTxSignature(signature);
+
+        setTxPhase("Syncing confirmed Devnet state...");
+        await refreshLiveState();
+        onConfirmed?.();
+      } catch (error) {
+        setActionError(
+          extractWalletErrorMessage(error, "Transaction could not be completed on Devnet."),
+        );
+      } finally {
+        setIsBusy(false);
+        setTxPhase(null);
+      }
+    },
+    [refreshLiveState, scenario.data?.wallet],
+  );
+
   const simulateLock = useCallback(
     (onComplete?: () => void) => {
+      if (APP_MODE === "live") {
+        void runLiveChainTx(
+          (wallet, connection) => buildOpenCommitmentTransaction(connection, course.cohort, wallet),
+          () => {
+            setLockedJustNow(true);
+            onComplete?.();
+          },
+        );
+        return;
+      }
+
       clearTimers();
       setIsBusy(true);
       schedule(() => {
@@ -148,10 +376,18 @@ export function MockProvider({ children }: { children: ReactNode }) {
         onComplete?.();
       }, 420);
     },
-    [clearTimers, schedule],
+    [clearTimers, course.cohort, runLiveChainTx, schedule],
   );
 
   const simulateWithdraw = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(
+        async (wallet) => buildRequestWithdrawalTransaction(course.cohort, wallet),
+        () => setActiveModal(null),
+      );
+      return;
+    }
+
     clearTimers();
     setIsBusy(true);
     schedule(() => {
@@ -159,9 +395,17 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState("withdrawn");
     }, 360);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
 
   const simulateAppeal = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(
+        async (wallet) => buildAppealTransaction(course.cohort, wallet),
+        () => setActiveModal(null),
+      );
+      return;
+    }
+
     clearTimers();
     setIsBusy(true);
     schedule(() => {
@@ -169,9 +413,35 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState("appealed");
     }, 360);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+
+  const simulateFinalizeUnappealed = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(async (wallet) =>
+        buildFinalizeUnappealedFailTransaction(course.cohort, wallet),
+      );
+      return;
+    }
+
+    clearTimers();
+    setIsBusy(true);
+    schedule(() => {
+      setIsBusy(false);
+      setScenarioIdState("finalFail");
+    }, 360);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
 
   const simulateClaimSettlement = useCallback(() => {
+    if (APP_MODE === "live") {
+      const commitment = scenario.data?.commitment ?? null;
+      const finalized = commitment && isFinalOrSettled(commitment) ? commitment : null;
+      const slashAmount = finalized ? BigInt(finalized.funds.slash) : BigInt(0);
+      void runLiveChainTx(async (wallet) =>
+        buildSettleCommitmentTransaction(course.cohort, wallet, slashAmount, wallet),
+      );
+      return;
+    }
+
     clearTimers();
     setIsBusy(true);
     schedule(() => {
@@ -182,31 +452,92 @@ export function MockProvider({ children }: { children: ReactNode }) {
         return "settledPass";
       });
     }, 400);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, course.cohort, runLiveChainTx, scenario.data?.commitment, schedule]);
 
   const simulateTimeoutRefund = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(async (wallet) => buildCancelTimedOutTransaction(course.cohort, wallet));
+      return;
+    }
+
     clearTimers();
     setIsBusy(true);
     schedule(() => {
       setIsBusy(false);
       setScenarioIdState("reviewTimedOut");
     }, 360);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
 
   const simulateRetrySync = useCallback(() => {
+    setActionError(null);
+    if (APP_MODE === "live") {
+      void refreshLiveState();
+      return;
+    }
+
     clearTimers();
     setIsLoading(true);
     schedule(() => {
       setIsLoading(false);
       setScenarioIdState((prev) => (prev === "chainUnavailable" ? "active" : prev));
     }, 380);
-  }, [clearTimers, schedule]);
+  }, [clearTimers, refreshLiveState, schedule]);
 
-  const scenario = getScenario(scenarioId);
+  const submitWork = useCallback(
+    async (params: {
+      idempotencyKey: string;
+      answers: { questionId: string; optionId: string }[];
+      artifactUrl?: string;
+    }): Promise<SubmitWorkResult> => {
+      if (APP_MODE === "live") {
+        const res = await apiSubmitWork(params.idempotencyKey, {
+          answers: params.answers,
+          ...(params.artifactUrl ? { artifactUrl: params.artifactUrl } : {}),
+        });
+        if (!res.ok) {
+          return { ok: false, code: res.error.code, message: res.error.message };
+        }
+        setLastReceipt(res.data);
+        await refreshLiveState();
+        return { ok: true, receipt: res.data, replayed: res.status === 200 };
+      }
+
+      return new Promise<SubmitWorkResult>((resolve) => {
+        schedule(() => {
+          if (submissionMockMode === "conflict") {
+            const err = SUBMISSION_FIXTURES.conflict.response.body as ApiError;
+            resolve({ ok: false, code: err.code, message: err.message });
+            return;
+          }
+          if (submissionMockMode === "closed") {
+            const err = SUBMISSION_FIXTURES.closed.response.body as ApiError;
+            resolve({ ok: false, code: err.code, message: err.message });
+            return;
+          }
+          if (submissionMockMode === "replay") {
+            const receipt = SUBMISSION_FIXTURES.replay.response.body as SubmissionReceipt;
+            setLastReceipt(receipt);
+            resolve({ ok: true, receipt, replayed: true });
+            return;
+          }
+          const receipt = SUBMISSION_FIXTURES.accepted.response.body as SubmissionReceipt;
+          const nextReceipt: SubmissionReceipt = {
+            ...receipt,
+            attempt: (scenario.data?.commitment?.submissionStatus.attemptsUsed ?? 0) + 1,
+          };
+          setLastReceipt(nextReceipt);
+          resolve({ ok: true, receipt: nextReceipt, replayed: false });
+        }, 360);
+      });
+    },
+    [refreshLiveState, scenario.data?.commitment?.submissionStatus.attemptsUsed, schedule, submissionMockMode],
+  );
 
   return (
     <MockContext.Provider
       value={{
+        mode: APP_MODE,
+        course,
         scenarioId,
         scenario,
         submissionMockMode,
@@ -219,12 +550,16 @@ export function MockProvider({ children }: { children: ReactNode }) {
         lastReceipt,
         activeModal,
         theme,
+        actionError,
+        txPhase,
+        lastTxSignature,
         setScenarioId,
         setSubmissionMockMode,
         setWrongNetwork,
         setEnrollmentPaused,
         openModal,
         closeModal,
+        clearActionError,
         toggleTheme,
         toggleModuleComplete,
         simulateSignIn,
@@ -232,10 +567,12 @@ export function MockProvider({ children }: { children: ReactNode }) {
         simulateLock,
         simulateWithdraw,
         simulateAppeal,
+        simulateFinalizeUnappealed,
         simulateClaimSettlement,
         simulateTimeoutRefund,
         simulateRetrySync,
         setLastReceipt,
+        submitWork,
       }}
     >
       {children}

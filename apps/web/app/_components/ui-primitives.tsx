@@ -8,6 +8,7 @@ import {
 } from "../../lib/format";
 import { SIM_REFERENCE_NOW } from "../../lib/policy";
 import { CheckCircleIcon, CopyIcon } from "./icons";
+import { useMockApp } from "./mock-provider";
 
 interface DeadlineValueProps {
   iso: string;
@@ -15,14 +16,24 @@ interface DeadlineValueProps {
 }
 
 export function DeadlineValue({ iso, showRemaining = false }: DeadlineValueProps) {
+  const { mode } = useMockApp();
   const [local, setLocal] = useState<string | null>(null);
+  const [remaining, setRemaining] = useState<string | null>(() =>
+    showRemaining && mode === "mock" ? formatRelativeTime(iso, SIM_REFERENCE_NOW) : null,
+  );
 
   useEffect(() => {
     setLocal(formatDayAndTime(iso));
-  }, [iso]);
+    if (showRemaining) {
+      setRemaining(
+        formatRelativeTime(iso, mode === "mock" ? SIM_REFERENCE_NOW : undefined),
+      );
+    } else {
+      setRemaining(null);
+    }
+  }, [iso, mode, showRemaining]);
 
   const utcLabel = formatUtcDayAndTime(iso);
-  const remaining = showRemaining ? formatRelativeTime(iso, SIM_REFERENCE_NOW) : null;
 
   return (
     <span className="deadline-value" title={utcLabel}>
