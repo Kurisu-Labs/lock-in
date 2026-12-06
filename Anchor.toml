@@ -2,7 +2,7 @@
 anchor_version = "1.2.2"
 
 [programs.localnet]
-lock_in = "AZSkbtG1S2eeccz2qeRavvhHVTp3n9CZhiFknA8y1FZu"
+lock_in = "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM"
 
 [provider]
 cluster = "Localnet"
