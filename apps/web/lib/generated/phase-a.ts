@@ -49,7 +49,8 @@ export interface paths {
         put?: never;
         /** Verify the signature and consume the challenge to create a session. */
         post: operations["createWalletSession"];
-        delete?: never;
+        /** Clear the current wallet session cookie and revoke the session. */
+        delete: operations["deleteWalletSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -143,9 +144,17 @@ export interface components {
             testMint: components["schemas"]["PublicKey"];
             /** @constant */
             decimals: 6;
+            /** @description Fixed simulated slash recipient wallet configured on the cohort policy. */
+            slashDestination: components["schemas"]["PublicKey"];
             enrollmentOpensAt: components["schemas"]["Timestamp"];
             enrollmentClosesAt: components["schemas"]["Timestamp"];
             courseDeadlineAt: components["schemas"]["Timestamp"];
+            /** @description Maximum initial review window duration in seconds after cutoff. */
+            reviewSeconds: number;
+            /** @description Window duration in seconds to submit an appeal after provisional failure. */
+            appealSeconds: number;
+            /** @description Maximum appeal review duration in seconds after an appeal is recorded. */
+            appealReviewSeconds: number;
             enrollmentPaused: boolean;
             openingPreview: components["schemas"]["OpeningPreview"];
             /** @default 5000 */
@@ -186,11 +195,13 @@ export interface components {
             reviewDueAt: components["schemas"]["Timestamp"];
             appealClosesAt: components["schemas"]["NullableTimestamp"];
             appealReviewDueAt: components["schemas"]["NullableTimestamp"];
+            finalizedAt: components["schemas"]["NullableTimestamp"];
+            settledAt: components["schemas"]["NullableTimestamp"];
             funds: components["schemas"]["FinalFunds"] | null;
             /** @description Learner-facing decision reason if published. Null when none is available. */
             reason: string | null;
             submissionStatus: components["schemas"]["SubmissionStatus"];
-        } & (unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown);
         NullableTimestamp: components["schemas"]["Timestamp"] | null;
         FinalFunds: {
             principal: components["schemas"]["Amount"];
@@ -319,6 +330,27 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    deleteWalletSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session cleared. */
+            204: {
+                headers: {
+                    /** @description Clears the HttpOnly lockin_session cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             503: components["responses"]["Error"];
         };
     };

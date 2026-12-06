@@ -77,9 +77,6 @@ export function getEnrolledCourses(scenario: ScenarioDefinition): EnrolledCourse
   return [{ courseItem: PUBLISHED_COURSES[0], commitment }];
 }
 
-export const SLASH_DESTINATION_PLACEHOLDER =
-  "Designated test account (set in class policy)";
-
 export const MOCK_WALLET_ADDRESS = httpFixtures.walletSession.response.body.wallet;
 export const MOCK_CHALLENGE = httpFixtures.walletChallenge.response.body;
 
@@ -136,6 +133,7 @@ const finalFailCommitment: MyCommitment = {
   commitment: {
     ...(httpFixtures.settledFail.response.body.commitment as Commitment),
     state: "FINAL",
+    settledAt: null,
   },
 };
 

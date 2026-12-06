@@ -74,7 +74,11 @@ for (const [name, { operationId, request, response }] of Object.entries(http)) {
   const declared = operation.responses[response.status];
   assert(declared, `${name}: status ${response.status} is undeclared for ${operationId}`);
   const definition = declared.$ref ? resolveRef(declared.$ref) : declared;
-  validate(definition.content["application/json"].schema, response.body, `${name} response`);
+  if (definition.content?.["application/json"]) {
+    validate(definition.content["application/json"].schema, response.body, `${name} response`);
+  } else {
+    assert.equal(response.body, undefined, `${name} response should not have a body`);
+  }
   for (const [header, spec] of Object.entries(definition.headers ?? {})) {
     validateHeader(header, spec, response.headers, `${name} response`);
   }
@@ -87,6 +91,9 @@ const { cohort } = http.course.response.body;
 assert.equal(cohort.openingPreview.principal, policy.principal);
 assert.equal(cohort.decimals, policy.decimals);
 assert.equal(cohort.slashBps, policy.slashBps);
+assert.equal(cohort.reviewSeconds, policy.reviewSeconds);
+assert.equal(cohort.appealSeconds, policy.appealSeconds);
+assert.equal(cohort.appealReviewSeconds, policy.appealReviewSeconds);
 const principal = BigInt(policy.principal);
 const failSlash = principal * BigInt(policy.slashBps) / 10000n;
 assert.deepEqual(cohort.openingPreview, {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { formatDurationFriendly, formatSlashPercent } from "../lib/format";
-import { COURSE_DATA, PUBLISHED_COURSES, SETTLEMENT_POLICY } from "../lib/policy";
+import { COURSE_DATA, PUBLISHED_COURSES } from "../lib/policy";
 import { TopNavBar } from "./_components/app-shell";
 import { useMockApp } from "./_components/mock-provider";
 
@@ -60,7 +60,7 @@ export default function HomePage() {
               </div>
               <div className="kv-row">
                 <dt>Fair review</dt>
-                <dd>{formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)} appeal window</dd>
+                <dd>{formatDurationFriendly(cohort.appealSeconds)} appeal window</dd>
               </div>
             </dl>
 
@@ -109,8 +109,8 @@ export default function HomePage() {
                 <span className="money">{formatSlashPercent(cohort.slashBps)} forfeited</span>
               </span>
               <p className="ledger-row-note">
-                Only after your free retake and a{" "}
-                {formatDurationFriendly(SETTLEMENT_POLICY.appealSeconds)} appeal window.
+                Only after your free retake and a {formatDurationFriendly(cohort.appealSeconds)}{" "}
+                appeal window.
               </p>
             </div>
 
@@ -118,9 +118,8 @@ export default function HomePage() {
               <span className="ledger-row-title">Review takes too long</span>
               <span className="money ledger-row-value">100% refunded</span>
               <p className="ledger-row-note">
-                If reviewers miss their{" "}
-                {formatDurationFriendly(SETTLEMENT_POLICY.reviewSeconds)} deadline, you receive a
-                full refund.
+                If reviewers miss their {formatDurationFriendly(cohort.reviewSeconds)} deadline, you
+                receive a full refund.
               </p>
             </div>
           </div>
