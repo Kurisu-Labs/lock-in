@@ -43,4 +43,12 @@ The policy has no update instruction. The separate enrollment account tracks usa
 - `setEnrollmentPaused` requires the operator. Pause gates deposits. Review, appeals, deadlines, cancellation, and claims remain available.
 - `settleCommitment` uses the recorded refund and slash amounts, then marks the commitment settled in the same transaction. Supply the learner's canonical ATA and, when slash is positive, the policy recipient's canonical ATA for the same mint. Anyone can create a missing ATA before retrying. A learner can pay for the same instruction directly when the relayer is offline. Unrelated tokens sent to the vault remain separate from the recorded principal.
 
-The A2 commitment layout adds withdrawal and appeal deadlines. Use a fresh local ledger for the new layout. The program ID and data from these tests are for local use. Devnet integration requires an approved devnet test mint and deployment addresses. The HTTP contract remains under joint review for exposing the policy's slash destination and window durations.
+The A2 commitment layout adds withdrawal and appeal deadlines. Use a fresh local ledger for the new layout. The test mint, cohort, and transaction fixtures produced by the local demo belong to its temporary validator. The HTTP contract remains under joint review for exposing the policy's slash destination and window durations.
+
+## Devnet deployment
+
+- Program ID `Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM`. [Solana Explorer](https://explorer.solana.com/address/Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM?cluster=devnet)
+- Finalized deployment at slot `530076506`, from build commit `bbb0ef7`. The downloaded program matches the local binary with zero padding up to the allocated 350,000 bytes. [Deployment transaction](https://explorer.solana.com/tx/27szBrrQYop9FYnqj37HP4fT5qdo7nBD3Xzy9MbJCmBm6MGqsSvmJz8g5iGxiyYZB6Lg2PzMFjo6FD9mRxV2sRxG?cluster=devnet)
+- Devnet upgrade authority `3CmCSDoRZqJYQHkRpB9m6YQYWikxNRWc5NrcHUQT2c1G`. The signer is held locally outside Git.
+
+The deployment publishes the program binary. Devnet cohort setup still needs an approved test mint and the cohort's operator, verifier, and appeal reviewer addresses.
