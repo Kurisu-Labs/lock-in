@@ -17,7 +17,7 @@ import {
 import { TopNavBar } from "../../_components/app-shell";
 import { AlertIcon, CheckCircleIcon, LockIcon, UnlockIcon } from "../../_components/icons";
 import { useMockApp } from "../../_components/mock-provider";
-import { DeadlineValue } from "../../_components/ui-primitives";
+import { CopyButton, DeadlineValue } from "../../_components/ui-primitives";
 
 type CourseTab = "modules" | "practice" | "rubric" | "submit";
 
@@ -481,11 +481,61 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
               </div>
             ) : !canSubmitGraded ? (
               <div className="stack-md">
-                <h2 className="section-h2">Submissions are closed</h2>
+                {lastReceipt && (
+                  <div className="callout-success stack-sm" role="status">
+                    <strong>Work received</strong>
+                    {replayNotice && (
+                      <p className="meta-text" style={{ margin: 0 }}>
+                        {replayNotice}
+                      </p>
+                    )}
+                    <dl className="kv-list">
+                      <div className="kv-row">
+                        <dt>Try</dt>
+                        <dd>
+                          {lastReceipt.attempt} of {cohort.maxAttempts}
+                        </dd>
+                      </div>
+                      <div className="kv-row">
+                        <dt>Received</dt>
+                        <dd>
+                          <DeadlineValue iso={lastReceipt.receivedAt} />
+                        </dd>
+                      </div>
+                      <div className="kv-row">
+                        <dt>Receipt ID</dt>
+                        <dd style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span className="mono break-url">{lastReceipt.submissionId}</span>
+                          <CopyButton value={lastReceipt.submissionId} label="receipt ID" />
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                <h2 className="section-h2">
+                  {commitment.withdrawnAt
+                    ? "Submissions are closed"
+                    : commitment.state === "ACTIVE" &&
+                        commitment.submissionStatus.attemptsUsed > 0 &&
+                        commitment.submissionStatus.attemptsUsed < cohort.maxAttempts
+                      ? "First try submitted · Waiting for review"
+                      : commitment.state === "ACTIVE" &&
+                          commitment.submissionStatus.attemptsUsed >= cohort.maxAttempts
+                        ? "All tries submitted · Waiting for review"
+                        : "Submissions are closed"}
+                </h2>
                 <p className="prose">
                   {commitment.withdrawnAt
                     ? "You left this class early. Any work you sent before leaving is being reviewed."
-                    : "The submission window for this class has closed."}
+                    : commitment.state === "ACTIVE" &&
+                        commitment.submissionStatus.attemptsUsed > 0 &&
+                        commitment.submissionStatus.attemptsUsed < cohort.maxAttempts
+                      ? "Your submission is recorded and waiting for review. If a retake is unlocked before the deadline, you can submit try 2 here."
+                      : commitment.state === "ACTIVE" &&
+                          commitment.submissionStatus.attemptsUsed >= cohort.maxAttempts
+                        ? "You have used all available tries. A reviewer will grade your work."
+                        : "The submission window for this class has closed."}
                 </p>
                 <div className="action-row">
                   <Link href="/dashboard" className="btn btn-primary">
@@ -606,13 +656,14 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                           <DeadlineValue iso={lastReceipt.receivedAt} />
                         </dd>
                       </div>
-                    </dl>
-                    <details className="details-box">
-                      <summary className="details-summary">Receipt reference</summary>
-                      <div className="details-body mono meta-text break-url">
-                        ID: {lastReceipt.submissionId}
+                      <div className="kv-row">
+                        <dt>Receipt ID</dt>
+                        <dd style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span className="mono break-url">{lastReceipt.submissionId}</span>
+                          <CopyButton value={lastReceipt.submissionId} label="receipt ID" />
+                        </dd>
                       </div>
-                    </details>
+                    </dl>
                     <div>
                       <Link href="/dashboard" className="btn btn-secondary">
                         View My Progress
