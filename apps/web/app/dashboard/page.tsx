@@ -270,7 +270,9 @@ export default function DashboardPage() {
                       <p className="prose">
                         {commitment.submissionStatus.attemptsUsed === 0
                           ? `Finish the ${courseItem.lessonsCount} lessons and submit your quiz and project link before the deadline.`
-                          : "Your first try is recorded. You still have 1 free retake before the deadline."}
+                          : commitment.submissionStatus.canSubmit
+                            ? "A retake is open. You can submit try 2 before the deadline."
+                            : "Your work is recorded and waiting for review."}
                       </p>
 
                       {showDeadlineReminder && (
@@ -303,7 +305,9 @@ export default function DashboardPage() {
                         <Link href={courseItem.coursePath} className="btn btn-primary">
                           {commitment.submissionStatus.attemptsUsed === 0
                             ? "Continue course"
-                            : "Submit retake"}
+                            : commitment.submissionStatus.canSubmit
+                              ? "Submit retake"
+                              : "Review lessons"}
                         </Link>
                         <button
                           type="button"
