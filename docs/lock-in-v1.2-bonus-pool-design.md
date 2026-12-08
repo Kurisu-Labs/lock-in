@@ -21,7 +21,7 @@ Program v1.2 menggunakan ulang aturan transisi commitment v1.1, termasuk mundur,
 | `ProtocolConfig` | PDA `["protocol_config"]` | Authority protokol dan `max_slash_bps`. Inisialisasi hanya oleh authority deployment yang terverifikasi. Operator cohort tidak memegang hak ubah cap. |
 | `CohortPolicyV2` | PDA `["cohort_v2", operator, cohort_id]` | Aturan cohort, mint, role, `slash_bps`, snapshot batas slash, `bonus_cap_bps`, `protocol_fee_bps`, tujuan fee dan reserve, `pool_finalize_deadline_at`, serta durasi klaim. Aturan terkunci setelah inisialisasi. |
 | `CohortEnrollment`, `EnrollmentPermit`, `Commitment`, vault pokok | Pola akun yang sudah ada dengan policy v2 sebagai seed atau relasi | Satu permit dan commitment per wallet per cohort. Vault pokok tetap hanya berisi deposit commitment tersebut. Constraint jalur v2 memeriksa tipe akun policy, seed, relasi, mint, dan signer. |
-| `CohortBonusPool` | PDA `["bonus_pool", policy]` | Status `OPEN`, `FINALIZED`, atau `CLOSED`. Mencatat total settled, total stake dari hasil final PASS, slash yang tercatat masuk pool, snapshot fee dan anggaran bonus, bonus yang dibayar, serta tenggat klaim. |
+| `CohortBonusPool` | PDA `["bonus_pool", policy]` | Status `OPEN`, `FINALIZED`, atau `CLOSED`. Menyimpan `settled_count`, `passing_stake_total`, `slash_recorded`, `fee_amount`, `bonus_budget`, dan `bonus_paid`. Field `snapshot_at` dan `claim_deadline_at` bertipe `i64` dan ditetapkan saat finalisasi. |
 | Vault bonus | Akun token kanonik milik PDA `CohortBonusPool` dengan mint cohort | Menahan slash yang sudah tercatat untuk dibagi. Transfer keluar mengikuti instruksi klaim atau penutupan pool. |
 | `BonusClaim` | PDA `["bonus_claim", pool, commitment]` | Bukti satu klaim berhasil, berikut jumlah dan waktu. Program tidak menutup bukti klaim selama klaim ulang masih mungkin. |
 
@@ -42,12 +42,14 @@ latest_review_end = course_deadline
 pool_finalize_deadline_at >= latest_review_end
 ```
 
-Tim dapat menambah waktu khusus untuk settlement sebelum deadline pool. Nilai tambahan waktu ini masih terbuka.
+Tambahan waktu settlement dapat diatur per cohort. Gunakan default pada bagian konfigurasi.
 
 1. Saat hasil pertama kali menjadi `FINAL / PASS`, program menambah stake peserta ke bobot lulus. Ini berlaku untuk putusan awal dan putusan banding. Bobot bertambah sekali per commitment, termasuk ketika refund pokoknya masih tertunda.
 2. Settlement FAIL memasukkan slash ke vault bonus dan menambah saldo slash yang tercatat. Ini juga berlaku untuk settlement setelah deadline selama pool masih terbuka. Refund pokok tetap mengikuti hasil final.
 3. Setelah deadline, selesaikan commitment tersisa menurut state dan aturan waktunya. Finalisasikan FAIL yang tidak diajukan banding. Picu timeout untuk review awal atau review banding yang sudah lewat batas. Kirim refund atau slash yang sudah final melalui settlement biasa. Jalur tersebut juga bisa dipakai lebih awal jika masing-masing tenggatnya sudah tercapai.
-4. Saat pool dibekukan, program menetapkan bobot lulus, saldo slash yang dihitung, fee, dan anggaran bonus. Tenggat klaim adalah waktu snapshot ditambah durasi klaim. Program memakai snapshot ini untuk semua klaim. Settlement lama yang masih tertunda tetap dapat berjalan.
+4. Saat pool dibekukan, semua commitment sudah settled. Program menetapkan bobot lulus, saldo slash yang dihitung, fee, dan anggaran bonus. Simpan `snapshot_at` dari waktu chain dan `claim_deadline_at` dari waktu snapshot ditambah durasi klaim dengan penjumlahan yang diperiksa. Program memakai snapshot ini untuk semua klaim.
+
+Jika `enrollment_count == 0`, cohort dapat finalisasi dan menutup pool setelah `enrollment_closes_at`. Bobot, slash, fee, dan bonus yang tercatat semuanya nol. Kedua instruksi tetap bisa selesai tanpa transfer token atau pembagian dengan nol.
 
 Semua slash yang diselesaikan masuk ke perhitungan bonus, termasuk setelah deadline. Waktu klaim bergantung pada settlement terakhir. App menampilkan bahwa pool masih menunggu settlement sampai snapshot tersedia. Setelah deadline pool, jalur v2 hanya memakai finalisasi dan timeout sesuai state untuk commitment yang masih terbuka. Operator dapat membatalkan insiden melalui `cancel_incident_v2` sebelum deadline tersebut.
 
@@ -89,12 +91,22 @@ Pool yang ditutup slash_tercatat = fee + bonus_dibayar + reserve_dari_pool
 Seluruh cohort    slash_final = slash_tercatat setelah semua commitment settled
 ```
 
-Terapkan `slash_bps <= max_slash_bps < 10_000` pada waktu policy dibuat. Perubahan cap protokol berlaku untuk cohort baru. Nilai cap awal dan authority yang memegang aksesnya harus disepakati sebelum implementasi. Transfer token yang datang langsung ke vault bonus di luar settlement tidak menambah anggaran, fee, atau bonus. Perlakuannya sebagai saldo di luar pembukuan perlu dicatat terpisah.
+Terapkan `slash_bps <= max_slash_bps < 10_000` pada waktu policy dibuat. Perubahan cap protokol berlaku untuk cohort baru. Transfer langsung ke vault di luar settlement tidak menambah `slash_recorded`, fee, atau anggaran bonus. Sisakan token di luar pembukuan itu di vault, termasuk setelah status pool `CLOSED`. Penutupan pool menyelesaikan saldo yang tercatat dan tidak perlu menutup akun token vault.
+
+## Default konfigurasi
+
+| Parameter | Default dan aturan |
+| --- | --- |
+| `max_slash_bps` | `5000` (50%) untuk konfigurasi awal. Authority protokol dapat mengubah cap untuk cohort baru. |
+| Authority protokol Devnet | Upgrade authority Devnet saat ini, `3CmCSDoRZqJYQHkRpB9m6YQYWikxNRWc5NrcHUQT2c1G`. Gunakan multisig sebelum mainnet. |
+| Reserve dan tujuan fee | Reserve memakai alamat Devnet khusus. Jika `protocol_fee_bps == 0`, `fee_destination` tidak diperlukan. Jika nilainya positif, wajib isi alamat fee khusus yang berbeda dari reserve. Keypair tujuan tetap di luar Git. |
+| Tambahan waktu settlement | Konfigurabel per cohort. Gunakan `86_400` detik (24 jam) setelah `latest_review_end` untuk cohort standar dan `90` detik untuk dry run singkat. |
+| `claim_duration_seconds` | `604_800` detik (7 hari) untuk cohort standar dan `180` detik untuk dry run singkat. Mulai dari `snapshot_at`. |
 
 ## Yang dibaca dan ditampilkan app
 
 - Untuk policy v1.1, tampilan menggunakan alur lama. Untuk policy v2, app menampilkan refund pokok dan bonus sebagai dua jumlah yang berbeda.
-- Sebelum pool final, app menampilkan bahwa jumlah bonus belum ditentukan. Setelah snapshot tersedia, app menampilkan jumlah klaim peserta, tenggat, dan status klaim.
+- Sebelum pool final, app menampilkan bahwa jumlah bonus belum ditentukan. Setelah snapshot tersedia, app menampilkan jumlah klaim peserta, tenggat, dan status klaim. Baca `snapshot_at` dan `claim_deadline_at` langsung dari akun pool.
 - Worker boleh membayar gas klaim ke ATA yang sudah ditentukan. Peserta tetap bisa klaim langsung saat worker berhenti. Status selesai hanya muncul setelah konfirmasi chain.
 - Arya dan Rakha menyetujui field API serta perubahan tipe sebelum memperbarui OpenAPI dan IDL. Saldo dan status bonus berasal dari chain.
 
@@ -103,9 +115,11 @@ Terapkan `slash_bps <= max_slash_bps < 10_000` pada waktu policy dibuat. Perubah
 | Skenario | Bukti yang diperlukan |
 | --- | --- |
 | Semua settled lebih cepat | Finalisasi ditolak saat enrollment masih terbuka. Setelah enrollment tutup dan semuanya settled, snapshot dibekukan sekali. |
+| Enrollment nol | Setelah enrollment tutup, pool bisa finalisasi dan ditutup dengan saldo tercatat nol, tanpa transfer atau pembagian dengan nol. |
 | Deadline tiba dan masih ada settlement tertunda | Pool tetap terbuka. Finalisasi tanpa banding atau timeout mengikuti state. Slash yang diselesaikan menyusul masuk vault. Program membekukan snapshot setelah commitment terakhir settled. |
 | Dua lulus, satu gagal | Slash 10 menghasilkan bonus 4 + 4 dan reserve 2 pada fee 0. Pokok dan bonus tetap tercatat terpisah. |
 | Semua lulus, semua gagal, dan pembulatan | Tidak ada pembagian dengan nol. Saldo reserve, fee, dan bonus sesuai rumus. |
+| Token di luar pembukuan | Transfer langsung ke vault tidak mengubah anggaran bonus atau fee dan tetap tertahan ketika pool ditutup. |
 | Replay, batas waktu, dan role salah | Klaim ulang ditolak. Klaim tepat pada tenggat ditolak. Akun pool cohort lain, mint salah, ATA salah, signer salah, dan slash melebihi cap ditolak. |
 | Kompatibilitas dan recovery | Cohort v1.1 tetap dapat settle sesuai policy lama. Jalur v2 tetap bisa klaim saat worker berhenti. |
 
@@ -113,6 +127,4 @@ Jalankan tes Anchor dan validator lokal pada kasus di atas. Setelah integrasi si
 
 ## Yang perlu direview sebelum implementasi
 
-1. **Integrasi.** Arya dan Rakha mereview layout akun, instruksi, batas `cancel_incident_v2`, dan bentuk data bonus yang dibaca app.
-2. **Rumus dan dana sisa.** Gunakan proposal cap 20%, fee default 0, dan kelebihan cap masuk reserve saat pool ditutup. Tentukan perlakuan transfer langsung ke vault yang berada di luar pembukuan.
-3. **Konfigurasi.** Tetapkan cap slash awal, authority protokol, wallet reserve dan fee, tambahan waktu settlement, serta durasi klaim.
+Arya dan Rakha mereview layout akun, instruksi, bentuk data bonus yang dibaca app, dan default konfigurasi di atas. Saat menyiapkan cohort uji, isi alamat reserve dan alamat fee jika fee aktif.
