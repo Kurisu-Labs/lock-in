@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import anchor from "@anchor-lang/core";
+import { verifyBonusPoolV2 } from "./bonus-pool.mjs";
 import {
 	closeAccount,
 	createAccount,
@@ -37,7 +38,7 @@ async function freePort() {
 	return port;
 }
 
-test("A1 and A2 use the local validator for escrow and settlement", async (t) => {
+test("Legacy and v2 escrow work on the same local validator", async (t) => {
 	const target = new URL("../../../target/", import.meta.url);
 	const idl = JSON.parse(
 		await readFile(new URL("idl/lock_in.json", target), "utf8"),
@@ -97,9 +98,10 @@ test("A1 and A2 use the local validator for escrow and settlement", async (t) =>
 		String(faucetPort),
 		"--mint",
 		payer.publicKey.toBase58(),
-		"--bpf-program",
+		"--upgradeable-program",
 		idl.address,
 		new URL("deploy/lock_in.so", target).pathname,
+		payer.publicKey.toBase58(),
 	]);
 	let validatorOutput = "";
 	validator.stdout.on("data", (buffer) => {
@@ -642,5 +644,18 @@ test("A1 and A2 use the local validator for escrow and settlement", async (t) =>
 				),
 			);
 		},
+	);
+	await t.test(
+		"Batch 3 splits and claims capped bonuses without changing refunds",
+		() =>
+			verifyBonusPoolV2({
+				connection,
+				provider,
+				program,
+				payer,
+				mint,
+				verifier,
+				reviewer,
+			}),
 	);
 });
