@@ -259,6 +259,11 @@ pub mod lock_in {
         let operator = accounts.operator.key();
         require_eq!(accounts.mint.decimals, 6, LockInError::WrongMintDecimals);
         config.validate(operator, &accounts.protocol_config)?;
+        let bonus_pool = accounts.bonus_pool.key();
+        require!(
+            config.reserve != bonus_pool && config.fee_destination != Some(bonus_pool),
+            LockInError::InvalidPoolDestination
+        );
         accounts.policy.set_inner(CohortPolicyV2 {
             operator,
             mint: accounts.mint.key(),

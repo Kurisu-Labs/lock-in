@@ -184,6 +184,14 @@ export async function verifyBonusPoolV2({
 		initialize({ ...config, reserve: config.verifier }),
 		/InvalidPoolRoles/,
 	);
+	await assert.rejects(
+		initialize({ ...config, reserve: bonusPool }),
+		/InvalidPoolDestination/,
+	);
+	await assert.rejects(
+		initialize({ ...config, protocolFeeBps: 500, feeDestination: bonusPool }),
+		/InvalidPoolDestination/,
+	);
 	await initialize(config);
 	await updateCap(payer.publicKey, [], 4900);
 	assert.equal(

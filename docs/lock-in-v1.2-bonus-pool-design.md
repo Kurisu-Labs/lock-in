@@ -99,7 +99,7 @@ Terapkan `slash_bps <= max_slash_bps < 10_000` pada waktu policy dibuat. Perubah
 | --- | --- |
 | `max_slash_bps` | `5000` (50%) untuk konfigurasi awal. Authority protokol dapat mengubah cap untuk cohort baru. |
 | Authority protokol Devnet | Upgrade authority Devnet saat ini, `3CmCSDoRZqJYQHkRpB9m6YQYWikxNRWc5NrcHUQT2c1G`. Gunakan multisig sebelum mainnet. |
-| Reserve dan tujuan fee | Reserve memakai alamat Devnet khusus. Jika `protocol_fee_bps == 0`, `fee_destination` tidak diperlukan. Jika nilainya positif, wajib isi alamat fee khusus yang berbeda dari reserve. Keypair tujuan tetap di luar Git. |
+| Reserve dan tujuan fee | Reserve memakai alamat Devnet khusus. Jika `protocol_fee_bps == 0`, `fee_destination` tidak diperlukan. Jika nilainya positif, wajib isi alamat fee khusus yang berbeda dari reserve. Program menolak alamat pool sendiri untuk kedua tujuan. Keypair tujuan tetap di luar Git. |
 | Tambahan waktu settlement | Konfigurabel per cohort. Gunakan `86_400` detik (24 jam) setelah `latest_review_end` untuk cohort standar dan `90` detik untuk dry run singkat. |
 | `claim_duration_seconds` | `604_800` detik (7 hari) untuk cohort standar dan `180` detik untuk dry run singkat. Mulai dari `snapshot_at`. |
 
