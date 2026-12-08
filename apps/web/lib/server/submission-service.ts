@@ -10,7 +10,14 @@ import {
   toRfc3339Seconds,
 } from "./crypto";
 import { type Queryable, acquireCommitmentLock, withTransaction } from "./db";
-import { getGradedQuizRubricOptions } from "./graded-quiz-key";
+import {
+  type CourseGradingConfig,
+  type MilestoneKind,
+  type MilestoneStatus,
+  evaluateSubmissionMilestones,
+  getCourseGradingConfig,
+  getValidOptionsForCourse,
+} from "./course-grading";
 import { type ChainClient, ChainUnavailableError, deriveCommitmentPda } from "./solana";
 
 export interface StoredSubmission {
@@ -26,6 +33,27 @@ export interface StoredSubmission {
   rubricVersion: string;
   receivedAt: Date;
   retakeUnlockedAt: Date | null;
+  quizScore: number | null;
+  quizTotal: number | null;
+  quizPassingScore: number | null;
+  quizPassed: boolean | null;
+  quizGradedAt: Date | null;
+}
+
+export interface StoredMilestoneProgress {
+  id: string;
+  commitmentAddress: string;
+  cohortId: string;
+  wallet: string;
+  courseId: string;
+  milestoneKey: string;
+  milestoneKind: MilestoneKind;
+  status: MilestoneStatus;
+  score: number | null;
+  maxScore: number | null;
+  passingScore: number | null;
+  latestSubmissionId: string;
+  evaluatedAt: Date;
 }
 
 export interface SubmissionStore {
@@ -46,6 +74,7 @@ export interface LockedSubmissionStore {
   ): Promise<StoredSubmission | null>;
   listByCommitment(commitmentAddress: string): Promise<StoredSubmission[]>;
   insert(submission: Omit<StoredSubmission, "retakeUnlockedAt">): Promise<void>;
+  upsertMilestones(records: readonly StoredMilestoneProgress[]): Promise<void>;
 }
 
 function mapSubmissionRow(row: {
@@ -61,6 +90,11 @@ function mapSubmissionRow(row: {
   rubric_version: string;
   received_at: Date | string;
   retake_unlocked_at: Date | string | null;
+  quiz_score: number | null;
+  quiz_total: number | null;
+  quiz_passing_score: number | null;
+  quiz_passed: boolean | null;
+  quiz_graded_at: Date | string | null;
 }): StoredSubmission {
   return {
     id: row.id,
@@ -75,6 +109,11 @@ function mapSubmissionRow(row: {
     rubricVersion: row.rubric_version,
     receivedAt: new Date(row.received_at),
     retakeUnlockedAt: row.retake_unlocked_at ? new Date(row.retake_unlocked_at) : null,
+    quizScore: row.quiz_score !== null ? Number(row.quiz_score) : null,
+    quizTotal: row.quiz_total !== null ? Number(row.quiz_total) : null,
+    quizPassingScore: row.quiz_passing_score !== null ? Number(row.quiz_passing_score) : null,
+    quizPassed: row.quiz_passed,
+    quizGradedAt: row.quiz_graded_at ? new Date(row.quiz_graded_at) : null,
   };
 }
 
@@ -89,7 +128,8 @@ class PostgresLockedSubmissionStore implements LockedSubmissionStore {
       `
       SELECT id, commitment_address, cohort_id, wallet, attempt, idempotency_key,
              request_hash, answers_json, artifact_url, rubric_version, received_at,
-             retake_unlocked_at
+             retake_unlocked_at, quiz_score, quiz_total, quiz_passing_score,
+             quiz_passed, quiz_graded_at
       FROM submissions
       WHERE commitment_address = $1 AND idempotency_key = $2
       LIMIT 1
@@ -104,7 +144,8 @@ class PostgresLockedSubmissionStore implements LockedSubmissionStore {
       `
       SELECT id, commitment_address, cohort_id, wallet, attempt, idempotency_key,
              request_hash, answers_json, artifact_url, rubric_version, received_at,
-             retake_unlocked_at
+             retake_unlocked_at, quiz_score, quiz_total, quiz_passing_score,
+             quiz_passed, quiz_graded_at
       FROM submissions
       WHERE commitment_address = $1
       ORDER BY attempt ASC
@@ -119,9 +160,14 @@ class PostgresLockedSubmissionStore implements LockedSubmissionStore {
       `
       INSERT INTO submissions (
         id, commitment_address, cohort_id, wallet, attempt, idempotency_key,
-        request_hash, answers_json, artifact_url, rubric_version, received_at
+        request_hash, answers_json, artifact_url, rubric_version, received_at,
+        quiz_score, quiz_total, quiz_passing_score, quiz_passed, quiz_graded_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)
+      VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8::jsonb, $9, $10, $11,
+        $12, $13, $14, $15, $16
+      )
       `,
       [
         submission.id,
@@ -135,8 +181,56 @@ class PostgresLockedSubmissionStore implements LockedSubmissionStore {
         submission.artifactUrl,
         submission.rubricVersion,
         submission.receivedAt.toISOString(),
+        submission.quizScore,
+        submission.quizTotal,
+        submission.quizPassingScore,
+        submission.quizPassed,
+        submission.quizGradedAt ? submission.quizGradedAt.toISOString() : null,
       ],
     );
+  }
+
+  async upsertMilestones(records: readonly StoredMilestoneProgress[]): Promise<void> {
+    for (const record of records) {
+      await this.db.query(
+        `
+        INSERT INTO milestone_progress (
+          id, commitment_address, cohort_id, wallet, course_id,
+          milestone_key, milestone_kind, status, score, max_score,
+          passing_score, latest_submission_id, evaluated_at, updated_at
+        )
+        VALUES (
+          $1, $2, $3, $4, $5,
+          $6, $7, $8, $9, $10,
+          $11, $12, $13, $13
+        )
+        ON CONFLICT (commitment_address, milestone_key) DO UPDATE SET
+          milestone_kind = EXCLUDED.milestone_kind,
+          status = EXCLUDED.status,
+          score = EXCLUDED.score,
+          max_score = EXCLUDED.max_score,
+          passing_score = EXCLUDED.passing_score,
+          latest_submission_id = EXCLUDED.latest_submission_id,
+          evaluated_at = EXCLUDED.evaluated_at,
+          updated_at = EXCLUDED.updated_at
+        `,
+        [
+          record.id,
+          record.commitmentAddress,
+          record.cohortId,
+          record.wallet,
+          record.courseId,
+          record.milestoneKey,
+          record.milestoneKind,
+          record.status,
+          record.score,
+          record.maxScore,
+          record.passingScore,
+          record.latestSubmissionId,
+          record.evaluatedAt.toISOString(),
+        ],
+      );
+    }
   }
 }
 
@@ -166,6 +260,7 @@ export class PostgresSubmissionStore implements SubmissionStore {
 
 export class MemorySubmissionStore implements SubmissionStore {
   readonly rows: StoredSubmission[] = [];
+  readonly milestones: StoredMilestoneProgress[] = [];
   private readonly locks = new Map<string, Promise<void>>();
 
   async findByIdempotencyKey(
@@ -210,11 +305,29 @@ export class MemorySubmissionStore implements SubmissionStore {
           }
           this.rows.push({ ...submission, retakeUnlockedAt: null });
         },
+        upsertMilestones: async (records) => {
+          for (const record of records) {
+            const idx = this.milestones.findIndex(
+              (item) =>
+                item.commitmentAddress === record.commitmentAddress &&
+                item.milestoneKey === record.milestoneKey,
+            );
+            if (idx >= 0) {
+              this.milestones[idx] = { ...record };
+            } else {
+              this.milestones.push({ ...record });
+            }
+          }
+        },
       };
       return await fn(tx);
     } finally {
       release();
     }
+  }
+
+  listMilestonesByCommitment(commitmentAddress: string): StoredMilestoneProgress[] {
+    return this.milestones.filter((item) => item.commitmentAddress === commitmentAddress);
   }
 
   unlockRetake(commitmentAddress: string, at: Date = new Date()): void {
@@ -226,8 +339,6 @@ export class MemorySubmissionStore implements SubmissionStore {
     }
   }
 }
-
-const RUBRIC_OPTIONS = getGradedQuizRubricOptions();
 
 function parseSubmissionBody(
   input: unknown,
@@ -276,13 +387,6 @@ function parseSubmissionBody(
     if (seenQuestions.has(item.questionId)) {
       return { ok: false, message: `Duplicate answer for question "${item.questionId}".` };
     }
-    const validOptions = RUBRIC_OPTIONS.get(item.questionId);
-    if (!validOptions?.has(item.optionId)) {
-      return {
-        ok: false,
-        message: `Answer for "${item.questionId}" does not match the published rubric.`,
-      };
-    }
     seenQuestions.add(item.questionId);
     answers.push({ questionId: item.questionId, optionId: item.optionId });
   }
@@ -329,6 +433,7 @@ export async function recordLearnerSubmission(
     idempotencyKey: string | null;
     body: unknown;
     config: ServerConfig;
+    gradingConfig?: CourseGradingConfig;
     now?: Date;
   },
 ): Promise<ServiceResult<components["schemas"]["SubmissionReceipt"]>> {
@@ -448,6 +553,35 @@ export async function recordLearnerSubmission(
         };
       }
 
+      const courseId = params.config.course.courseId;
+      const gradingConfig =
+        params.gradingConfig ?? getCourseGradingConfig(courseId, cohort.rubricVersion);
+      if (
+        !gradingConfig ||
+        gradingConfig.courseId !== courseId ||
+        gradingConfig.rubricVersion !== cohort.rubricVersion
+      ) {
+        return {
+          ok: false,
+          status: 503,
+          code: "TEMPORARILY_UNAVAILABLE",
+          message: "The published course rubric is temporarily unavailable.",
+        };
+      }
+
+      const validOptions = getValidOptionsForCourse(gradingConfig);
+      const invalidAnswer = parsed.data.answers.find(
+        (answer) => !validOptions.get(answer.questionId)?.has(answer.optionId),
+      );
+      if (invalidAnswer) {
+        return {
+          ok: false,
+          status: 400,
+          code: "BAD_REQUEST",
+          message: `Answer for "${invalidAnswer.questionId}" does not match the published rubric.`,
+        };
+      }
+
       const attempts = await tx.listByCommitment(commitment.address);
       if (attempts.length >= 2) {
         return {
@@ -474,6 +608,13 @@ export async function recordLearnerSubmission(
         nextAttempt = 2;
       }
 
+      const evaluation = evaluateSubmissionMilestones(
+        parsed.data.answers,
+        parsed.data.artifactUrl ?? null,
+        gradingConfig,
+        receivedAt,
+      );
+
       const created: Omit<StoredSubmission, "retakeUnlockedAt"> = {
         id: randomUUID(),
         commitmentAddress: commitment.address,
@@ -484,10 +625,32 @@ export async function recordLearnerSubmission(
         requestHash,
         answers: parsed.data.answers,
         artifactUrl: parsed.data.artifactUrl ?? null,
-        rubricVersion: cohort.rubricVersion,
+        rubricVersion: gradingConfig.rubricVersion,
         receivedAt,
+        quizScore: evaluation.quiz.score,
+        quizTotal: evaluation.quiz.total,
+        quizPassingScore: evaluation.quiz.passingScore,
+        quizPassed: evaluation.quiz.passed,
+        quizGradedAt: evaluation.quiz.gradedAt,
       };
       await tx.insert(created);
+
+      const milestoneRecords: StoredMilestoneProgress[] = evaluation.milestones.map((m) => ({
+        id: randomUUID(),
+        commitmentAddress: commitment.address,
+        cohortId: cohort.cohortId,
+        wallet: params.wallet,
+        courseId: gradingConfig.courseId,
+        milestoneKey: m.milestoneKey,
+        milestoneKind: m.milestoneKind,
+        status: m.status,
+        score: m.score,
+        maxScore: m.maxScore,
+        passingScore: m.passingScore,
+        latestSubmissionId: created.id,
+        evaluatedAt: m.evaluatedAt,
+      }));
+      await tx.upsertMilestones(milestoneRecords);
 
       return {
         ok: true,

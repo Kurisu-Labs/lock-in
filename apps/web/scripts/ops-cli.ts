@@ -100,8 +100,8 @@ Commands:
       const filterWallet = flags.wallet ? new PublicKey(flags.wallet).toBase58() : null;
       const result = await pool.query(
         filterWallet
-          ? "SELECT id, wallet, attempt, received_at, retake_unlocked_at, artifact_url, answers_json FROM submissions WHERE cohort_id = $1 AND wallet = $2 ORDER BY received_at DESC"
-          : "SELECT id, wallet, attempt, received_at, retake_unlocked_at, artifact_url, answers_json FROM submissions WHERE cohort_id = $1 ORDER BY received_at DESC",
+          ? "SELECT id, wallet, attempt, received_at, retake_unlocked_at, quiz_score, quiz_total, quiz_passing_score, quiz_passed, artifact_url, answers_json FROM submissions WHERE cohort_id = $1 AND wallet = $2 ORDER BY received_at DESC"
+          : "SELECT id, wallet, attempt, received_at, retake_unlocked_at, quiz_score, quiz_total, quiz_passing_score, quiz_passed, artifact_url, answers_json FROM submissions WHERE cohort_id = $1 ORDER BY received_at DESC",
         filterWallet ? [cohort.cohortId, filterWallet] : [cohort.cohortId],
       );
       console.log(JSON.stringify(result.rows, null, 2));
