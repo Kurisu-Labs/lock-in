@@ -39,6 +39,7 @@ export default function DashboardPage() {
     clearActionError,
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
+    simulateClaimBonus,
     simulateTimeoutRefund,
     simulateRetrySync,
   } = useMockApp();
@@ -539,6 +540,123 @@ export default function DashboardPage() {
                         Your deposit payout is complete. You can revisit the lessons anytime.
                       </p>
 
+                      {finalized.bonus && (
+                        <div className="callout-tint stack-sm" aria-live="polite">
+                          <span className="section-kicker">Cohort bonus pool</span>
+                          {finalized.bonus.claimStatus === "PENDING_POOL_FINALIZATION" && (
+                            <>
+                              <p style={{ margin: 0 }}>
+                                <strong>Bonus amount pending pool snapshot</strong>
+                              </p>
+                              <p className="meta-text" style={{ margin: 0 }}>
+                                {finalized.bonus.requirementMessage}
+                                {cohort.bonusPool
+                                  ? ` (${cohort.bonusPool.settledCount} of ${cohort.bonusPool.enrolledCount} commitments settled)`
+                                  : ""}
+                              </p>
+                            </>
+                          )}
+                          {finalized.bonus.claimStatus === "CLAIMABLE" &&
+                            finalized.bonus.claimableAmount !== null && (
+                              <>
+                                <p style={{ margin: 0 }}>
+                                  <strong className="money">
+                                    {formatUsdcAmount(
+                                      finalized.bonus.claimableAmount,
+                                      cohort.decimals,
+                                    )}{" "}
+                                    Test USDC bonus ready to claim
+                                  </strong>
+                                </p>
+                                <p className="meta-text" style={{ margin: 0 }}>
+                                  {finalized.bonus.requirementMessage}
+                                </p>
+                                {finalized.bonus.claimDeadlineAt && (
+                                  <dl className="kv-list">
+                                    <div className="kv-row">
+                                      <dt>Claim by</dt>
+                                      <dd>
+                                        <DeadlineValue
+                                          iso={finalized.bonus.claimDeadlineAt}
+                                          showRemaining
+                                        />
+                                      </dd>
+                                    </div>
+                                  </dl>
+                                )}
+                                <div className="action-row">
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary"
+                                    onClick={simulateClaimBonus}
+                                    disabled={isBusy}
+                                  >
+                                    {isBusy
+                                      ? (txPhase ?? "Claiming bonus...")
+                                      : `Claim ${formatUsdcAmount(
+                                          finalized.bonus.claimableAmount,
+                                          cohort.decimals,
+                                        )} Test USDC bonus`}
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          {finalized.bonus.claimStatus === "CLAIMED" &&
+                            finalized.bonus.claimedAmount !== null && (
+                              <>
+                                <div className="brass-seal brass-seal-pop">
+                                  <UnlockIcon width={18} height={18} />
+                                  <span className="money">
+                                    {formatUsdcAmount(
+                                      finalized.bonus.claimedAmount,
+                                      cohort.decimals,
+                                    )}{" "}
+                                    Test USDC bonus claimed
+                                  </span>
+                                </div>
+                                <p className="meta-text" style={{ margin: 0 }}>
+                                  {finalized.bonus.requirementMessage}
+                                </p>
+                                {finalized.bonus.claimedAt && (
+                                  <dl className="kv-list">
+                                    <div className="kv-row">
+                                      <dt>Claimed on-chain</dt>
+                                      <dd>
+                                        <DeadlineValue iso={finalized.bonus.claimedAt} />
+                                      </dd>
+                                    </div>
+                                  </dl>
+                                )}
+                              </>
+                            )}
+                          {finalized.bonus.claimStatus === "ZERO_BONUS" && (
+                            <>
+                              <p style={{ margin: 0 }}>
+                                <strong className="money">0.00 Test USDC bonus</strong>
+                              </p>
+                              <p className="meta-text" style={{ margin: 0 }}>
+                                {finalized.bonus.requirementMessage}
+                              </p>
+                            </>
+                          )}
+                          {finalized.bonus.claimStatus === "EXPIRED" && (
+                            <>
+                              <p style={{ margin: 0 }}>
+                                <strong>Bonus claim window closed</strong>
+                              </p>
+                              <p className="meta-text" style={{ margin: 0 }}>
+                                {finalized.bonus.requirementMessage}
+                              </p>
+                            </>
+                          )}
+                          {finalized.bonus.claimStatus === "NOT_ELIGIBLE" && (
+                            <p className="meta-text" style={{ margin: 0 }}>
+                              {finalized.bonus.requirementMessage}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       <div className="action-row">
                         <Link href={courseItem.coursePath} className="btn btn-secondary">
                           Revisit lessons
@@ -582,7 +700,7 @@ export default function DashboardPage() {
                       </dd>
                     </div>
                     <div className="kv-row">
-                      <dt>{finalized ? "Refunded" : "If you pass"}</dt>
+                      <dt>{finalized ? "Principal refunded" : "If you pass"}</dt>
                       <dd className="money">
                         {finalized
                           ? formatUsdcAmount(finalized.funds.refund, cohort.decimals)
@@ -599,6 +717,24 @@ export default function DashboardPage() {
                         Test USDC
                       </dd>
                     </div>
+                    {commitment.bonus && (
+                      <div className="kv-row">
+                        <dt>Pool bonus</dt>
+                        <dd className="money">
+                          {commitment.bonus.claimStatus === "CLAIMED" &&
+                          commitment.bonus.claimedAmount !== null
+                            ? `${formatUsdcAmount(commitment.bonus.claimedAmount, cohort.decimals)} Test USDC claimed`
+                            : commitment.bonus.claimStatus === "CLAIMABLE" &&
+                                commitment.bonus.claimableAmount !== null
+                              ? `${formatUsdcAmount(commitment.bonus.claimableAmount, cohort.decimals)} Test USDC ready`
+                              : commitment.bonus.claimStatus === "PENDING_POOL_FINALIZATION"
+                                ? "Pending snapshot"
+                                : commitment.bonus.claimStatus === "EXPIRED"
+                                  ? "Claim window closed"
+                                  : "0.00 Test USDC"}
+                        </dd>
+                      </div>
+                    )}
                   </dl>
 
                   <hr className="section-rule" />
@@ -678,6 +814,35 @@ export default function DashboardPage() {
                             <CopyButton value={commitment.address} label="commitment ID" />
                           </dd>
                         </div>
+                        {cohort.bonusPool && (
+                          <div className="kv-row">
+                            <dt>Bonus pool ID</dt>
+                            <dd style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                              <span className="money" title={cohort.bonusPool.poolAddress}>
+                                {shortenSolanaAddress(cohort.bonusPool.poolAddress)}
+                              </span>
+                              <CopyButton
+                                value={cohort.bonusPool.poolAddress}
+                                label="bonus pool ID"
+                              />
+                            </dd>
+                          </div>
+                        )}
+                        {commitment.bonus?.claimStatus === "CLAIMED" &&
+                          commitment.bonus.claimAddress && (
+                            <div className="kv-row">
+                              <dt>Bonus claim ID</dt>
+                              <dd style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <span className="money" title={commitment.bonus.claimAddress}>
+                                  {shortenSolanaAddress(commitment.bonus.claimAddress)}
+                                </span>
+                                <CopyButton
+                                  value={commitment.bonus.claimAddress}
+                                  label="bonus claim ID"
+                                />
+                              </dd>
+                            </div>
+                          )}
                       </dl>
                     </div>
                   </details>

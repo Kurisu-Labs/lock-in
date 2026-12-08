@@ -494,5 +494,202 @@
         "message": "The submission window has closed."
       }
     }
+  },
+  "courseV2": {
+    "operationId": "getCourse",
+    "response": {
+      "status": 200,
+      "body": {
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "title": "Solana Foundations",
+        "description": "Practice reading Solana accounts and tracing a transaction.",
+        "rubricVersion": "solana-foundations-v1",
+        "courseUrl": "/courses/solana-foundations",
+        "cohort": {
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "cluster": "devnet",
+          "programId": "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "testMint": "2qs6HjDex23LnHNu3p6nzEwLiRffGKteaLvUedyGtFDC",
+          "decimals": 6,
+          "slashDestination": "9m4rJ5wW7A5wP5J2mK6nQ8rT4vX2yZ3aB5cD6eF7gH8j",
+          "enrollmentOpensAt": "2027-01-01T00:00:00Z",
+          "enrollmentClosesAt": "2027-01-02T00:00:00Z",
+          "courseDeadlineAt": "2027-01-15T00:00:00Z",
+          "reviewSeconds": 172800,
+          "appealSeconds": 259200,
+          "appealReviewSeconds": 259200,
+          "enrollmentPaused": false,
+          "openingPreview": {
+            "principal": "20000000",
+            "passRefund": "20000000",
+            "failRefund": "10000000",
+            "failSlash": "10000000"
+          },
+          "slashBps": 5000,
+          "maxAttempts": 2,
+          "policyVersion": "v2",
+          "bonusPool": {
+            "poolAddress": "9m4rJ5wW7A5wP5J2mK6nQ8rT4vX2yZ3aB5cD6eF7gH8j",
+            "vaultAddress": "7k3qH4vV6z4vN4H1kJ5mP7qS3uW1xY2zA4bC5dE6fG7h",
+            "status": "FINALIZED",
+            "bonusCapBps": 2000,
+            "protocolFeeBps": 0,
+            "maxSlashBps": 5000,
+            "reserveDestination": "CifFUbVaRkRpuQehDX2j7CdDEenG3pTgzEkkDDh5ChuA",
+            "feeDestination": null,
+            "poolFinalizeDeadlineAt": "2027-01-24T00:00:00Z",
+            "claimDurationSeconds": 604800,
+            "enrolledCount": 3,
+            "settledCount": 3,
+            "passingStakeTotal": "40000000",
+            "slashRecorded": "10000000",
+            "feeAmount": "0",
+            "bonusBudget": "10000000",
+            "bonusPaid": "0",
+            "snapshotAt": "2027-01-23T01:00:00Z",
+            "claimDeadlineAt": "2027-01-30T01:00:00Z"
+          }
+        }
+      }
+    }
+  },
+  "settledPassBonusPending": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-15T12:00:00Z",
+          "settledAt": "2027-01-15T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "Quiz score 3/3 and verified artifact.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "bonus": {
+            "poolStatus": "OPEN",
+            "claimStatus": "PENDING_POOL_FINALIZATION",
+            "eligible": true,
+            "claimableAmount": null,
+            "claimedAmount": null,
+            "claimedAt": null,
+            "claimAddress": "5j2pG3uU5y3uM3G9jH4kN6pR2tV9wX1yZ3aB4cD5eF6g",
+            "claimDeadlineAt": null,
+            "canClaimNow": false,
+            "requirementMessage": "Waiting for enrollment to close and all cohort commitments to settle before bonus amounts are finalized."
+          }
+        }
+      }
+    }
+  },
+  "settledPassBonusClaimable": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-15T12:00:00Z",
+          "settledAt": "2027-01-15T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "Quiz score 3/3 and verified artifact.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "bonus": {
+            "poolStatus": "FINALIZED",
+            "claimStatus": "CLAIMABLE",
+            "eligible": true,
+            "claimableAmount": "4000000",
+            "claimedAmount": null,
+            "claimedAt": null,
+            "claimAddress": "5j2pG3uU5y3uM3G9jH4kN6pR2tV9wX1yZ3aB4cD5eF6g",
+            "claimDeadlineAt": "2027-01-30T01:00:00Z",
+            "canClaimNow": true,
+            "requirementMessage": "Bonus pool snapshot is finalized. Claim your bonus separately from your principal refund before the claim deadline."
+          }
+        }
+      }
+    }
+  },
+  "settledPassBonusClaimed": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "GtDP3cC2fE4YHjk1nZWau4GE4iavPtFksNhHzRtPvCcm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-15T12:00:00Z",
+          "settledAt": "2027-01-15T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "Quiz score 3/3 and verified artifact.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "bonus": {
+            "poolStatus": "FINALIZED",
+            "claimStatus": "CLAIMED",
+            "eligible": true,
+            "claimableAmount": "4000000",
+            "claimedAmount": "4000000",
+            "claimedAt": "2027-01-23T02:00:00Z",
+            "claimAddress": "5j2pG3uU5y3uM3G9jH4kN6pR2tV9wX1yZ3aB4cD5eF6g",
+            "claimDeadlineAt": "2027-01-30T01:00:00Z",
+            "canClaimNow": false,
+            "requirementMessage": "Bonus payout confirmed on-chain."
+          }
+        }
+      }
+    }
   }
 }

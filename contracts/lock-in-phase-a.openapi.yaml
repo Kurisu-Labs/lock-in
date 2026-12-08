@@ -315,6 +315,73 @@ components:
           default: 5000
         maxAttempts:
           const: 2
+        policyVersion:
+          enum: [v1, v2]
+          description: Policy account version read from chain. Omitted on legacy v1 payloads.
+        bonusPool:
+          oneOf:
+            - $ref: '#/components/schemas/CohortBonusPoolSummary'
+            - type: 'null'
+          description: On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts.
+    CohortBonusPoolSummary:
+      type: object
+      required:
+        [poolAddress, vaultAddress, status, bonusCapBps, protocolFeeBps,
+         maxSlashBps, reserveDestination, feeDestination,
+         poolFinalizeDeadlineAt, claimDurationSeconds, enrolledCount,
+         settledCount, passingStakeTotal, slashRecorded, feeAmount,
+         bonusBudget, bonusPaid, snapshotAt, claimDeadlineAt]
+      additionalProperties: false
+      properties:
+        poolAddress:
+          $ref: '#/components/schemas/PublicKey'
+        vaultAddress:
+          $ref: '#/components/schemas/PublicKey'
+        status:
+          enum: [OPEN, FINALIZED, CLOSED]
+        bonusCapBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        protocolFeeBps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        maxSlashBps:
+          type: integer
+          minimum: 0
+          maximum: 9999
+        reserveDestination:
+          $ref: '#/components/schemas/PublicKey'
+        feeDestination:
+          oneOf:
+            - $ref: '#/components/schemas/PublicKey'
+            - type: 'null'
+        poolFinalizeDeadlineAt:
+          $ref: '#/components/schemas/Timestamp'
+        claimDurationSeconds:
+          type: integer
+          minimum: 1
+        enrolledCount:
+          type: integer
+          minimum: 0
+        settledCount:
+          type: integer
+          minimum: 0
+        passingStakeTotal:
+          $ref: '#/components/schemas/Amount'
+        slashRecorded:
+          $ref: '#/components/schemas/Amount'
+        feeAmount:
+          $ref: '#/components/schemas/Amount'
+        bonusBudget:
+          $ref: '#/components/schemas/Amount'
+        bonusPaid:
+          $ref: '#/components/schemas/Amount'
+        snapshotAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        claimDeadlineAt:
+          $ref: '#/components/schemas/NullableTimestamp'
     OpeningPreview:
       type: object
       required: [principal, passRefund, failRefund, failSlash]
@@ -389,6 +456,11 @@ components:
           description: Learner-facing decision reason if published. Null when none is available.
         submissionStatus:
           $ref: '#/components/schemas/SubmissionStatus'
+        bonus:
+          oneOf:
+            - $ref: '#/components/schemas/CommitmentBonus'
+            - type: 'null'
+          description: On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts.
       allOf:
         - if:
             properties:
@@ -453,6 +525,53 @@ components:
           $ref: '#/components/schemas/Amount'
         slash:
           $ref: '#/components/schemas/Amount'
+    CommitmentBonus:
+      type: object
+      required:
+        [poolStatus, claimStatus, eligible, claimableAmount,
+         claimedAmount, claimedAt, claimAddress, claimDeadlineAt,
+         canClaimNow, requirementMessage]
+      additionalProperties: false
+      properties:
+        poolStatus:
+          enum: [OPEN, FINALIZED, CLOSED]
+        claimStatus:
+          enum:
+            - PENDING_POOL_FINALIZATION
+            - CLAIMABLE
+            - CLAIMED
+            - ZERO_BONUS
+            - EXPIRED
+            - NOT_ELIGIBLE
+        eligible:
+          type: boolean
+          description: True when the commitment passed and participates in the cohort bonus pool.
+        claimableAmount:
+          oneOf:
+            - $ref: '#/components/schemas/Amount'
+            - type: 'null'
+          description: Null before pool finalization; exact integer bonus share once finalized.
+        claimedAmount:
+          oneOf:
+            - $ref: '#/components/schemas/Amount'
+            - type: 'null'
+          description: Confirmed on-chain BonusClaim amount when claimed; otherwise null.
+        claimedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        claimAddress:
+          oneOf:
+            - $ref: '#/components/schemas/PublicKey'
+            - type: 'null'
+          description: Deterministic BonusClaim PDA address for this commitment.
+        claimDeadlineAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        canClaimNow:
+          type: boolean
+          description: True only when pool is FINALIZED, commitment is SETTLED PASS, claimableAmount > 0, unclaimed, and before claimDeadlineAt.
+        requirementMessage:
+          type: string
+          minLength: 1
+          description: Human-readable explanation of bonus eligibility, claim requirements, or payout state.
     SubmissionStatus:
       type: object
       required: [attemptsUsed, canSubmit]

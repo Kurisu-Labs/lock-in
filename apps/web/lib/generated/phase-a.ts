@@ -161,6 +161,35 @@ export interface components {
             slashBps: number;
             /** @constant */
             maxAttempts: 2;
+            /**
+             * @description Policy account version read from chain. Omitted on legacy v1 payloads.
+             * @enum {unknown}
+             */
+            policyVersion?: "v1" | "v2";
+            /** @description On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts. */
+            bonusPool?: components["schemas"]["CohortBonusPoolSummary"] | null;
+        };
+        CohortBonusPoolSummary: {
+            poolAddress: components["schemas"]["PublicKey"];
+            vaultAddress: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            status: "OPEN" | "FINALIZED" | "CLOSED";
+            bonusCapBps: number;
+            protocolFeeBps: number;
+            maxSlashBps: number;
+            reserveDestination: components["schemas"]["PublicKey"];
+            feeDestination: components["schemas"]["PublicKey"] | null;
+            poolFinalizeDeadlineAt: components["schemas"]["Timestamp"];
+            claimDurationSeconds: number;
+            enrolledCount: number;
+            settledCount: number;
+            passingStakeTotal: components["schemas"]["Amount"];
+            slashRecorded: components["schemas"]["Amount"];
+            feeAmount: components["schemas"]["Amount"];
+            bonusBudget: components["schemas"]["Amount"];
+            bonusPaid: components["schemas"]["Amount"];
+            snapshotAt: components["schemas"]["NullableTimestamp"];
+            claimDeadlineAt: components["schemas"]["NullableTimestamp"];
         };
         /**
          * @example {
@@ -201,12 +230,34 @@ export interface components {
             /** @description Learner-facing decision reason if published. Null when none is available. */
             reason: string | null;
             submissionStatus: components["schemas"]["SubmissionStatus"];
+            /** @description On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts. */
+            bonus?: components["schemas"]["CommitmentBonus"] | null;
         } & (unknown & unknown & unknown & unknown);
         NullableTimestamp: components["schemas"]["Timestamp"] | null;
         FinalFunds: {
             principal: components["schemas"]["Amount"];
             refund: components["schemas"]["Amount"];
             slash: components["schemas"]["Amount"];
+        };
+        CommitmentBonus: {
+            /** @enum {unknown} */
+            poolStatus: "OPEN" | "FINALIZED" | "CLOSED";
+            /** @enum {unknown} */
+            claimStatus: "PENDING_POOL_FINALIZATION" | "CLAIMABLE" | "CLAIMED" | "ZERO_BONUS" | "EXPIRED" | "NOT_ELIGIBLE";
+            /** @description True when the commitment passed and participates in the cohort bonus pool. */
+            eligible: boolean;
+            /** @description Null before pool finalization; exact integer bonus share once finalized. */
+            claimableAmount: components["schemas"]["Amount"] | null;
+            /** @description Confirmed on-chain BonusClaim amount when claimed; otherwise null. */
+            claimedAmount: components["schemas"]["Amount"] | null;
+            claimedAt: components["schemas"]["NullableTimestamp"];
+            /** @description Deterministic BonusClaim PDA address for this commitment. */
+            claimAddress: components["schemas"]["PublicKey"] | null;
+            claimDeadlineAt: components["schemas"]["NullableTimestamp"];
+            /** @description True only when pool is FINALIZED, commitment is SETTLED PASS, claimableAmount > 0, unclaimed, and before claimDeadlineAt. */
+            canClaimNow: boolean;
+            /** @description Human-readable explanation of bonus eligibility, claim requirements, or payout state. */
+            requirementMessage: string;
         };
         SubmissionStatus: {
             attemptsUsed: number;

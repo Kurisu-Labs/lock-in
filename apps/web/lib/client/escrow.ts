@@ -31,6 +31,10 @@ function getIdlDiscriminator(instructionName: string): Uint8Array {
   return Uint8Array.from(ix.discriminator);
 }
 
+export function isV2Cohort(cohort: Cohort): boolean {
+  return cohort.policyVersion === "v2" || Boolean(cohort.bonusPool);
+}
+
 export function deriveClientPdas(cohort: Cohort, learner: PublicKey) {
   const programId = new PublicKey(cohort.programId);
   const policy = new PublicKey(cohort.cohortAddress);
@@ -52,6 +56,21 @@ export function deriveClientPdas(cohort: Cohort, learner: PublicKey) {
     [seedBytes("vault"), commitment.toBytes()],
     programId,
   );
+  const [bonusPool] = PublicKey.findProgramAddressSync(
+    [seedBytes("bonus_pool"), policy.toBytes()],
+    programId,
+  );
+  const bonusVault = getAssociatedTokenAddressSync(
+    mint,
+    bonusPool,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const [bonusClaim] = PublicKey.findProgramAddressSync(
+    [seedBytes("bonus_claim"), bonusPool.toBytes(), commitment.toBytes()],
+    programId,
+  );
   const learnerToken = getAssociatedTokenAddressSync(
     mint,
     learner,
@@ -60,13 +79,15 @@ export function deriveClientPdas(cohort: Cohort, learner: PublicKey) {
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
   const slashDestination = new PublicKey(cohort.slashDestination);
-  const slashToken = getAssociatedTokenAddressSync(
-    mint,
-    slashDestination,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
+  const slashToken = isV2Cohort(cohort)
+    ? bonusVault
+    : getAssociatedTokenAddressSync(
+        mint,
+        slashDestination,
+        false,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      );
 
   return {
     programId,
@@ -76,6 +97,9 @@ export function deriveClientPdas(cohort: Cohort, learner: PublicKey) {
     permit,
     commitment,
     vault,
+    bonusPool,
+    bonusVault,
+    bonusClaim,
     learnerToken,
     slashDestination,
     slashToken,
@@ -126,7 +150,9 @@ export async function buildOpenCommitmentTransaction(
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
     ],
-    data: Buffer.from(getIdlDiscriminator("open_commitment")),
+    data: Buffer.from(
+      getIdlDiscriminator(isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment"),
+    ),
   });
 
   return new Transaction().add(instruction);
@@ -146,7 +172,9 @@ export function buildRequestWithdrawalTransaction(
       { pubkey: pdas.policy, isSigner: false, isWritable: false },
       { pubkey: pdas.commitment, isSigner: false, isWritable: true },
     ],
-    data: Buffer.from(getIdlDiscriminator("request_withdrawal")),
+    data: Buffer.from(
+      getIdlDiscriminator(isV2Cohort(cohort) ? "request_withdrawal_v2" : "request_withdrawal"),
+    ),
   });
 
   return new Transaction().add(instruction);
@@ -163,7 +191,7 @@ export function buildAppealTransaction(cohort: Cohort, learnerAddress: string): 
       { pubkey: pdas.policy, isSigner: false, isWritable: false },
       { pubkey: pdas.commitment, isSigner: false, isWritable: true },
     ],
-    data: Buffer.from(getIdlDiscriminator("appeal")),
+    data: Buffer.from(getIdlDiscriminator(isV2Cohort(cohort) ? "appeal_v2" : "appeal")),
   });
 
   return new Transaction().add(instruction);
@@ -182,7 +210,11 @@ export function buildFinalizeUnappealedFailTransaction(
       { pubkey: pdas.policy, isSigner: false, isWritable: false },
       { pubkey: pdas.commitment, isSigner: false, isWritable: true },
     ],
-    data: Buffer.from(getIdlDiscriminator("finalize_unappealed_fail")),
+    data: Buffer.from(
+      getIdlDiscriminator(
+        isV2Cohort(cohort) ? "finalize_unappealed_fail_v2" : "finalize_unappealed_fail",
+      ),
+    ),
   });
 
   return new Transaction().add(instruction);
@@ -201,7 +233,9 @@ export function buildCancelTimedOutTransaction(
       { pubkey: pdas.policy, isSigner: false, isWritable: false },
       { pubkey: pdas.commitment, isSigner: false, isWritable: true },
     ],
-    data: Buffer.from(getIdlDiscriminator("cancel_timed_out")),
+    data: Buffer.from(
+      getIdlDiscriminator(isV2Cohort(cohort) ? "cancel_timed_out_v2" : "cancel_timed_out"),
+    ),
   });
 
   return new Transaction().add(instruction);
@@ -229,6 +263,27 @@ export function buildSettleCommitmentTransaction(
       ASSOCIATED_TOKEN_PROGRAM_ID,
     ),
   );
+
+  if (isV2Cohort(cohort)) {
+    tx.add(
+      new TransactionInstruction({
+        programId: pdas.programId,
+        keys: [
+          { pubkey: pdas.policy, isSigner: false, isWritable: false },
+          { pubkey: pdas.commitment, isSigner: false, isWritable: true },
+          { pubkey: learner, isSigner: false, isWritable: false },
+          { pubkey: pdas.mint, isSigner: false, isWritable: false },
+          { pubkey: pdas.learnerToken, isSigner: false, isWritable: true },
+          { pubkey: pdas.vault, isSigner: false, isWritable: true },
+          { pubkey: pdas.bonusPool, isSigner: false, isWritable: true },
+          { pubkey: pdas.bonusVault, isSigner: false, isWritable: true },
+          { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+        ],
+        data: Buffer.from(getIdlDiscriminator("settle_commitment_v2")),
+      }),
+    );
+    return tx;
+  }
 
   const includeSlash = slashAmount > BigInt(0);
   if (includeSlash) {
@@ -260,6 +315,74 @@ export function buildSettleCommitmentTransaction(
           : { pubkey: pdas.programId, isSigner: false, isWritable: false },
       ],
       data: Buffer.from(getIdlDiscriminator("settle_commitment")),
+    }),
+  );
+
+  return tx;
+}
+
+export function buildFinalizeBonusPoolTransaction(
+  cohort: Cohort,
+  learnerAddress: string,
+): Transaction {
+  if (!isV2Cohort(cohort)) {
+    throw new Error("Bonus pool finalization is only available for v2 cohorts.");
+  }
+  const learner = new PublicKey(learnerAddress);
+  const pdas = deriveClientPdas(cohort, learner);
+  return new Transaction().add(
+    new TransactionInstruction({
+      programId: pdas.programId,
+      keys: [
+        { pubkey: pdas.policy, isSigner: false, isWritable: false },
+        { pubkey: pdas.enrollment, isSigner: false, isWritable: false },
+        { pubkey: pdas.bonusPool, isSigner: false, isWritable: true },
+      ],
+      data: Buffer.from(getIdlDiscriminator("finalize_bonus_pool_v2")),
+    }),
+  );
+}
+
+export function buildClaimBonusTransaction(
+  cohort: Cohort,
+  learnerAddress: string,
+  payerAddress: string = learnerAddress,
+): Transaction {
+  if (!isV2Cohort(cohort)) {
+    throw new Error("Bonus claims are only available for v2 cohorts.");
+  }
+  const learner = new PublicKey(learnerAddress);
+  const payer = new PublicKey(payerAddress);
+  const pdas = deriveClientPdas(cohort, learner);
+  const tx = new Transaction();
+
+  tx.add(
+    createAssociatedTokenAccountIdempotentInstruction(
+      payer,
+      pdas.learnerToken,
+      learner,
+      pdas.mint,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    ),
+  );
+  tx.add(
+    new TransactionInstruction({
+      programId: pdas.programId,
+      keys: [
+        { pubkey: payer, isSigner: true, isWritable: true },
+        { pubkey: pdas.policy, isSigner: false, isWritable: false },
+        { pubkey: pdas.commitment, isSigner: false, isWritable: false },
+        { pubkey: learner, isSigner: false, isWritable: false },
+        { pubkey: pdas.mint, isSigner: false, isWritable: false },
+        { pubkey: pdas.learnerToken, isSigner: false, isWritable: true },
+        { pubkey: pdas.bonusPool, isSigner: false, isWritable: true },
+        { pubkey: pdas.bonusVault, isSigner: false, isWritable: true },
+        { pubkey: pdas.bonusClaim, isSigner: false, isWritable: true },
+        { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ],
+      data: Buffer.from(getIdlDiscriminator("claim_bonus_v2")),
     }),
   );
 

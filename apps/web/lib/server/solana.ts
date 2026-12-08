@@ -1,4 +1,9 @@
 import { Program } from "@anchor-lang/core";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
 import { Connection, PublicKey } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
 import type { LockIn } from "../../../../contracts/anchor/lock_in";
@@ -19,6 +24,44 @@ export type OnChainCommitmentState =
   | "SETTLED";
 
 export type OnChainOutcome = "PASS" | "FAIL" | "CANCELLED";
+
+export type PolicyVersion = "v1" | "v2";
+
+export type OnChainBonusPoolStatus = "OPEN" | "FINALIZED" | "CLOSED";
+
+export interface OnChainBonusPool {
+  address: string;
+  vaultAddress: string;
+  policy: string;
+  status: OnChainBonusPoolStatus;
+  settledCount: number;
+  passingStakeTotal: bigint;
+  slashRecorded: bigint;
+  feeAmount: bigint;
+  bonusBudget: bigint;
+  bonusPaid: bigint;
+  snapshotAt: number | null;
+  claimDeadlineAt: number | null;
+}
+
+export interface OnChainBonusClaim {
+  address: string;
+  pool: string;
+  commitment: string;
+  amount: bigint;
+  claimedAt: number;
+}
+
+export interface OnChainCohortV2Meta {
+  maxSlashBps: number;
+  reserve: string;
+  feeDestination: string | null;
+  protocolFeeBps: number;
+  bonusCapBps: number;
+  poolFinalizeDeadlineAt: number;
+  claimDurationSeconds: number;
+  bonusPool: OnChainBonusPool;
+}
 
 export interface OnChainCohortState {
   programId: string;
@@ -42,6 +85,8 @@ export interface OnChainCohortState {
   appealReviewer: string;
   enrolledCount: number;
   enrollmentPaused: boolean;
+  policyVersion?: PolicyVersion;
+  v2?: OnChainCohortV2Meta;
 }
 
 export interface OnChainCommitment {
@@ -68,7 +113,16 @@ export interface ChainClient {
     cohortAddress: string,
     wallet: string,
   ): Promise<{ hasPermit: boolean; commitment: OnChainCommitment | null }>;
+  getBonusClaim?(
+    cohortAddress: string,
+    commitmentAddress: string,
+  ): Promise<OnChainBonusClaim | null>;
   getChainUnixTime(): Promise<number>;
+}
+
+export function deriveProtocolConfigPda(programId: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync([Buffer.from("protocol_config")], programId);
+  return pda;
 }
 
 export function derivePolicyPda(
@@ -78,6 +132,38 @@ export function derivePolicyPda(
 ): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("cohort"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function derivePolicyV2Pda(
+  programId: PublicKey,
+  operator: PublicKey,
+  cohortIdUuid: string,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveBonusPoolPda(programId: PublicKey, policy: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("bonus_pool"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveBonusClaimPda(
+  programId: PublicKey,
+  bonusPool: PublicKey,
+  commitment: PublicKey,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("bonus_claim"), bonusPool.toBuffer(), commitment.toBuffer()],
     programId,
   );
   return pda;
@@ -148,6 +234,24 @@ function mapAnchorOutcome(raw: Record<string, unknown> | null): OnChainOutcome |
   throw new Error(`Unknown Anchor Outcome variant: ${JSON.stringify(raw)}`);
 }
 
+function mapAnchorBonusPoolStatus(raw: Record<string, unknown>): OnChainBonusPoolStatus {
+  if ("open" in raw) return "OPEN";
+  if ("finalized" in raw) return "FINALIZED";
+  if ("closed" in raw) return "CLOSED";
+  throw new Error(`Unknown Anchor BonusPoolStatus variant: ${JSON.stringify(raw)}`);
+}
+
+function getAccountDiscriminator(accountName: string): Buffer {
+  const entry = lockInIdl.accounts.find((item) => item.name === accountName);
+  if (!entry) {
+    throw new Error(`Account "${accountName}" not found in contracts/anchor/lock_in.json`);
+  }
+  return Buffer.from(entry.discriminator);
+}
+
+const COHORT_POLICY_V1_DISC = getAccountDiscriminator("CohortPolicy");
+const COHORT_POLICY_V2_DISC = getAccountDiscriminator("CohortPolicyV2");
+
 export class SolanaChainClient implements ChainClient {
   private readonly connection: Connection;
   private readonly program: Program<LockIn>;
@@ -173,41 +277,157 @@ export class SolanaChainClient implements ChainClient {
     const enrollmentPubkey = deriveEnrollmentPda(this.programId, policyPubkey);
 
     try {
-      const [policy, enrollment] = await Promise.all([
-        this.program.account.cohortPolicy.fetchNullable(policyPubkey, "confirmed"),
+      const [policyInfo, enrollment] = await Promise.all([
+        this.connection.getAccountInfo(policyPubkey, "confirmed"),
         this.program.account.cohortEnrollment.fetchNullable(enrollmentPubkey, "confirmed"),
       ]);
 
-      if (!policy || !enrollment) {
+      if (!policyInfo || !enrollment || policyInfo.data.length < 8) {
         return null;
       }
 
-      const cfg = policy.config;
-      return {
-        programId: this.programId.toBase58(),
-        cohortAddress: policyPubkey.toBase58(),
-        cohortId: bytes16ToUuid(cfg.cohortId),
-        operator: policy.operator.toBase58(),
-        testMint: policy.mint.toBase58(),
-        tokenProgram: policy.tokenProgram.toBase58(),
-        principal: bnToBigInt(cfg.principal),
-        slashBps: cfg.slashBps,
-        slashDestination: cfg.slashDestination.toBase58(),
-        enrollmentOpensAt: bnToNumber(cfg.enrollmentOpensAt),
-        enrollmentClosesAt: bnToNumber(cfg.enrollmentClosesAt),
-        courseDeadlineAt: bnToNumber(cfg.courseDeadlineAt),
-        reviewSeconds: bnToNumber(cfg.reviewSeconds),
-        appealSeconds: bnToNumber(cfg.appealSeconds),
-        appealReviewSeconds: bnToNumber(cfg.appealReviewSeconds),
-        enrollmentCap: cfg.enrollmentCap,
-        rubricVersion: cfg.rubricVersion,
-        verifier: cfg.verifier.toBase58(),
-        appealReviewer: cfg.appealReviewer.toBase58(),
-        enrolledCount: enrollment.count,
-        enrollmentPaused: enrollment.paused,
-      };
+      const discriminator = policyInfo.data.subarray(0, 8);
+
+      if (discriminator.equals(COHORT_POLICY_V1_DISC)) {
+        const policy = this.program.coder.accounts.decode(
+          "cohortPolicy",
+          policyInfo.data,
+        ) as Awaited<ReturnType<typeof this.program.account.cohortPolicy.fetch>>;
+        const cfg = policy.config;
+        return {
+          programId: this.programId.toBase58(),
+          cohortAddress: policyPubkey.toBase58(),
+          cohortId: bytes16ToUuid(cfg.cohortId),
+          operator: policy.operator.toBase58(),
+          testMint: policy.mint.toBase58(),
+          tokenProgram: policy.tokenProgram.toBase58(),
+          principal: bnToBigInt(cfg.principal),
+          slashBps: cfg.slashBps,
+          slashDestination: cfg.slashDestination.toBase58(),
+          enrollmentOpensAt: bnToNumber(cfg.enrollmentOpensAt),
+          enrollmentClosesAt: bnToNumber(cfg.enrollmentClosesAt),
+          courseDeadlineAt: bnToNumber(cfg.courseDeadlineAt),
+          reviewSeconds: bnToNumber(cfg.reviewSeconds),
+          appealSeconds: bnToNumber(cfg.appealSeconds),
+          appealReviewSeconds: bnToNumber(cfg.appealReviewSeconds),
+          enrollmentCap: cfg.enrollmentCap,
+          rubricVersion: cfg.rubricVersion,
+          verifier: cfg.verifier.toBase58(),
+          appealReviewer: cfg.appealReviewer.toBase58(),
+          enrolledCount: enrollment.count,
+          enrollmentPaused: enrollment.paused,
+          policyVersion: "v1",
+        };
+      }
+
+      if (discriminator.equals(COHORT_POLICY_V2_DISC)) {
+        const policy = this.program.coder.accounts.decode(
+          "cohortPolicyV2",
+          policyInfo.data,
+        ) as Awaited<ReturnType<typeof this.program.account.cohortPolicyV2.fetch>>;
+        const bonusPoolPubkey = deriveBonusPoolPda(this.programId, policyPubkey);
+        const rawPool = await this.program.account.cohortBonusPool.fetchNullable(
+          bonusPoolPubkey,
+          "confirmed",
+        );
+        if (!rawPool) {
+          return null;
+        }
+        const cfg = policy.config;
+        const poolStatus = mapAnchorBonusPoolStatus(rawPool.status as Record<string, unknown>);
+        const bonusVaultPubkey = getAssociatedTokenAddressSync(
+          policy.mint,
+          bonusPoolPubkey,
+          true,
+          TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        );
+        const rawSnapshotAt = bnToNumber(rawPool.snapshotAt);
+        const rawClaimDeadlineAt = bnToNumber(rawPool.claimDeadlineAt);
+
+        return {
+          programId: this.programId.toBase58(),
+          cohortAddress: policyPubkey.toBase58(),
+          cohortId: bytes16ToUuid(cfg.cohortId),
+          operator: policy.operator.toBase58(),
+          testMint: policy.mint.toBase58(),
+          tokenProgram: policy.tokenProgram.toBase58(),
+          principal: bnToBigInt(cfg.principal),
+          slashBps: cfg.slashBps,
+          slashDestination: bonusPoolPubkey.toBase58(),
+          enrollmentOpensAt: bnToNumber(cfg.enrollmentOpensAt),
+          enrollmentClosesAt: bnToNumber(cfg.enrollmentClosesAt),
+          courseDeadlineAt: bnToNumber(cfg.courseDeadlineAt),
+          reviewSeconds: bnToNumber(cfg.reviewSeconds),
+          appealSeconds: bnToNumber(cfg.appealSeconds),
+          appealReviewSeconds: bnToNumber(cfg.appealReviewSeconds),
+          enrollmentCap: cfg.enrollmentCap,
+          rubricVersion: cfg.rubricVersion,
+          verifier: cfg.verifier.toBase58(),
+          appealReviewer: cfg.appealReviewer.toBase58(),
+          enrolledCount: enrollment.count,
+          enrollmentPaused: enrollment.paused,
+          policyVersion: "v2",
+          v2: {
+            maxSlashBps: policy.maxSlashBps,
+            reserve: cfg.reserve.toBase58(),
+            feeDestination: cfg.feeDestination ? cfg.feeDestination.toBase58() : null,
+            protocolFeeBps: cfg.protocolFeeBps,
+            bonusCapBps: cfg.bonusCapBps,
+            poolFinalizeDeadlineAt: bnToNumber(cfg.poolFinalizeDeadlineAt),
+            claimDurationSeconds: bnToNumber(cfg.claimDurationSeconds),
+            bonusPool: {
+              address: bonusPoolPubkey.toBase58(),
+              vaultAddress: bonusVaultPubkey.toBase58(),
+              policy: rawPool.policy.toBase58(),
+              status: poolStatus,
+              settledCount: rawPool.settledCount,
+              passingStakeTotal: bnToBigInt(rawPool.passingStakeTotal),
+              slashRecorded: bnToBigInt(rawPool.slashRecorded),
+              feeAmount: bnToBigInt(rawPool.feeAmount),
+              bonusBudget: bnToBigInt(rawPool.bonusBudget),
+              bonusPaid: bnToBigInt(rawPool.bonusPaid),
+              snapshotAt: poolStatus === "OPEN" ? null : rawSnapshotAt,
+              claimDeadlineAt: poolStatus === "OPEN" ? null : rawClaimDeadlineAt,
+            },
+          },
+        };
+      }
+
+      return null;
     } catch (error) {
       throw new ChainUnavailableError("Failed to fetch cohort policy from Solana RPC.", error);
+    }
+  }
+
+  async getBonusClaim(
+    cohortAddress: string,
+    commitmentAddress: string,
+  ): Promise<OnChainBonusClaim | null> {
+    const policyPubkey = new PublicKey(cohortAddress);
+    const commitmentPubkey = new PublicKey(commitmentAddress);
+    const bonusPoolPubkey = deriveBonusPoolPda(this.programId, policyPubkey);
+    const bonusClaimPubkey = deriveBonusClaimPda(
+      this.programId,
+      bonusPoolPubkey,
+      commitmentPubkey,
+    );
+
+    try {
+      const rawClaim = await this.program.account.bonusClaim.fetchNullable(
+        bonusClaimPubkey,
+        "confirmed",
+      );
+      if (!rawClaim) return null;
+      return {
+        address: bonusClaimPubkey.toBase58(),
+        pool: rawClaim.pool.toBase58(),
+        commitment: rawClaim.commitment.toBase58(),
+        amount: bnToBigInt(rawClaim.amount),
+        claimedAt: bnToNumber(rawClaim.claimedAt),
+      };
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to fetch bonus claim from Solana RPC.", error);
     }
   }
 

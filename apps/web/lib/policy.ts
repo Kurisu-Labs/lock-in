@@ -5,8 +5,10 @@ import type { components } from "./generated/phase-a";
 
 export type Course = components["schemas"]["Course"];
 export type Cohort = components["schemas"]["Cohort"];
+export type CohortBonusPoolSummary = components["schemas"]["CohortBonusPoolSummary"];
 export type MyCommitment = components["schemas"]["MyCommitment"];
 export type Commitment = components["schemas"]["Commitment"];
+export type CommitmentBonus = components["schemas"]["CommitmentBonus"];
 export type FinalFunds = components["schemas"]["FinalFunds"];
 export type SubmissionReceipt = components["schemas"]["SubmissionReceipt"];
 export type ApiError = components["schemas"]["Error"];
@@ -31,6 +33,7 @@ export function isFinalOrSettled(
 export const SETTLEMENT_POLICY = settlementFixtures.policy;
 export const SETTLEMENT_CASES = settlementFixtures.cases;
 export const COURSE_DATA = httpFixtures.course.response.body as Course;
+export const COURSE_DATA_V2 = httpFixtures.courseV2.response.body as Course;
 export const SIM_REFERENCE_NOW = "2027-01-05T12:00:00Z";
 
 export interface CourseCatalogItem {
@@ -74,6 +77,25 @@ export function getCourseBySlug(slug: string): CourseCatalogItem | null {
 export function getEnrolledCourses(scenario: ScenarioDefinition): EnrolledCourseItem[] {
   const commitment = scenario.data?.commitment ?? null;
   if (!commitment) return [];
+  if (commitment.bonus) {
+    const v2Course: Course =
+      commitment.bonus.poolStatus === "OPEN" && COURSE_DATA_V2.cohort.bonusPool
+        ? {
+            ...COURSE_DATA_V2,
+            cohort: {
+              ...COURSE_DATA_V2.cohort,
+              bonusPool: {
+                ...COURSE_DATA_V2.cohort.bonusPool,
+                status: "OPEN",
+                settledCount: 2,
+                snapshotAt: null,
+                claimDeadlineAt: null,
+              },
+            },
+          }
+        : COURSE_DATA_V2;
+    return [{ courseItem: { ...PUBLISHED_COURSES[0], course: v2Course }, commitment }];
+  }
   return [{ courseItem: PUBLISHED_COURSES[0], commitment }];
 }
 
@@ -94,6 +116,9 @@ export type ScenarioId =
   | "finalFail"
   | "reviewTimedOut"
   | "settledPass"
+  | "settledPassBonusPending"
+  | "settledPassBonusClaimable"
+  | "settledPassBonusClaimed"
   | "settledFail"
   | "appealOverturned";
 
@@ -228,6 +253,27 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
     group: "Final & Settled",
     status: httpFixtures.settledPass.response.status,
     data: httpFixtures.settledPass.response.body as MyCommitment,
+  },
+  {
+    id: "settledPassBonusPending",
+    label: "Settled PASS (v2 pool open)",
+    group: "Final & Settled",
+    status: httpFixtures.settledPassBonusPending.response.status,
+    data: httpFixtures.settledPassBonusPending.response.body as MyCommitment,
+  },
+  {
+    id: "settledPassBonusClaimable",
+    label: "Settled PASS (v2 bonus ready)",
+    group: "Final & Settled",
+    status: httpFixtures.settledPassBonusClaimable.response.status,
+    data: httpFixtures.settledPassBonusClaimable.response.body as MyCommitment,
+  },
+  {
+    id: "settledPassBonusClaimed",
+    label: "Settled PASS (v2 bonus claimed)",
+    group: "Final & Settled",
+    status: httpFixtures.settledPassBonusClaimed.response.status,
+    data: httpFixtures.settledPassBonusClaimed.response.body as MyCommitment,
   },
   {
     id: "settledFail",
