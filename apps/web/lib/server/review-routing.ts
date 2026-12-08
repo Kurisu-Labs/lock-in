@@ -406,12 +406,15 @@ export interface AutoPassStore {
     reason: string;
     verifierWallet: string;
     rubricVersion: string;
-  }): Promise<{ decisionId: string }>;
+    pendingStaleSeconds?: number;
+    now?: Date;
+  }): Promise<{ decisionId: string; claimToken: string } | null>;
   markDecisionResult(
     decisionId: string,
     txStatus: "CONFIRMED" | "FAILED",
     txSignature: string | null,
-  ): Promise<void>;
+    expectedClaimToken?: string,
+  ): Promise<boolean>;
   recordJob(
     commitmentAddress: string,
     jobType: WorkerJobType,
@@ -568,104 +571,190 @@ export class PostgresAutoPassStore implements AutoPassStore {
     reason: string;
     verifierWallet: string;
     rubricVersion: string;
-  }): Promise<{ decisionId: string }> {
-    // 1. Reuse a stale PENDING RECORD_PASS row (worker crashed before tx landed) in-place.
-    const existingPending = await this.pool.query<{ id: string }>(
-      `
-      UPDATE review_decisions
-      SET submission_id = $2,
-          reason = $3,
-          reviewer_wallet = $4,
-          rubric_version = $5,
-          updated_at = NOW()
-      WHERE commitment_address = $1
-        AND action = 'RECORD_PASS'
-        AND tx_status = 'PENDING'
-      RETURNING id
-      `,
-      [
-        params.commitmentAddress,
-        params.submissionId,
-        params.reason,
-        params.verifierWallet,
-        params.rubricVersion,
-      ],
+    pendingStaleSeconds?: number;
+    now?: Date;
+  }): Promise<{ decisionId: string; claimToken: string } | null> {
+    const staleSeconds = Math.max(
+      1,
+      Math.floor(params.pendingStaleSeconds ?? DEFAULT_PENDING_DECISION_STALE_SECONDS),
     );
-    if (existingPending.rows[0]) {
-      return { decisionId: existingPending.rows[0].id };
-    }
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [
+        `lockin:record_pass:${params.commitmentAddress}`,
+      ]);
 
-    // 2. Otherwise reuse the latest FAILED RECORD_PASS row so retries never duplicate decisions.
-    const existingFailed = await this.pool.query<{ id: string }>(
-      `
-      UPDATE review_decisions
-      SET submission_id = $2,
-          reason = $3,
-          reviewer_wallet = $4,
-          rubric_version = $5,
-          tx_status = 'PENDING',
-          updated_at = NOW()
-      WHERE id = (
-        SELECT id
+      // 1. Check any active (PENDING or CONFIRMED) RECORD_PASS row while locked.
+      const activeRes = await client.query<{
+        id: string;
+        tx_status: ReviewDecisionRecord["txStatus"];
+      }>(
+        `
+        SELECT id, tx_status
         FROM review_decisions
         WHERE commitment_address = $1
           AND action = 'RECORD_PASS'
-          AND tx_status = 'FAILED'
-        ORDER BY updated_at DESC, created_at DESC
-        LIMIT 1
-      )
-      RETURNING id
-      `,
-      [
-        params.commitmentAddress,
-        params.submissionId,
-        params.reason,
-        params.verifierWallet,
-        params.rubricVersion,
-      ],
-    );
-    if (existingFailed.rows[0]) {
-      return { decisionId: existingFailed.rows[0].id };
-    }
+          AND tx_status IN ('PENDING', 'CONFIRMED')
+        FOR UPDATE
+        `,
+        [params.commitmentAddress],
+      );
+      const activeRow = activeRes.rows[0];
+      if (activeRow) {
+        if (activeRow.tx_status === "CONFIRMED") {
+          await client.query("COMMIT");
+          return null;
+        }
+        // Atomically take over only if the PENDING row is past the stale threshold.
+        const takenOver = await client.query<{ id: string; claim_token: string }>(
+          `
+          UPDATE review_decisions
+          SET submission_id = $2,
+              reason = $3,
+              reviewer_wallet = $4,
+              rubric_version = $5,
+              updated_at = clock_timestamp()
+          WHERE id = $1
+            AND action = 'RECORD_PASS'
+            AND tx_status = 'PENDING'
+            AND COALESCE(updated_at, created_at) <= clock_timestamp() - ($6::double precision * INTERVAL '1 second')
+          RETURNING id, updated_at::text AS claim_token
+          `,
+          [
+            activeRow.id,
+            params.submissionId,
+            params.reason,
+            params.verifierWallet,
+            params.rubricVersion,
+            staleSeconds,
+          ],
+        );
+        await client.query("COMMIT");
+        if (!takenOver.rows[0]) {
+          return null;
+        }
+        return {
+          decisionId: takenOver.rows[0].id,
+          claimToken: takenOver.rows[0].claim_token,
+        };
+      }
 
-    const id = randomUUID();
-    await this.pool.query(
-      `
-      INSERT INTO review_decisions (
-        id, commitment_address, cohort_id, wallet, submission_id,
-        action, outcome, reason, reviewer_wallet, rubric_version, tx_status, updated_at
-      )
-      VALUES ($1, $2, $3, $4, $5, 'RECORD_PASS', 'PASS', $6, $7, $8, 'PENDING', NOW())
-      `,
-      [
-        id,
-        params.commitmentAddress,
-        params.cohortId,
-        params.wallet,
-        params.submissionId,
-        params.reason,
-        params.verifierWallet,
-        params.rubricVersion,
-      ],
-    );
-    return { decisionId: id };
+      // 2. Otherwise reuse the latest FAILED RECORD_PASS row so retries never duplicate active rows.
+      const existingFailed = await client.query<{ id: string; claim_token: string }>(
+        `
+        UPDATE review_decisions
+        SET submission_id = $2,
+            reason = $3,
+            reviewer_wallet = $4,
+            rubric_version = $5,
+            tx_status = 'PENDING',
+            updated_at = clock_timestamp()
+        WHERE id = (
+          SELECT id
+          FROM review_decisions
+          WHERE commitment_address = $1
+            AND action = 'RECORD_PASS'
+            AND tx_status = 'FAILED'
+          ORDER BY updated_at DESC, created_at DESC, id DESC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED
+        )
+        RETURNING id, updated_at::text AS claim_token
+        `,
+        [
+          params.commitmentAddress,
+          params.submissionId,
+          params.reason,
+          params.verifierWallet,
+          params.rubricVersion,
+        ],
+      );
+      if (existingFailed.rows[0]) {
+        await client.query("COMMIT");
+        return {
+          decisionId: existingFailed.rows[0].id,
+          claimToken: existingFailed.rows[0].claim_token,
+        };
+      }
+
+      // 3. No prior RECORD_PASS row exists; insert a fresh PENDING claim.
+      const id = randomUUID();
+      const inserted = await client.query<{ id: string; claim_token: string }>(
+        `
+        INSERT INTO review_decisions (
+          id, commitment_address, cohort_id, wallet, submission_id,
+          action, outcome, reason, reviewer_wallet, rubric_version, tx_status, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, 'RECORD_PASS', 'PASS', $6, $7, $8, 'PENDING', clock_timestamp())
+        RETURNING id, updated_at::text AS claim_token
+        `,
+        [
+          id,
+          params.commitmentAddress,
+          params.cohortId,
+          params.wallet,
+          params.submissionId,
+          params.reason,
+          params.verifierWallet,
+          params.rubricVersion,
+        ],
+      );
+      await client.query("COMMIT");
+      return {
+        decisionId: inserted.rows[0].id,
+        claimToken: inserted.rows[0].claim_token,
+      };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      if ((error as { code?: string }).code === "23505") {
+        return null;
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async markDecisionResult(
     decisionId: string,
     txStatus: "CONFIRMED" | "FAILED",
     txSignature: string | null,
-  ): Promise<void> {
-    await this.pool.query(
+    expectedClaimToken?: string,
+  ): Promise<boolean> {
+    if (txStatus === "CONFIRMED") {
+      const result = await this.pool.query<{ id: string }>(
+        `
+        UPDATE review_decisions
+        SET tx_status = 'CONFIRMED',
+            tx_signature = COALESCE($2::text, tx_signature),
+            updated_at = clock_timestamp()
+        WHERE id = $1
+          AND (
+            tx_status <> 'CONFIRMED'
+            OR (tx_signature IS NULL AND $2::text IS NOT NULL)
+          )
+        RETURNING id
+        `,
+        [decisionId, txSignature],
+      );
+      return result.rows.length > 0;
+    }
+
+    // Never downgrade a CONFIRMED decision to FAILED, and honor claim fencing when supplied.
+    const result = await this.pool.query<{ id: string }>(
       `
       UPDATE review_decisions
-      SET tx_status = $2,
-          tx_signature = COALESCE($3, tx_signature),
-          updated_at = NOW()
+      SET tx_status = 'FAILED',
+          updated_at = clock_timestamp()
       WHERE id = $1
+        AND tx_status = 'PENDING'
+        AND ($2::timestamptz IS NULL OR updated_at = $2::timestamptz)
+      RETURNING id
       `,
-      [decisionId, txStatus, txSignature],
+      [decisionId, expectedClaimToken ?? null],
     );
+    return result.rows.length > 0;
   }
 
   async recordJob(
@@ -679,13 +768,19 @@ export class PostgresAutoPassStore implements AutoPassStore {
     await this.pool.query(
       `
       INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
-      VALUES ($1, $2, $3, $4, $7, $5, $6, NOW())
+      VALUES ($1, $2, $3, $4, $7, $5, $6, clock_timestamp())
       ON CONFLICT (commitment_address, job_type) DO UPDATE SET
         status = EXCLUDED.status,
         attempts = settlement_jobs.attempts + $7,
         tx_signature = COALESCE(EXCLUDED.tx_signature, settlement_jobs.tx_signature),
         last_error = EXCLUDED.last_error,
-        updated_at = NOW()
+        updated_at = clock_timestamp()
+      WHERE settlement_jobs.status <> 'CONFIRMED'
+         OR (
+           EXCLUDED.status = 'CONFIRMED'
+           AND settlement_jobs.tx_signature IS NULL
+           AND EXCLUDED.tx_signature IS NOT NULL
+         )
       `,
       [
         randomUUID(),
@@ -799,7 +894,7 @@ export async function processCommitmentReview(params: {
     return { outcome: "SKIPPED", reason: "Auto-pass job is confirmed or inside retry cooldown." };
   }
 
-  const { decisionId } = await params.store.upsertAutoPassDecisionPending({
+  const claimed = await params.store.upsertAutoPassDecisionPending({
     commitmentAddress: params.commitment.address,
     cohortId: params.cohort.cohortId,
     wallet: params.commitment.learner,
@@ -807,7 +902,16 @@ export async function processCommitmentReview(params: {
     reason: route.reason,
     verifierWallet: params.verifierWallet,
     rubricVersion: route.gradingConfig.rubricVersion,
+    pendingStaleSeconds: params.pendingStaleSeconds,
+    now: params.cycleNow,
   });
+  if (!claimed) {
+    return {
+      outcome: "SKIPPED",
+      reason: "RECORD_PASS decision is already confirmed or claimed by another active process.",
+    };
+  }
+  const { decisionId, claimToken } = claimed;
 
   const sendFn = params.sendRecordPass;
   try {
@@ -828,7 +932,18 @@ export async function processCommitmentReview(params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
-    await params.store.markDecisionResult(decisionId, "FAILED", null);
+    const markedFailed = await params.store.markDecisionResult(
+      decisionId,
+      "FAILED",
+      null,
+      claimToken,
+    );
+    if (!markedFailed) {
+      return {
+        outcome: "SKIPPED",
+        reason: "RECORD_PASS decision was already superseded or confirmed by another process.",
+      };
+    }
     await params.store.recordJob(
       params.commitment.address,
       "RECORD_PASS",

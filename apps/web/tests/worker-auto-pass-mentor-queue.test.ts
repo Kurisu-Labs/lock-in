@@ -8,6 +8,7 @@ import {
 import type { ExistingSettlementJob } from "../lib/server/ops-core";
 import {
   type AutoPassStore,
+  DEFAULT_PENDING_DECISION_STALE_SECONDS,
   type ReviewDecisionRecord,
   type ReviewMilestoneRecord,
   type ReviewSubmissionRecord,
@@ -123,19 +124,15 @@ class MemoryAutoPassStore implements AutoPassStore {
     reason: string;
     verifierWallet: string;
     rubricVersion: string;
-  }): Promise<{ decisionId: string }> {
-    const existingPending = this.decisions.find(
-      (d) =>
-        d.commitmentAddress === params.commitmentAddress &&
-        d.action === "RECORD_PASS" &&
-        d.txStatus === "PENDING",
-    );
-    if (existingPending) {
-      existingPending.submissionId = params.submissionId;
-      existingPending.reason = params.reason;
-      existingPending.updatedAt = new Date(this.nowClock.getTime());
-      return { decisionId: existingPending.id };
-    }
+    pendingStaleSeconds?: number;
+    now?: Date;
+  }): Promise<{ decisionId: string; claimToken: string } | null> {
+    const now = params.now ?? this.nowClock;
+    const staleMs = Math.max(
+      1,
+      Math.floor(params.pendingStaleSeconds ?? DEFAULT_PENDING_DECISION_STALE_SECONDS),
+    ) * 1000;
+
     const existingConfirmed = this.decisions.find(
       (d) =>
         d.commitmentAddress === params.commitmentAddress &&
@@ -143,8 +140,29 @@ class MemoryAutoPassStore implements AutoPassStore {
         d.txStatus === "CONFIRMED",
     );
     if (existingConfirmed) {
-      throw new Error("Duplicate active RECORD_PASS decision constraint violation.");
+      return null;
     }
+
+    const existingPending = this.decisions.find(
+      (d) =>
+        d.commitmentAddress === params.commitmentAddress &&
+        d.action === "RECORD_PASS" &&
+        d.txStatus === "PENDING",
+    );
+    if (existingPending) {
+      const ageMs = now.getTime() - existingPending.updatedAt.getTime();
+      if (ageMs < staleMs) {
+        return null;
+      }
+      existingPending.submissionId = params.submissionId;
+      existingPending.reason = params.reason;
+      existingPending.updatedAt = new Date(now.getTime());
+      return {
+        decisionId: existingPending.id,
+        claimToken: existingPending.updatedAt.toISOString(),
+      };
+    }
+
     const existingFailed = [...this.decisions]
       .reverse()
       .find(
@@ -157,9 +175,14 @@ class MemoryAutoPassStore implements AutoPassStore {
       existingFailed.submissionId = params.submissionId;
       existingFailed.reason = params.reason;
       existingFailed.txStatus = "PENDING";
-      existingFailed.updatedAt = new Date(this.nowClock.getTime());
-      return { decisionId: existingFailed.id };
+      existingFailed.updatedAt = new Date(now.getTime());
+      return {
+        decisionId: existingFailed.id,
+        claimToken: existingFailed.updatedAt.toISOString(),
+      };
     }
+
+    const createdAt = new Date(now.getTime());
     const created: ReviewDecisionRecord = {
       id: randomUUID(),
       commitmentAddress: params.commitmentAddress,
@@ -169,23 +192,38 @@ class MemoryAutoPassStore implements AutoPassStore {
       txStatus: "PENDING",
       txSignature: null,
       reason: params.reason,
-      updatedAt: new Date(this.nowClock.getTime()),
+      updatedAt: createdAt,
     };
     this.decisions.push(created);
-    return { decisionId: created.id };
+    return { decisionId: created.id, claimToken: createdAt.toISOString() };
   }
 
   async markDecisionResult(
     decisionId: string,
     txStatus: "CONFIRMED" | "FAILED",
     txSignature: string | null,
-  ): Promise<void> {
+    expectedClaimToken?: string,
+  ): Promise<boolean> {
     const target = this.decisions.find((d) => d.id === decisionId);
-    if (target) {
-      target.txStatus = txStatus;
+    if (!target) return false;
+    if (txStatus === "CONFIRMED") {
+      if (target.txStatus === "CONFIRMED" && (target.txSignature || !txSignature)) {
+        return false;
+      }
+      target.txStatus = "CONFIRMED";
       target.updatedAt = new Date(this.nowClock.getTime());
       if (txSignature) target.txSignature = txSignature;
+      return true;
     }
+    if (target.txStatus !== "PENDING") {
+      return false;
+    }
+    if (expectedClaimToken && target.updatedAt.toISOString() !== expectedClaimToken) {
+      return false;
+    }
+    target.txStatus = "FAILED";
+    target.updatedAt = new Date(this.nowClock.getTime());
+    return true;
   }
 
   async recordJob(
@@ -198,6 +236,12 @@ class MemoryAutoPassStore implements AutoPassStore {
   ): Promise<void> {
     const key = this.jobKey(commitmentAddress, jobType);
     const existing = this.jobs.get(key);
+    if (existing?.status === "CONFIRMED") {
+      if (status === "CONFIRMED" && !existing.txSignature && txSignature) {
+        this.jobs.set(key, { ...existing, txSignature, updatedAt: new Date(this.nowClock.getTime()) });
+      }
+      return;
+    }
     this.jobs.set(key, {
       status,
       attempts: (existing?.attempts ?? 0) + attemptIncrement,
@@ -715,4 +759,163 @@ test("Crash recovery: stale PENDING before tx send retries cleanly, and post-sen
   assert.equal(legacyStore.decisions[0].txStatus, "FAILED");
   assert.equal(legacyStore.decisions[1].id, oldFailed2);
   assert.equal(legacyStore.decisions[1].txStatus, "CONFIRMED");
+});
+
+test("Concurrent PENDING takeover is atomic and a losing process cannot downgrade CONFIRMED to FAILED", async () => {
+  const fixture = createTestCohortAndConfig();
+  const cohort = { ...fixture.cohort, rubricVersion: QUIZ_ONLY_COURSE_CONFIG.rubricVersion };
+  const config = {
+    ...fixture.config,
+    course: { ...fixture.config.course, courseId: QUIZ_ONLY_COURSE_CONFIG.courseId },
+  };
+  const wallet = createTestWallet();
+  const active = createActiveCommitment(cohort, wallet.address);
+  const submitAtSec = active.cutoffAt - 400;
+  const submitTime = new Date(submitAtSec * 1000);
+
+  const chain = new FakeChainClient(cohort, submitAtSec);
+  chain.commitments.set(wallet.address, active);
+  const submissionStore = new MemorySubmissionStore();
+  const subRes = await recordLearnerSubmission(chain, submissionStore, {
+    wallet: wallet.address,
+    idempotencyKey: randomUUID(),
+    body: { answers: PASSING_ANSWERS_3_OF_3 },
+    config,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    now: submitTime,
+  });
+  assert.equal(subRes.ok, true);
+  if (!subRes.ok) return;
+
+  // Case 1: Two workers simultaneously race to take over the same stale PENDING row.
+  const raceStore = new MemoryAutoPassStore(submissionStore, submitTime);
+  const staleId = randomUUID();
+  raceStore.decisions.push({
+    id: staleId,
+    commitmentAddress: active.address,
+    submissionId: subRes.data.submissionId,
+    action: "RECORD_PASS",
+    outcome: "PASS",
+    txStatus: "PENDING",
+    txSignature: null,
+    reason: "Stale PENDING before concurrent takeover",
+    updatedAt: submitTime,
+  });
+
+  const takeoverNow = new Date(submitTime.getTime() + 65_000);
+  raceStore.nowClock = takeoverNow;
+  let txSendCount = 0;
+
+  const [workerA, workerB] = await Promise.all([
+    processCommitmentReview({
+      courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+      cohort,
+      commitment: active,
+      chainNow: submitAtSec + 65,
+      cycleNow: takeoverNow,
+      store: raceStore,
+      gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+      verifierWallet: cohort.verifier,
+      sendRecordPass: async () => {
+        txSendCount += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return "tx-atomic-winner";
+      },
+    }),
+    processCommitmentReview({
+      courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+      cohort,
+      commitment: active,
+      chainNow: submitAtSec + 65,
+      cycleNow: takeoverNow,
+      store: raceStore,
+      gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+      verifierWallet: cohort.verifier,
+      sendRecordPass: async () => {
+        txSendCount += 1;
+        throw new Error("Solana rejected duplicate record_pass");
+      },
+    }),
+  ]);
+
+  assert.equal(txSendCount, 1);
+  const outcomes = [workerA.outcome, workerB.outcome].sort();
+  assert.deepEqual(outcomes, ["CONFIRMED", "SKIPPED"]);
+  assert.equal(raceStore.decisions.length, 1);
+  assert.equal(raceStore.decisions[0].id, staleId);
+  assert.equal(raceStore.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(raceStore.decisions[0].txSignature, "tx-atomic-winner");
+  assert.equal(raceStore.jobs.get(`${active.address}:RECORD_PASS`)?.status, "CONFIRMED");
+
+  // Case 2: Process A claimed at t=0, stalled past stale window; Process B took over at t=65s
+  // and confirmed PASS on-chain. When Process A wakes up at t=70s and its duplicate tx fails,
+  // it must NOT downgrade CONFIRMED -> FAILED in review_decisions or settlement_jobs.
+  const stallStore = new MemoryAutoPassStore(submissionStore, submitTime);
+  let releaseWorkerA!: () => void;
+  const workerAGate = new Promise<void>((resolve) => {
+    releaseWorkerA = resolve;
+  });
+
+  const workerAPromise = processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: active,
+    chainNow: submitAtSec + 1,
+    cycleNow: submitTime,
+    store: stallStore,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async () => {
+      await workerAGate;
+      throw new Error("Custom program error: commitment is not ACTIVE");
+    },
+    retryOptions: { maxAttempts: 1, sleep: async () => {} },
+  });
+
+  // Yield until Worker A has persisted its PENDING claim and is awaiting workerAGate.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(stallStore.decisions.length, 1);
+  assert.equal(stallStore.decisions[0].txStatus, "PENDING");
+  const sharedDecisionId = stallStore.decisions[0].id;
+
+  // At t=65s, Worker B legitimately takes over the stale PENDING row and confirms on-chain.
+  const workerBNow = new Date(submitTime.getTime() + 65_000);
+  stallStore.nowClock = workerBNow;
+  const workerBResult = await processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: active,
+    chainNow: submitAtSec + 65,
+    cycleNow: workerBNow,
+    store: stallStore,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async () => "tx-worker-b-confirmed",
+  });
+  assert.equal(workerBResult.outcome, "CONFIRMED");
+  assert.equal(stallStore.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(stallStore.decisions[0].txSignature, "tx-worker-b-confirmed");
+
+  // At t=70s, stalled Worker A wakes up and its duplicate tx fails on-chain.
+  stallStore.nowClock = new Date(submitTime.getTime() + 70_000);
+  releaseWorkerA();
+  const workerAResult = await workerAPromise;
+  assert.equal(workerAResult.outcome, "SKIPPED");
+
+  // Database state remains CONFIRMED in both review_decisions and settlement_jobs.
+  assert.equal(stallStore.decisions[0].id, sharedDecisionId);
+  assert.equal(stallStore.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(stallStore.decisions[0].txSignature, "tx-worker-b-confirmed");
+  const finalJob = stallStore.jobs.get(`${active.address}:RECORD_PASS`);
+  assert.equal(finalJob?.status, "CONFIRMED");
+  assert.equal(finalJob?.txSignature, "tx-worker-b-confirmed");
+  assert.equal(finalJob?.lastError, null);
+
+  // Direct store safety check: even unguarded FAILED writes cannot downgrade CONFIRMED.
+  const downgraded = await stallStore.markDecisionResult(sharedDecisionId, "FAILED", null);
+  assert.equal(downgraded, false);
+  await stallStore.recordJob(active.address, "RECORD_PASS", "FAILED", null, "late error", 1);
+  assert.equal(stallStore.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(stallStore.jobs.get(`${active.address}:RECORD_PASS`)?.status, "CONFIRMED");
+  assert.equal(stallStore.jobs.get(`${active.address}:RECORD_PASS`)?.lastError, null);
 });

@@ -249,7 +249,7 @@ Commands:
         );
       }
 
-      const { decisionId } = await store.upsertAutoPassDecisionPending({
+      const claimed = await store.upsertAutoPassDecisionPending({
         commitmentAddress: commitment.address,
         cohortId: cohort.cohortId,
         wallet,
@@ -258,6 +258,12 @@ Commands:
         verifierWallet: verifier.publicKey.toBase58(),
         rubricVersion: cohort.rubricVersion,
       });
+      if (!claimed) {
+        throw new Error(
+          "A RECORD_PASS decision is already CONFIRMED or actively claimed by another process for this commitment.",
+        );
+      }
+      const { decisionId, claimToken } = claimed;
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, verifier, cohort.programId);
       let txSig: string;
@@ -271,7 +277,7 @@ Commands:
           })
           .rpc();
       } catch (error) {
-        await store.markDecisionResult(decisionId, "FAILED", null);
+        await store.markDecisionResult(decisionId, "FAILED", null, claimToken);
         throw error;
       }
 

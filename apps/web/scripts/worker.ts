@@ -125,13 +125,19 @@ async function recordSettlementJob(
   await pool.query(
     `
     INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
-    VALUES ($1, $2, $3, $4, $7, $5, $6, NOW())
+    VALUES ($1, $2, $3, $4, $7, $5, $6, clock_timestamp())
     ON CONFLICT (commitment_address, job_type) DO UPDATE SET
       status = EXCLUDED.status,
       attempts = settlement_jobs.attempts + $7,
       tx_signature = COALESCE(EXCLUDED.tx_signature, settlement_jobs.tx_signature),
       last_error = EXCLUDED.last_error,
-      updated_at = NOW()
+      updated_at = clock_timestamp()
+    WHERE settlement_jobs.status <> 'CONFIRMED'
+       OR (
+         EXCLUDED.status = 'CONFIRMED'
+         AND settlement_jobs.tx_signature IS NULL
+         AND EXCLUDED.tx_signature IS NOT NULL
+       )
     `,
     [
       randomUUID(),
