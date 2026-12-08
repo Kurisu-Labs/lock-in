@@ -66,6 +66,7 @@ export interface ReviewDecisionRecord {
   txStatus: "PENDING" | "CONFIRMED" | "FAILED";
   txSignature: string | null;
   reason: string;
+  updatedAt: Date;
 }
 
 export type MentorQueueReason =
@@ -125,6 +126,8 @@ export interface ClassifyReviewRouteInput {
   cohort: OnChainCohortState;
   commitment: OnChainCommitment;
   chainNow: number;
+  now?: Date;
+  pendingStaleSeconds?: number;
   submissions: readonly ReviewSubmissionRecord[];
   milestones: readonly ReviewMilestoneRecord[];
   decisions: readonly ReviewDecisionRecord[];
@@ -132,13 +135,32 @@ export interface ClassifyReviewRouteInput {
 }
 
 const MAX_SUBMISSION_ATTEMPTS = 2;
+export const DEFAULT_PENDING_DECISION_STALE_SECONDS = 60;
 
-function isBlockingDecision(decision: ReviewDecisionRecord): boolean {
+export function isFreshPendingDecision(
+  decision: ReviewDecisionRecord,
+  nowMs: number,
+  pendingStaleSeconds: number = DEFAULT_PENDING_DECISION_STALE_SECONDS,
+): boolean {
+  if (decision.txStatus !== "PENDING") return false;
+  return nowMs - decision.updatedAt.getTime() < pendingStaleSeconds * 1000;
+}
+
+function isBlockingDecision(
+  decision: ReviewDecisionRecord,
+  nowMs: number,
+  pendingStaleSeconds: number,
+): boolean {
   if (decision.action === "MARK_RETAKE") return false;
   if (decision.action === "RECORD_PASS") {
-    // A FAILED RECORD_PASS row may be retried without creating a duplicate row;
-    // PENDING or CONFIRMED blocks sending another transaction.
-    return decision.txStatus === "CONFIRMED" || decision.txStatus === "PENDING";
+    if (decision.txStatus === "CONFIRMED") return true;
+    // Only treat a recently-updated PENDING RECORD_PASS as in-flight.
+    // If a worker crashed before sending the tx and the commitment is still ACTIVE
+    // on-chain past the stale window, recovery can safely reuse and retry this row.
+    if (decision.txStatus === "PENDING") {
+      return isFreshPendingDecision(decision, nowMs, pendingStaleSeconds);
+    }
+    return false;
   }
   return decision.txStatus === "CONFIRMED" || decision.txStatus === "PENDING";
 }
@@ -239,7 +261,10 @@ export function classifyCommitmentReviewRoute(
     return { route: "NO_ACTION", reason: "Initial review window timed out." };
   }
 
-  if (decisions.some(isBlockingDecision)) {
+  const nowMs = (input.now ?? new Date(chainNow * 1000)).getTime();
+  const pendingStaleSeconds =
+    input.pendingStaleSeconds ?? DEFAULT_PENDING_DECISION_STALE_SECONDS;
+  if (decisions.some((d) => isBlockingDecision(d, nowMs, pendingStaleSeconds))) {
     return { route: "NO_ACTION", reason: "A review decision is already pending or confirmed." };
   }
 
@@ -457,10 +482,12 @@ export class PostgresAutoPassStore implements AutoPassStore {
         tx_status: ReviewDecisionRecord["txStatus"];
         tx_signature: string | null;
         reason: string;
+        updated_at: Date | string;
       }>(
         `
         SELECT id, commitment_address, submission_id, action, outcome,
-               tx_status, tx_signature, reason
+               tx_status, tx_signature, reason,
+               COALESCE(updated_at, created_at) AS updated_at
         FROM review_decisions
         WHERE commitment_address = $1
         ORDER BY created_at DESC
@@ -502,6 +529,7 @@ export class PostgresAutoPassStore implements AutoPassStore {
         txStatus: row.tx_status,
         txSignature: row.tx_signature,
         reason: row.reason,
+        updatedAt: new Date(row.updated_at),
       })),
     };
   }
@@ -541,18 +569,18 @@ export class PostgresAutoPassStore implements AutoPassStore {
     verifierWallet: string;
     rubricVersion: string;
   }): Promise<{ decisionId: string }> {
-    // Reuse any existing FAILED RECORD_PASS row for this commitment so retries never duplicate decisions.
-    const existing = await this.pool.query<{ id: string }>(
+    // 1. Reuse a stale PENDING RECORD_PASS row (worker crashed before tx landed) in-place.
+    const existingPending = await this.pool.query<{ id: string }>(
       `
       UPDATE review_decisions
       SET submission_id = $2,
           reason = $3,
           reviewer_wallet = $4,
           rubric_version = $5,
-          tx_status = 'PENDING'
+          updated_at = NOW()
       WHERE commitment_address = $1
         AND action = 'RECORD_PASS'
-        AND tx_status = 'FAILED'
+        AND tx_status = 'PENDING'
       RETURNING id
       `,
       [
@@ -563,8 +591,41 @@ export class PostgresAutoPassStore implements AutoPassStore {
         params.rubricVersion,
       ],
     );
-    if (existing.rows[0]) {
-      return { decisionId: existing.rows[0].id };
+    if (existingPending.rows[0]) {
+      return { decisionId: existingPending.rows[0].id };
+    }
+
+    // 2. Otherwise reuse the latest FAILED RECORD_PASS row so retries never duplicate decisions.
+    const existingFailed = await this.pool.query<{ id: string }>(
+      `
+      UPDATE review_decisions
+      SET submission_id = $2,
+          reason = $3,
+          reviewer_wallet = $4,
+          rubric_version = $5,
+          tx_status = 'PENDING',
+          updated_at = NOW()
+      WHERE id = (
+        SELECT id
+        FROM review_decisions
+        WHERE commitment_address = $1
+          AND action = 'RECORD_PASS'
+          AND tx_status = 'FAILED'
+        ORDER BY updated_at DESC, created_at DESC
+        LIMIT 1
+      )
+      RETURNING id
+      `,
+      [
+        params.commitmentAddress,
+        params.submissionId,
+        params.reason,
+        params.verifierWallet,
+        params.rubricVersion,
+      ],
+    );
+    if (existingFailed.rows[0]) {
+      return { decisionId: existingFailed.rows[0].id };
     }
 
     const id = randomUUID();
@@ -572,9 +633,9 @@ export class PostgresAutoPassStore implements AutoPassStore {
       `
       INSERT INTO review_decisions (
         id, commitment_address, cohort_id, wallet, submission_id,
-        action, outcome, reason, reviewer_wallet, rubric_version, tx_status
+        action, outcome, reason, reviewer_wallet, rubric_version, tx_status, updated_at
       )
-      VALUES ($1, $2, $3, $4, $5, 'RECORD_PASS', 'PASS', $6, $7, $8, 'PENDING')
+      VALUES ($1, $2, $3, $4, $5, 'RECORD_PASS', 'PASS', $6, $7, $8, 'PENDING', NOW())
       `,
       [
         id,
@@ -599,7 +660,8 @@ export class PostgresAutoPassStore implements AutoPassStore {
       `
       UPDATE review_decisions
       SET tx_status = $2,
-          tx_signature = COALESCE($3, tx_signature)
+          tx_signature = COALESCE($3, tx_signature),
+          updated_at = NOW()
       WHERE id = $1
       `,
       [decisionId, txStatus, txSignature],
@@ -640,14 +702,18 @@ export class PostgresAutoPassStore implements AutoPassStore {
 
 export type AutoPassExecutionResult =
   | { outcome: "CONFIRMED"; decisionId: string; txSignature: string; attempts: number }
+  | { outcome: "RECONCILED_CONFIRMED"; decisionId: string }
   | { outcome: "FAILED"; decisionId: string; error: string; attempts: number }
   | { outcome: "MENTOR_QUEUE"; item: MentorQueueItem }
   | { outcome: "SKIPPED"; reason: string };
 
 /**
  * Evaluates a commitment's review route and, when eligible for quiz-only auto-pass,
- * submits `record_pass` via the configured verifier signer with idempotent retry
- * (reusing the same decision row and respecting settlement_jobs backoff).
+ * submits `record_pass` via the configured verifier signer with crash-safe recovery:
+ * - If a worker crashed AFTER on-chain `record_pass` succeeded (chain is FINAL/SETTLED PASS
+ *   while DB still has PENDING), reconciles DB to CONFIRMED without resending.
+ * - If a worker crashed BEFORE sending the tx (chain is still ACTIVE and PENDING is stale),
+ *   reuses the same decision row and retries sending `record_pass`.
  */
 export async function processCommitmentReview(params: {
   courseId: string;
@@ -657,6 +723,7 @@ export async function processCommitmentReview(params: {
   cycleNow: Date;
   store: AutoPassStore;
   gradingConfig?: CourseGradingConfig;
+  pendingStaleSeconds?: number;
   verifierWallet: string | null;
   sendRecordPass?: (receivedAtSec: number) => Promise<string>;
   retryOptions?: {
@@ -667,11 +734,38 @@ export async function processCommitmentReview(params: {
   };
 }): Promise<AutoPassExecutionResult> {
   const ctx = await params.store.getReviewContext(params.commitment.address);
+
+  // Reconcile orphaned PENDING RECORD_PASS rows whenever on-chain state has already advanced.
+  const pendingPass = ctx.decisions.find(
+    (d) => d.action === "RECORD_PASS" && d.txStatus === "PENDING",
+  );
+  if (pendingPass && params.commitment.state !== "ACTIVE") {
+    const chainConfirmedPass =
+      (params.commitment.state === "FINAL" || params.commitment.state === "SETTLED") &&
+      params.commitment.outcome === "PASS";
+    if (chainConfirmedPass) {
+      await params.store.markDecisionResult(pendingPass.id, "CONFIRMED", pendingPass.txSignature);
+      await params.store.recordJob(
+        params.commitment.address,
+        "RECORD_PASS",
+        "CONFIRMED",
+        pendingPass.txSignature,
+        null,
+        1,
+      );
+      return { outcome: "RECONCILED_CONFIRMED", decisionId: pendingPass.id };
+    }
+    await params.store.markDecisionResult(pendingPass.id, "FAILED", null);
+    pendingPass.txStatus = "FAILED";
+  }
+
   const route = classifyCommitmentReviewRoute({
     courseId: params.courseId,
     cohort: params.cohort,
     commitment: params.commitment,
     chainNow: params.chainNow,
+    now: params.cycleNow,
+    pendingStaleSeconds: params.pendingStaleSeconds,
     submissions: ctx.submissions,
     milestones: ctx.milestones,
     decisions: ctx.decisions,

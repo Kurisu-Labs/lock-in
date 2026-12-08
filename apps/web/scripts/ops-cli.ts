@@ -13,6 +13,7 @@ import {
   type MentorQueueItem,
   PostgresAutoPassStore,
   classifyCommitmentReviewRoute,
+  isFreshPendingDecision,
 } from "../lib/server/review-routing";
 import {
   type OnChainCommitment,
@@ -236,8 +237,11 @@ Commands:
 
       const store = new PostgresAutoPassStore(pool);
       const existingCtx = await store.getReviewContext(commitment.address);
+      const nowMs = Date.now();
       const blockingPass = existingCtx.decisions.find(
-        (d) => d.action === "RECORD_PASS" && (d.txStatus === "CONFIRMED" || d.txStatus === "PENDING"),
+        (d) =>
+          d.action === "RECORD_PASS" &&
+          (d.txStatus === "CONFIRMED" || isFreshPendingDecision(d, nowMs)),
       );
       if (blockingPass) {
         throw new Error(

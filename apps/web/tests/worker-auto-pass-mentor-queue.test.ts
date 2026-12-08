@@ -124,23 +124,41 @@ class MemoryAutoPassStore implements AutoPassStore {
     verifierWallet: string;
     rubricVersion: string;
   }): Promise<{ decisionId: string }> {
-    const existingFailed = this.decisions.find(
+    const existingPending = this.decisions.find(
       (d) =>
         d.commitmentAddress === params.commitmentAddress &&
         d.action === "RECORD_PASS" &&
-        d.txStatus === "FAILED",
+        d.txStatus === "PENDING",
     );
+    if (existingPending) {
+      existingPending.submissionId = params.submissionId;
+      existingPending.reason = params.reason;
+      existingPending.updatedAt = new Date(this.nowClock.getTime());
+      return { decisionId: existingPending.id };
+    }
+    const existingConfirmed = this.decisions.find(
+      (d) =>
+        d.commitmentAddress === params.commitmentAddress &&
+        d.action === "RECORD_PASS" &&
+        d.txStatus === "CONFIRMED",
+    );
+    if (existingConfirmed) {
+      throw new Error("Duplicate active RECORD_PASS decision constraint violation.");
+    }
+    const existingFailed = [...this.decisions]
+      .reverse()
+      .find(
+        (d) =>
+          d.commitmentAddress === params.commitmentAddress &&
+          d.action === "RECORD_PASS" &&
+          d.txStatus === "FAILED",
+      );
     if (existingFailed) {
       existingFailed.submissionId = params.submissionId;
       existingFailed.reason = params.reason;
       existingFailed.txStatus = "PENDING";
+      existingFailed.updatedAt = new Date(this.nowClock.getTime());
       return { decisionId: existingFailed.id };
-    }
-    const existingAnyPass = this.decisions.find(
-      (d) => d.commitmentAddress === params.commitmentAddress && d.action === "RECORD_PASS",
-    );
-    if (existingAnyPass) {
-      throw new Error("Duplicate RECORD_PASS decision constraint violation.");
     }
     const created: ReviewDecisionRecord = {
       id: randomUUID(),
@@ -151,6 +169,7 @@ class MemoryAutoPassStore implements AutoPassStore {
       txStatus: "PENDING",
       txSignature: null,
       reason: params.reason,
+      updatedAt: new Date(this.nowClock.getTime()),
     };
     this.decisions.push(created);
     return { decisionId: created.id };
@@ -164,6 +183,7 @@ class MemoryAutoPassStore implements AutoPassStore {
     const target = this.decisions.find((d) => d.id === decisionId);
     if (target) {
       target.txStatus = txStatus;
+      target.updatedAt = new Date(this.nowClock.getTime());
       if (txSignature) target.txSignature = txSignature;
     }
   }
@@ -525,4 +545,174 @@ test("Review router enforces state, cutoff, review timeout, verifier match, and 
   });
   assert.equal(wrongVerifierResult.outcome, "SKIPPED");
   assert.equal(wrongVerifierStore.decisions.length, 0);
+});
+
+test("Crash recovery: stale PENDING before tx send retries cleanly, and post-send crash reconciles from chain", async () => {
+  const fixture = createTestCohortAndConfig();
+  const cohort = { ...fixture.cohort, rubricVersion: QUIZ_ONLY_COURSE_CONFIG.rubricVersion };
+  const config = {
+    ...fixture.config,
+    course: { ...fixture.config.course, courseId: QUIZ_ONLY_COURSE_CONFIG.courseId },
+  };
+  const wallet = createTestWallet();
+  const active = createActiveCommitment(cohort, wallet.address);
+  const submitAtSec = active.cutoffAt - 300;
+  const submitTime = new Date(submitAtSec * 1000);
+
+  const chain = new FakeChainClient(cohort, submitAtSec);
+  chain.commitments.set(wallet.address, active);
+  const submissionStore = new MemorySubmissionStore();
+  const subRes = await recordLearnerSubmission(chain, submissionStore, {
+    wallet: wallet.address,
+    idempotencyKey: randomUUID(),
+    body: { answers: PASSING_ANSWERS_3_OF_3 },
+    config,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    now: submitTime,
+  });
+  assert.equal(subRes.ok, true);
+  if (!subRes.ok) return;
+
+  // Case A: Worker crashed AFTER inserting PENDING decision and BEFORE sending tx.
+  const storeCrashBeforeSend = new MemoryAutoPassStore(submissionStore, submitTime);
+  const orphanedId = randomUUID();
+  storeCrashBeforeSend.decisions.push({
+    id: orphanedId,
+    commitmentAddress: active.address,
+    submissionId: subRes.data.submissionId,
+    action: "RECORD_PASS",
+    outcome: "PASS",
+    txStatus: "PENDING",
+    txSignature: null,
+    reason: "Auto-pass before crash",
+    updatedAt: submitTime,
+  });
+
+  // 15s later (still within 60s stale window): treated as in-flight -> SKIPPED (no race).
+  const freshCheck = await processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: active,
+    chainNow: submitAtSec + 15,
+    cycleNow: new Date(submitTime.getTime() + 15_000),
+    store: storeCrashBeforeSend,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async () => {
+      throw new Error("Should not send while PENDING row is still fresh");
+    },
+  });
+  assert.equal(freshCheck.outcome, "SKIPPED");
+
+  // 65s later (past 60s stale window, chain still ACTIVE): reuses orphaned row and confirms PASS.
+  const staleNow = new Date(submitTime.getTime() + 65_000);
+  storeCrashBeforeSend.nowClock = staleNow;
+  let sentCount = 0;
+  const recovered = await processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: active,
+    chainNow: submitAtSec + 65,
+    cycleNow: staleNow,
+    store: storeCrashBeforeSend,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async (receivedAtSec) => {
+      sentCount += 1;
+      assert.equal(receivedAtSec, submitAtSec);
+      return "tx-recovered-after-crash";
+    },
+  });
+  assert.equal(recovered.outcome, "CONFIRMED");
+  if (recovered.outcome !== "CONFIRMED") return;
+  assert.equal(sentCount, 1);
+  assert.equal(recovered.decisionId, orphanedId);
+  assert.equal(storeCrashBeforeSend.decisions.length, 1);
+  assert.equal(storeCrashBeforeSend.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(storeCrashBeforeSend.decisions[0].txSignature, "tx-recovered-after-crash");
+
+  // Case B: Worker crashed AFTER on-chain record_pass succeeded, BEFORE updating DB from PENDING.
+  const storeCrashAfterSend = new MemoryAutoPassStore(submissionStore, submitTime);
+  const afterSendId = randomUUID();
+  storeCrashAfterSend.decisions.push({
+    id: afterSendId,
+    commitmentAddress: active.address,
+    submissionId: subRes.data.submissionId,
+    action: "RECORD_PASS",
+    outcome: "PASS",
+    txStatus: "PENDING",
+    txSignature: null,
+    reason: "Auto-pass landed on-chain before crash",
+    updatedAt: submitTime,
+  });
+
+  const reconciled = await processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: { ...active, state: "FINAL", outcome: "PASS" },
+    chainNow: submitAtSec + 5,
+    cycleNow: new Date(submitTime.getTime() + 5_000),
+    store: storeCrashAfterSend,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async () => {
+      throw new Error("Must NOT resend tx when chain already confirmed FINAL PASS");
+    },
+  });
+  assert.equal(reconciled.outcome, "RECONCILED_CONFIRMED");
+  if (reconciled.outcome === "RECONCILED_CONFIRMED") {
+    assert.equal(reconciled.decisionId, afterSendId);
+  }
+  assert.equal(storeCrashAfterSend.decisions[0].txStatus, "CONFIRMED");
+  assert.equal(storeCrashAfterSend.jobs.get(`${active.address}:RECORD_PASS`)?.status, "CONFIRMED");
+
+  // Case C: Legacy audit trail with multiple historical FAILED RECORD_PASS rows is preserved.
+  const legacyStore = new MemoryAutoPassStore(submissionStore, submitTime);
+  const oldFailed1 = randomUUID();
+  const oldFailed2 = randomUUID();
+  legacyStore.decisions.push(
+    {
+      id: oldFailed1,
+      commitmentAddress: active.address,
+      submissionId: subRes.data.submissionId,
+      action: "RECORD_PASS",
+      outcome: "PASS",
+      txStatus: "FAILED",
+      txSignature: null,
+      reason: "Legacy retry 1",
+      updatedAt: new Date(submitTime.getTime() - 120_000),
+    },
+    {
+      id: oldFailed2,
+      commitmentAddress: active.address,
+      submissionId: subRes.data.submissionId,
+      action: "RECORD_PASS",
+      outcome: "PASS",
+      txStatus: "FAILED",
+      txSignature: null,
+      reason: "Legacy retry 2",
+      updatedAt: new Date(submitTime.getTime() - 60_000),
+    },
+  );
+  const legacyRecovered = await processCommitmentReview({
+    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    cohort,
+    commitment: active,
+    chainNow: submitAtSec + 20,
+    cycleNow: new Date(submitTime.getTime() + 20_000),
+    store: legacyStore,
+    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
+    verifierWallet: cohort.verifier,
+    sendRecordPass: async () => "tx-legacy-audit-preserved",
+  });
+  assert.equal(legacyRecovered.outcome, "CONFIRMED");
+  if (legacyRecovered.outcome === "CONFIRMED") {
+    assert.equal(legacyRecovered.decisionId, oldFailed2);
+  }
+  // Earlier historical FAILED audit row stays untouched while latest row transitions to CONFIRMED.
+  assert.equal(legacyStore.decisions.length, 2);
+  assert.equal(legacyStore.decisions[0].id, oldFailed1);
+  assert.equal(legacyStore.decisions[0].txStatus, "FAILED");
+  assert.equal(legacyStore.decisions[1].id, oldFailed2);
+  assert.equal(legacyStore.decisions[1].txStatus, "CONFIRMED");
 });
