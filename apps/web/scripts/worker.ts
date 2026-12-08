@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
 import { getServerConfig } from "../lib/server/config";
@@ -18,6 +19,11 @@ import {
   sendSettleTransactionWithAtas,
   shouldAttemptJobNow,
 } from "../lib/server/ops-core";
+import {
+  PostgresAutoPassStore,
+  type WorkerJobType,
+  processCommitmentReview,
+} from "../lib/server/review-routing";
 import {
   type OnChainCohortState,
   type OnChainCommitment,
@@ -83,7 +89,7 @@ async function upsertSnapshot(
 async function getSettlementJob(
   pool: Pool,
   commitmentAddress: string,
-  jobType: "FINALIZE_UNAPPEALED" | "CANCEL_TIMED_OUT" | "SETTLE",
+  jobType: WorkerJobType,
 ): Promise<ExistingSettlementJob | null> {
   const result = await pool.query<{
     status: string;
@@ -110,7 +116,7 @@ async function getSettlementJob(
 async function recordSettlementJob(
   pool: Pool,
   commitmentAddress: string,
-  jobType: "FINALIZE_UNAPPEALED" | "CANCEL_TIMED_OUT" | "SETTLE",
+  jobType: WorkerJobType,
   status: "CONFIRMED" | "FAILED",
   txSignature: string | null,
   lastError: string | null,
@@ -171,7 +177,24 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     ? createSignedAnchorProgram(config.rpcUrl, relayer, cohort.programId)
     : null;
 
+  const verifier = process.env.LOCKIN_VERIFIER_KEYPAIR
+    ? await loadKeypairFromEnv("LOCKIN_VERIFIER_KEYPAIR")
+    : null;
+  const verifierMatchesCohort = verifier?.publicKey.toBase58() === cohort.verifier;
+  if (verifier && !verifierMatchesCohort) {
+    console.warn(
+      "[worker] LOCKIN_VERIFIER_KEYPAIR does not match cohort policy verifier; skipping auto-pass.",
+    );
+  }
+  const activeVerifier = verifier && verifierMatchesCohort ? verifier : null;
+  const verifierSigned = activeVerifier
+    ? createSignedAnchorProgram(config.rpcUrl, activeVerifier, cohort.programId)
+    : null;
+
+  const autoPassStore = new PostgresAutoPassStore(pool);
   const syncedCommitments: OnChainCommitment[] = [];
+  let autoPassedCount = 0;
+  let mentorQueueCount = 0;
 
   for (const { wallet } of walletRows.rows) {
     const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
@@ -181,6 +204,39 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     await upsertSnapshot(pool, cohort, current);
 
     const cycleNow = new Date();
+
+    // 0. Quiz-only course auto-pass via verifier signer; artifact/human cases route to mentor queue.
+    const reviewResult = await processCommitmentReview({
+      courseId: config.course.courseId,
+      cohort,
+      commitment: current,
+      chainNow,
+      cycleNow,
+      store: autoPassStore,
+      verifierWallet: activeVerifier ? activeVerifier.publicKey.toBase58() : null,
+      sendRecordPass:
+        verifierSigned && activeVerifier
+          ? (receivedAtSec) =>
+              verifierSigned.program.methods
+                .recordPass(new BN(receivedAtSec))
+                .accountsStrict({
+                  verifier: activeVerifier.publicKey,
+                  policy: new PublicKey(cohort.cohortAddress),
+                  commitment: new PublicKey(current.address),
+                })
+                .rpc()
+          : undefined,
+    });
+    if (reviewResult.outcome === "CONFIRMED") {
+      autoPassedCount += 1;
+      const refreshed = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+      if (refreshed.commitment) {
+        current = refreshed.commitment;
+        await upsertSnapshot(pool, cohort, current);
+      }
+    } else if (reviewResult.outcome === "MENTOR_QUEUE") {
+      mentorQueueCount += 1;
+    }
 
     // 1. Permissionless finalization after appeal window expires (with backoff retry).
     if (
@@ -356,7 +412,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
 
   const reconciliation = reconcileCohortCommitments(syncedCommitments);
   console.log(
-    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} mismatches=${reconciliation.mismatchCommitments.length}`,
+    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} mismatches=${reconciliation.mismatchCommitments.length}`,
   );
 }
 
