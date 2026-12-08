@@ -128,3 +128,11 @@ Jalankan tes Anchor dan validator lokal pada kasus di atas. Setelah integrasi si
 ## Yang perlu direview sebelum implementasi
 
 Arya dan Rakha mereview layout akun, instruksi, bentuk data bonus yang dibaca app, dan default konfigurasi di atas. Saat menyiapkan cohort uji, isi alamat reserve dan alamat fee jika fee aktif.
+
+## Handoff program ke app
+
+- Baca tipe akun policy terlebih dahulu. Gunakan instruksi yang sudah ada untuk `CohortPolicy`. Gunakan instruksi dengan akhiran `_v2` untuk `CohortPolicyV2`, termasuk aksi learner, putusan verifier, pause, dan settlement.
+- Siapkan konfigurasi protokol dengan `initialize_protocol_config` sebelum membuat cohort v2. Signer inisialisasi harus cocok dengan upgrade authority pada ProgramData. `update_protocol_config` mengubah cap untuk cohort yang akan dibuat.
+- Gunakan `bonus_pool` dengan seed `["bonus_pool", policy]`. Vault-nya adalah ATA untuk PDA tersebut dan mint policy. Inisialisasi menerima ATA kanonik yang sudah dibuat. Bukti klaim memakai seed `["bonus_claim", bonus_pool, commitment]`.
+- `claim_bonus_v2` menerima payer yang menanggung biaya transaksi. Destination tetap ATA learner dari commitment. Saat menutup pool, siapkan ATA reserve atau fee jika jumlah kiriman ke tujuan itu positif.
+- Gunakan [IDL](../contracts/anchor/lock_in.json) dan [tipe TypeScript](../contracts/anchor/lock_in.ts) dari build yang sama. Jalankan `npm run program:check`, `npm run program:build`, dan `npm run program:test` untuk memeriksa jalur program secara lokal sebelum integrasi.

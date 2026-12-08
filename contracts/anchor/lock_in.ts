@@ -46,6 +46,39 @@ export type LockIn = {
       "args": []
     },
     {
+      "name": "appealV2",
+      "discriminator": [
+        229,
+        218,
+        92,
+        215,
+        243,
+        51,
+        168,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "learner",
+          "signer": true,
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "cancelIncident",
       "discriminator": [
         150,
@@ -79,6 +112,49 @@ export type LockIn = {
       "args": []
     },
     {
+      "name": "cancelIncidentV2",
+      "discriminator": [
+        209,
+        40,
+        95,
+        103,
+        190,
+        116,
+        152,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "operator",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "reasonHash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "cancelTimedOut",
       "discriminator": [
         170,
@@ -100,6 +176,577 @@ export type LockIn = {
         {
           "name": "commitment",
           "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancelTimedOutV2",
+      "discriminator": [
+        89,
+        228,
+        226,
+        222,
+        234,
+        29,
+        225,
+        56
+      ],
+      "accounts": [
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claimBonusV2",
+      "discriminator": [
+        204,
+        25,
+        131,
+        212,
+        79,
+        13,
+        89,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment",
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "commitment",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  109,
+                  109,
+                  105,
+                  116,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              },
+              {
+                "kind": "account",
+                "path": "learner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "learner",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "learnerToken",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "learner"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bonusPool"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "bonusClaim",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  99,
+                  108,
+                  97,
+                  105,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bonusPool"
+              },
+              {
+                "kind": "account",
+                "path": "commitment"
+              }
+            ]
+          }
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "closeBonusPoolV2",
+      "discriminator": [
+        77,
+        67,
+        6,
+        249,
+        158,
+        147,
+        235,
+        127
+      ],
+      "accounts": [
+        {
+          "name": "policy",
+          "relations": [
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bonusPool"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "reserveToken",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "feeToken",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "finalizeBonusPoolV2",
+      "discriminator": [
+        186,
+        162,
+        77,
+        224,
+        125,
+        88,
+        24,
+        23
+      ],
+      "accounts": [
+        {
+          "name": "policy",
+          "relations": [
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "enrollment",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  110,
+                  114,
+                  111,
+                  108,
+                  108,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -131,6 +778,32 @@ export type LockIn = {
       "args": []
     },
     {
+      "name": "finalizeUnappealedFailV2",
+      "discriminator": [
+        56,
+        89,
+        233,
+        44,
+        91,
+        102,
+        40,
+        207
+      ],
+      "accounts": [
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "grantPermit",
       "discriminator": [
         170,
@@ -141,6 +814,69 @@ export type LockIn = {
         224,
         162,
         203
+      ],
+      "accounts": [
+        {
+          "name": "operator",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy"
+        },
+        {
+          "name": "permit",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              },
+              {
+                "kind": "arg",
+                "path": "learner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "learner",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "grantPermitV2",
+      "discriminator": [
+        159,
+        137,
+        52,
+        97,
+        22,
+        246,
+        193,
+        167
       ],
       "accounts": [
         {
@@ -285,6 +1021,284 @@ export type LockIn = {
       ]
     },
     {
+      "name": "initializeCohortV2",
+      "discriminator": [
+        221,
+        217,
+        131,
+        156,
+        122,
+        23,
+        54,
+        254
+      ],
+      "accounts": [
+        {
+          "name": "operator",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "protocolConfig",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "policy",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  104,
+                  111,
+                  114,
+                  116,
+                  95,
+                  118,
+                  50
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "operator"
+              },
+              {
+                "kind": "arg",
+                "path": "config.cohortId"
+              }
+            ]
+          }
+        },
+        {
+          "name": "enrollment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  110,
+                  114,
+                  111,
+                  108,
+                  108,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bonusPool"
+              },
+              {
+                "kind": "account",
+                "path": "tokenProgram"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associatedTokenProgram",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "config",
+          "type": {
+            "defined": {
+              "name": "cohortConfigV2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "initializeProtocolConfig",
+      "discriminator": [
+        28,
+        50,
+        43,
+        233,
+        244,
+        98,
+        123,
+        118
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "program",
+          "address": "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM"
+        },
+        {
+          "name": "programData"
+        },
+        {
+          "name": "protocolConfig",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "maxSlashBps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "openCommitment",
       "discriminator": [
         141,
@@ -295,6 +1309,151 @@ export type LockIn = {
         125,
         209,
         127
+      ],
+      "accounts": [
+        {
+          "name": "learner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "policy"
+        },
+        {
+          "name": "enrollment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  110,
+                  114,
+                  111,
+                  108,
+                  108,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "permit",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  101,
+                  114,
+                  109,
+                  105,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              },
+              {
+                "kind": "account",
+                "path": "learner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "learnerToken",
+          "writable": true
+        },
+        {
+          "name": "commitment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  109,
+                  109,
+                  105,
+                  116,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              },
+              {
+                "kind": "account",
+                "path": "learner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "commitment"
+              }
+            ]
+          }
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "openCommitmentV2",
+      "discriminator": [
+        108,
+        103,
+        157,
+        106,
+        59,
+        120,
+        83,
+        254
       ],
       "accounts": [
         {
@@ -465,6 +1624,69 @@ export type LockIn = {
       ]
     },
     {
+      "name": "recordPassV2",
+      "discriminator": [
+        243,
+        49,
+        249,
+        104,
+        217,
+        150,
+        250,
+        235
+      ],
+      "accounts": [
+        {
+          "name": "verifier",
+          "signer": true
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment",
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "submissionReceivedAt",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "recordProvisionalFail",
       "discriminator": [
         226,
@@ -495,6 +1717,36 @@ export type LockIn = {
       "args": []
     },
     {
+      "name": "recordProvisionalFailV2",
+      "discriminator": [
+        141,
+        228,
+        232,
+        56,
+        213,
+        227,
+        58,
+        99
+      ],
+      "accounts": [
+        {
+          "name": "verifier",
+          "signer": true
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "requestWithdrawal",
       "discriminator": [
         251,
@@ -505,6 +1757,39 @@ export type LockIn = {
         201,
         12,
         177
+      ],
+      "accounts": [
+        {
+          "name": "learner",
+          "signer": true,
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "requestWithdrawalV2",
+      "discriminator": [
+        193,
+        45,
+        7,
+        114,
+        117,
+        241,
+        11,
+        13
       ],
       "accounts": [
         {
@@ -567,6 +1852,73 @@ export type LockIn = {
       ]
     },
     {
+      "name": "resolveAppealV2",
+      "discriminator": [
+        69,
+        226,
+        125,
+        75,
+        233,
+        30,
+        2,
+        143
+      ],
+      "accounts": [
+        {
+          "name": "reviewer",
+          "signer": true
+        },
+        {
+          "name": "policy",
+          "relations": [
+            "commitment",
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "outcome",
+          "type": {
+            "defined": {
+              "name": "outcome"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "setEnrollmentPaused",
       "discriminator": [
         27,
@@ -577,6 +1929,64 @@ export type LockIn = {
         180,
         239,
         157
+      ],
+      "accounts": [
+        {
+          "name": "operator",
+          "signer": true,
+          "relations": [
+            "policy"
+          ]
+        },
+        {
+          "name": "policy"
+        },
+        {
+          "name": "enrollment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  110,
+                  114,
+                  111,
+                  108,
+                  108,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "setEnrollmentPausedV2",
+      "discriminator": [
+        255,
+        225,
+        60,
+        228,
+        163,
+        217,
+        177,
+        65
       ],
       "accounts": [
         {
@@ -806,9 +2216,387 @@ export type LockIn = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "settleCommitmentV2",
+      "discriminator": [
+        144,
+        77,
+        161,
+        108,
+        23,
+        125,
+        146,
+        243
+      ],
+      "accounts": [
+        {
+          "name": "policy",
+          "relations": [
+            "commitment",
+            "bonusPool"
+          ]
+        },
+        {
+          "name": "commitment",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  109,
+                  109,
+                  105,
+                  116,
+                  109,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              },
+              {
+                "kind": "account",
+                "path": "learner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "learner",
+          "relations": [
+            "commitment"
+          ]
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "learnerToken",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "learner"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "commitment"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusPool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  117,
+                  115,
+                  95,
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "policy"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bonusVault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bonusPool"
+              },
+              {
+                "kind": "const",
+                "value": [
+                  6,
+                  221,
+                  246,
+                  225,
+                  215,
+                  101,
+                  161,
+                  147,
+                  217,
+                  203,
+                  225,
+                  70,
+                  206,
+                  235,
+                  121,
+                  172,
+                  28,
+                  180,
+                  133,
+                  237,
+                  95,
+                  91,
+                  55,
+                  145,
+                  58,
+                  140,
+                  245,
+                  133,
+                  126,
+                  255,
+                  0,
+                  169
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "tokenProgram",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "updateProtocolConfig",
+      "discriminator": [
+        197,
+        97,
+        123,
+        54,
+        221,
+        168,
+        11,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "protocolConfig"
+          ]
+        },
+        {
+          "name": "protocolConfig",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  116,
+                  111,
+                  99,
+                  111,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "maxSlashBps",
+          "type": "u16"
+        }
+      ]
     }
   ],
   "accounts": [
+    {
+      "name": "bonusClaim",
+      "discriminator": [
+        141,
+        83,
+        181,
+        93,
+        190,
+        95,
+        196,
+        102
+      ]
+    },
+    {
+      "name": "cohortBonusPool",
+      "discriminator": [
+        171,
+        236,
+        217,
+        90,
+        17,
+        252,
+        108,
+        157
+      ]
+    },
     {
       "name": "cohortEnrollment",
       "discriminator": [
@@ -836,6 +2624,19 @@ export type LockIn = {
       ]
     },
     {
+      "name": "cohortPolicyV2",
+      "discriminator": [
+        40,
+        120,
+        217,
+        154,
+        31,
+        151,
+        78,
+        49
+      ]
+    },
+    {
       "name": "commitment",
       "discriminator": [
         61,
@@ -859,6 +2660,34 @@ export type LockIn = {
         17,
         193,
         200
+      ]
+    },
+    {
+      "name": "protocolConfig",
+      "discriminator": [
+        207,
+        91,
+        250,
+        28,
+        152,
+        179,
+        215,
+        209
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "incidentCancelledV2",
+      "discriminator": [
+        113,
+        72,
+        104,
+        171,
+        74,
+        209,
+        6,
+        24
       ]
     }
   ],
@@ -952,9 +2781,167 @@ export type LockIn = {
       "code": 6017,
       "name": "unauthorizedReviewer",
       "msg": "Only the assigned appeal reviewer may resolve an appeal."
+    },
+    {
+      "code": 6018,
+      "name": "unauthorizedProtocol",
+      "msg": "Only the protocol authority may manage the protocol configuration."
+    },
+    {
+      "code": 6019,
+      "name": "slashCapExceeded",
+      "msg": "The slash rate exceeds the protocol cap."
+    },
+    {
+      "code": 6020,
+      "name": "invalidPoolRoles",
+      "msg": "The cohort roles must have separate valid addresses."
+    },
+    {
+      "code": 6021,
+      "name": "invalidPoolDestination",
+      "msg": "Provide the policy's canonical pool destination token account."
+    },
+    {
+      "code": 6022,
+      "name": "poolNotOpen",
+      "msg": "The bonus pool is not open."
+    },
+    {
+      "code": 6023,
+      "name": "poolNotReady",
+      "msg": "Enrollment must be closed and every commitment settled."
+    },
+    {
+      "code": 6024,
+      "name": "poolNotFinalized",
+      "msg": "The bonus pool is not finalized or is already closed."
+    },
+    {
+      "code": 6025,
+      "name": "bonusClaimExpired",
+      "msg": "The bonus claim window has expired."
+    },
+    {
+      "code": 6026,
+      "name": "noBonusAvailable",
+      "msg": "There is no payable bonus for this commitment."
+    },
+    {
+      "code": 6027,
+      "name": "bonusClaimWindowOpen",
+      "msg": "The bonus claim window is still open."
+    },
+    {
+      "code": 6028,
+      "name": "poolAccounting",
+      "msg": "Bonus pool accounting exceeded its bounds."
+    },
+    {
+      "code": 6029,
+      "name": "missingIncidentReason",
+      "msg": "Provide a nonzero incident reason hash."
+    },
+    {
+      "code": 6030,
+      "name": "incidentWindowClosed",
+      "msg": "The incident cancellation window has expired."
     }
   ],
   "types": [
+    {
+      "name": "bonusClaim",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "commitment",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "claimedAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bonusPoolStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "open"
+          },
+          {
+            "name": "finalized"
+          },
+          {
+            "name": "closed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cohortBonusPool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "policy",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "bonusPoolStatus"
+              }
+            }
+          },
+          {
+            "name": "settledCount",
+            "type": "u32"
+          },
+          {
+            "name": "passingStakeTotal",
+            "type": "u64"
+          },
+          {
+            "name": "slashRecorded",
+            "type": "u64"
+          },
+          {
+            "name": "feeAmount",
+            "type": "u64"
+          },
+          {
+            "name": "bonusBudget",
+            "type": "u64"
+          },
+          {
+            "name": "bonusPaid",
+            "type": "u64"
+          },
+          {
+            "name": "snapshotAt",
+            "type": "i64"
+          },
+          {
+            "name": "claimDeadlineAt",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "cohortConfig",
       "type": {
@@ -1025,6 +3012,97 @@ export type LockIn = {
       }
     },
     {
+      "name": "cohortConfigV2",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "cohortId",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "principal",
+            "type": "u64"
+          },
+          {
+            "name": "slashBps",
+            "type": "u16"
+          },
+          {
+            "name": "enrollmentOpensAt",
+            "type": "i64"
+          },
+          {
+            "name": "enrollmentClosesAt",
+            "type": "i64"
+          },
+          {
+            "name": "courseDeadlineAt",
+            "type": "i64"
+          },
+          {
+            "name": "reviewSeconds",
+            "type": "i64"
+          },
+          {
+            "name": "appealSeconds",
+            "type": "i64"
+          },
+          {
+            "name": "appealReviewSeconds",
+            "type": "i64"
+          },
+          {
+            "name": "enrollmentCap",
+            "type": "u32"
+          },
+          {
+            "name": "rubricVersion",
+            "type": "string"
+          },
+          {
+            "name": "verifier",
+            "type": "pubkey"
+          },
+          {
+            "name": "appealReviewer",
+            "type": "pubkey"
+          },
+          {
+            "name": "reserve",
+            "type": "pubkey"
+          },
+          {
+            "name": "feeDestination",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "protocolFeeBps",
+            "type": "u16"
+          },
+          {
+            "name": "bonusCapBps",
+            "type": "u16"
+          },
+          {
+            "name": "poolFinalizeDeadlineAt",
+            "type": "i64"
+          },
+          {
+            "name": "claimDurationSeconds",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "cohortEnrollment",
       "type": {
         "kind": "struct",
@@ -1062,6 +3140,38 @@ export type LockIn = {
             "type": {
               "defined": {
                 "name": "cohortConfig"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "cohortPolicyV2",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "operator",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "tokenProgram",
+            "type": "pubkey"
+          },
+          {
+            "name": "maxSlashBps",
+            "type": "u16"
+          },
+          {
+            "name": "config",
+            "type": {
+              "defined": {
+                "name": "cohortConfigV2"
               }
             }
           }
@@ -1214,6 +3324,31 @@ export type LockIn = {
       }
     },
     {
+      "name": "incidentCancelledV2",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "policy",
+            "type": "pubkey"
+          },
+          {
+            "name": "commitment",
+            "type": "pubkey"
+          },
+          {
+            "name": "reasonHash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "outcome",
       "type": {
         "kind": "enum",
@@ -1226,6 +3361,22 @@ export type LockIn = {
           },
           {
             "name": "cancelled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "protocolConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "maxSlashBps",
+            "type": "u16"
           }
         ]
       }
