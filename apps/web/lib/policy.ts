@@ -246,10 +246,19 @@ export const SCENARIOS: readonly ScenarioDefinition[] = [
 ] as const;
 
 export const SUBMISSION_FIXTURES = {
-  accepted: httpFixtures.submissionAccepted,
-  replay: httpFixtures.submissionReplay,
-  conflict: httpFixtures.submissionConflict,
-  closed: httpFixtures.submissionClosed,
+  accepted: {
+    request: { headers: httpFixtures.submissionAccepted.request.headers },
+    response: httpFixtures.submissionAccepted.response,
+  },
+  replay: {
+    response: httpFixtures.submissionReplay.response,
+  },
+  conflict: {
+    response: httpFixtures.submissionConflict.response,
+  },
+  closed: {
+    response: httpFixtures.submissionClosed.response,
+  },
 } as const;
 
 export function getScenario(id: ScenarioId): ScenarioDefinition {
