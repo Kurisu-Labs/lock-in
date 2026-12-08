@@ -78,7 +78,8 @@ test("Graded quiz boundary: no client-reachable source module imports server-onl
     join(WEB_ROOT, "lib", "policy.ts"),
   ];
 
-  const forbiddenImport = /from\s+["'][^"']*(?:lib\/server|server\/|graded-quiz-key|course-grading)[^"']*["']/;
+  const forbiddenImport =
+    /from\s+["'][^"']*(?:lib\/server|server\/|graded-quiz-key|course-grading|review-routing)[^"']*["']/;
   for (const filePath of clientFiles) {
     const content = readFileSync(filePath, "utf8");
     const rel = relative(WEB_ROOT, filePath).replace(/\\/g, "/");
@@ -164,7 +165,9 @@ test("Built client bundle (.next/static) contains no graded quiz answer keys or 
     "GRADED_QUIZ_ANSWER_KEY",
     "graded-quiz-key",
     "course-grading",
+    "review-routing",
     "evaluateSubmissionMilestones",
+    "classifyCommitmentReviewRoute",
     ...GRADED_QUIZ_ANSWER_KEY.map((entry) => entry.explanation),
     ...GRADED_QUIZ_ANSWER_KEY.map((entry) => `correctOptionId:"${entry.correctOptionId}"`),
     ...GRADED_QUIZ_ANSWER_KEY.map((entry) => `"correctOptionId":"${entry.correctOptionId}"`),

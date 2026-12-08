@@ -262,6 +262,9 @@ export function reconcileCohortCommitments(
 
 export const NON_RETRYABLE_CHAIN_ERRORS = [
   "CommitmentNotFinal",
+  "CommitmentNotActive",
+  "InvalidSubmissionTime",
+  "ReviewWindowClosed",
   "AppealWindowOpen",
   "ReviewNotTimedOut",
   "AccountAlreadyInitialized",

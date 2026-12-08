@@ -10,6 +10,12 @@ import {
   reconcileCohortCommitments,
 } from "../lib/server/ops-core";
 import {
+  type MentorQueueItem,
+  PostgresAutoPassStore,
+  classifyCommitmentReviewRoute,
+  isFreshPendingDecision,
+} from "../lib/server/review-routing";
+import {
   type OnChainCommitment,
   SolanaChainClient,
   deriveCommitmentPda,
@@ -54,6 +60,7 @@ async function main() {
 Commands:
   invite --wallet <pubkey> [--contact <handle>] [--notes "..."]
   submissions [--wallet <pubkey>]
+  review-queue [--wallet <pubkey>]
   unlock-retake --wallet <pubkey> --reason "..."
   pass --wallet <pubkey> --submission <uuid> --reason "..."
   provisional-fail --wallet <pubkey> --reason "..."
@@ -105,6 +112,50 @@ Commands:
         filterWallet ? [cohort.cohortId, filterWallet] : [cohort.cohortId],
       );
       console.log(JSON.stringify(result.rows, null, 2));
+      return;
+    }
+
+    if (command === "review-queue") {
+      const filterWallet = flags.wallet ? new PublicKey(flags.wallet).toBase58() : null;
+      const chainNow = await chain.getChainUnixTime();
+      const wallets = filterWallet
+        ? [filterWallet]
+        : (
+            await pool.query<{ wallet: string }>(
+              `
+              SELECT DISTINCT wallet FROM (
+                SELECT wallet FROM invitations WHERE cohort_id = $1
+                UNION
+                SELECT wallet FROM commitment_snapshots WHERE cohort_id = $1
+                UNION
+                SELECT wallet FROM submissions WHERE cohort_id = $1
+              ) AS tracked
+              ORDER BY wallet ASC
+              `,
+              [cohort.cohortId],
+            )
+          ).rows.map((r) => r.wallet);
+
+      const store = new PostgresAutoPassStore(pool);
+      const queue: MentorQueueItem[] = [];
+      for (const wallet of wallets) {
+        const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
+        if (!commitment) continue;
+        const ctx = await store.getReviewContext(commitment.address);
+        const route = classifyCommitmentReviewRoute({
+          courseId: config.course.courseId,
+          cohort,
+          commitment,
+          chainNow,
+          submissions: ctx.submissions,
+          milestones: ctx.milestones,
+          decisions: ctx.decisions,
+        });
+        if (route.route === "MENTOR_QUEUE") {
+          queue.push(route.item);
+        }
+      }
+      console.log(JSON.stringify(queue, null, 2));
       return;
     }
 
@@ -166,6 +217,9 @@ Commands:
 
       const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
       if (!commitment) throw new Error("Commitment not found on-chain.");
+      if (commitment.state !== "ACTIVE") {
+        throw new Error(`Commitment is in state ${commitment.state}, not ACTIVE.`);
+      }
 
       const subRes = await pool.query<{ received_at: Date | string }>(
         "SELECT received_at FROM submissions WHERE id = $1 AND commitment_address = $2",
@@ -175,46 +229,66 @@ Commands:
       if (!subRow) throw new Error("Submission not found for this commitment.");
 
       const receivedAtSec = Math.floor(new Date(subRow.received_at).getTime() / 1000);
-      if (receivedAtSec >= commitment.cutoffAt) {
+      if (receivedAtSec < commitment.lockedAt || receivedAtSec >= commitment.cutoffAt) {
         throw new Error(
-          `Submission receivedAt (${receivedAtSec}) is not strictly before on-chain cutoffAt (${commitment.cutoffAt}).`,
+          `Submission receivedAt (${receivedAtSec}) is outside [${commitment.lockedAt}, ${commitment.cutoffAt}).`,
         );
       }
 
-      const decisionId = randomUUID();
-      await pool.query(
-        `
-        INSERT INTO review_decisions (
-          id, commitment_address, cohort_id, wallet, submission_id,
-          action, outcome, reason, reviewer_wallet, rubric_version, tx_status
-        )
-        VALUES ($1, $2, $3, $4, $5, 'RECORD_PASS', 'PASS', $6, $7, $8, 'PENDING')
-        `,
-        [
-          decisionId,
-          commitment.address,
-          cohort.cohortId,
-          wallet,
-          submissionId,
-          reason,
-          verifier.publicKey.toBase58(),
-          cohort.rubricVersion,
-        ],
+      const store = new PostgresAutoPassStore(pool);
+      const existingCtx = await store.getReviewContext(commitment.address);
+      const nowMs = Date.now();
+      const blockingPass = existingCtx.decisions.find(
+        (d) =>
+          d.action === "RECORD_PASS" &&
+          (d.txStatus === "CONFIRMED" || isFreshPendingDecision(d, nowMs)),
       );
+      if (blockingPass) {
+        throw new Error(
+          `A RECORD_PASS decision (${blockingPass.id}) is already ${blockingPass.txStatus} for this commitment.`,
+        );
+      }
+
+      const claimed = await store.upsertAutoPassDecisionPending({
+        commitmentAddress: commitment.address,
+        cohortId: cohort.cohortId,
+        wallet,
+        submissionId,
+        reason,
+        verifierWallet: verifier.publicKey.toBase58(),
+        rubricVersion: cohort.rubricVersion,
+      });
+      if (!claimed) {
+        throw new Error(
+          "A RECORD_PASS decision is already CONFIRMED or actively claimed by another process for this commitment.",
+        );
+      }
+      const { decisionId, claimToken } = claimed;
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, verifier, cohort.programId);
-      const txSig = await program.methods
-        .recordPass(new BN(receivedAtSec))
-        .accountsStrict({
-          verifier: verifier.publicKey,
-          policy: new PublicKey(cohort.cohortAddress),
-          commitment: new PublicKey(commitment.address),
-        })
-        .rpc();
+      let txSig: string;
+      try {
+        txSig = await program.methods
+          .recordPass(new BN(receivedAtSec))
+          .accountsStrict({
+            verifier: verifier.publicKey,
+            policy: new PublicKey(cohort.cohortAddress),
+            commitment: new PublicKey(commitment.address),
+          })
+          .rpc();
+      } catch (error) {
+        await store.markDecisionResult(decisionId, "FAILED", null, claimToken);
+        throw error;
+      }
 
+      await store.markDecisionResult(decisionId, "CONFIRMED", txSig);
       await pool.query(
-        "UPDATE review_decisions SET tx_signature = $1, tx_status = 'CONFIRMED' WHERE id = $2",
-        [txSig, decisionId],
+        `
+        UPDATE milestone_progress
+        SET status = 'PASSED', updated_at = NOW()
+        WHERE commitment_address = $1 AND milestone_kind = 'ARTIFACT'
+        `,
+        [commitment.address],
       );
       console.log(`Recorded PASS for ${wallet}. Signature: ${txSig}`);
       return;
