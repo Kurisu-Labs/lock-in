@@ -45,8 +45,10 @@ Rakha dapat menyiapkan desain pada pekerjaan 5 sambil Arya mengerjakan Batch 2.
 
 ### 5. Ajukan desain akun dan instruksi bonus — Rakha, direview Arya
 
+[Draf proposal bonus pool](lock-in-v1.2-bonus-pool-design.md) memuat desain akun, instruksi, rumus, dan pilihan penutupan pool untuk direview.
+
 - [ ] Desain vault pool per cohort, pencatatan kontribusi slash, kelayakan completer, finalisasi pool, klaim bonus, fee, dan distribusi reserve.
-- [ ] Tentukan kapan pool dibekukan saat semua commitment settled atau ketika deadline finalisasi lewat. Jelaskan nasib commitment dan slash yang belum settled, serta cara mencegah perhitungan berubah sesudah klaim dimulai.
+- [ ] Review keputusan untuk membekukan pool setelah semua commitment settled. Setelah deadline finalisasi, selesaikan sisa commitment lewat jalur permissionless. Slash yang baru settled tetap masuk pool sampai snapshot dibuat.
 - [ ] Sepakati pembulatan, dana sisa, bonus yang tidak diklaim, akun tujuan fee, dan perilaku ketika seluruh peserta gagal. Tetapkan siapa yang bisa mengubah `max_slash_bps` dan bagaimana cap membatasi operator.
 - [ ] Tentukan kompatibilitas akun, IDL, dan konfigurasi policy v1.1. Review ini harus selesai sebelum menulis perubahan program bonus.
 
