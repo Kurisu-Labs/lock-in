@@ -70,12 +70,22 @@ export const SOLANA_FOUNDATIONS_GRADING_CONFIG: CourseGradingConfig = {
   ],
 };
 
-const COURSE_GRADING_REGISTRY = new Map<string, CourseGradingConfig>([
-  [SOLANA_FOUNDATIONS_GRADING_CONFIG.courseId, SOLANA_FOUNDATIONS_GRADING_CONFIG],
-]);
+const COURSE_GRADING_REGISTRY: readonly CourseGradingConfig[] = [
+  SOLANA_FOUNDATIONS_GRADING_CONFIG,
+  {
+    // Earlier cohorts used this label for the same quiz and artifact criteria.
+    ...SOLANA_FOUNDATIONS_GRADING_CONFIG,
+    rubricVersion: "solana-foundations-v1",
+  },
+];
 
-export function getCourseGradingConfig(courseId: string): CourseGradingConfig {
-  return COURSE_GRADING_REGISTRY.get(courseId) ?? SOLANA_FOUNDATIONS_GRADING_CONFIG;
+export function getCourseGradingConfig(
+  courseId: string,
+  rubricVersion: string,
+): CourseGradingConfig | undefined {
+  return COURSE_GRADING_REGISTRY.find(
+    (config) => config.courseId === courseId && config.rubricVersion === rubricVersion,
+  );
 }
 
 export function getValidOptionsForCourse(
