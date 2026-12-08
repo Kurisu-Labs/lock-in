@@ -342,7 +342,6 @@ export class MemorySubmissionStore implements SubmissionStore {
 
 function parseSubmissionBody(
   input: unknown,
-  rubricOptions: ReadonlyMap<string, ReadonlySet<string>>,
 ):
   | { ok: true; data: components["schemas"]["SubmissionRequest"] }
   | { ok: false; message: string } {
@@ -387,13 +386,6 @@ function parseSubmissionBody(
     }
     if (seenQuestions.has(item.questionId)) {
       return { ok: false, message: `Duplicate answer for question "${item.questionId}".` };
-    }
-    const validOptions = rubricOptions.get(item.questionId);
-    if (!validOptions?.has(item.optionId)) {
-      return {
-        ok: false,
-        message: `Answer for "${item.questionId}" does not match the published rubric.`,
-      };
     }
     seenQuestions.add(item.questionId);
     answers.push({ questionId: item.questionId, optionId: item.optionId });
@@ -454,9 +446,7 @@ export async function recordLearnerSubmission(
     };
   }
 
-  const activeGradingConfig =
-    params.gradingConfig ?? getCourseGradingConfig(params.config.course.courseId);
-  const parsed = parseSubmissionBody(params.body, getValidOptionsForCourse(activeGradingConfig));
+  const parsed = parseSubmissionBody(params.body);
   if (!parsed.ok) {
     return {
       ok: false,
@@ -563,6 +553,35 @@ export async function recordLearnerSubmission(
         };
       }
 
+      const courseId = params.config.course.courseId;
+      const gradingConfig =
+        params.gradingConfig ?? getCourseGradingConfig(courseId, cohort.rubricVersion);
+      if (
+        !gradingConfig ||
+        gradingConfig.courseId !== courseId ||
+        gradingConfig.rubricVersion !== cohort.rubricVersion
+      ) {
+        return {
+          ok: false,
+          status: 503,
+          code: "TEMPORARILY_UNAVAILABLE",
+          message: "The published course rubric is temporarily unavailable.",
+        };
+      }
+
+      const validOptions = getValidOptionsForCourse(gradingConfig);
+      const invalidAnswer = parsed.data.answers.find(
+        (answer) => !validOptions.get(answer.questionId)?.has(answer.optionId),
+      );
+      if (invalidAnswer) {
+        return {
+          ok: false,
+          status: 400,
+          code: "BAD_REQUEST",
+          message: `Answer for "${invalidAnswer.questionId}" does not match the published rubric.`,
+        };
+      }
+
       const attempts = await tx.listByCommitment(commitment.address);
       if (attempts.length >= 2) {
         return {
@@ -592,7 +611,7 @@ export async function recordLearnerSubmission(
       const evaluation = evaluateSubmissionMilestones(
         parsed.data.answers,
         parsed.data.artifactUrl ?? null,
-        activeGradingConfig,
+        gradingConfig,
         receivedAt,
       );
 
@@ -606,7 +625,7 @@ export async function recordLearnerSubmission(
         requestHash,
         answers: parsed.data.answers,
         artifactUrl: parsed.data.artifactUrl ?? null,
-        rubricVersion: cohort.rubricVersion,
+        rubricVersion: gradingConfig.rubricVersion,
         receivedAt,
         quizScore: evaluation.quiz.score,
         quizTotal: evaluation.quiz.total,
@@ -621,7 +640,7 @@ export async function recordLearnerSubmission(
         commitmentAddress: commitment.address,
         cohortId: cohort.cohortId,
         wallet: params.wallet,
-        courseId: activeGradingConfig.courseId,
+        courseId: gradingConfig.courseId,
         milestoneKey: m.milestoneKey,
         milestoneKind: m.milestoneKind,
         status: m.status,

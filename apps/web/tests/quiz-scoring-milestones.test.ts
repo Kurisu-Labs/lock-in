@@ -21,6 +21,7 @@ import {
 const QUIZ_ONLY_THRESHOLD_2_CONFIG: CourseGradingConfig = {
   ...SOLANA_FOUNDATIONS_GRADING_CONFIG,
   courseId: "11111111-2222-4333-8444-555555555555",
+  rubricVersion: "quiz-only-v1",
   passingScore: 2,
   totalQuestions: 3,
   requiresArtifact: false,
@@ -45,8 +46,70 @@ const ANSWERS_3_OF_3 = [
   { questionId: "escrow-recovery", optionId: "manual-claim" },
 ];
 
-test("Quiz scoring thresholds: below, at, and above passingScore on quiz-only config", async () => {
+test("New submissions require a grading config for the exact course and cohort rubric version", async () => {
   const { cohort, config } = createTestCohortAndConfig();
+  const wallet = createTestWallet();
+  const active = createActiveCommitment(cohort, wallet.address);
+  const now = new Date((active.cutoffAt - 100) * 1000);
+  const store = new MemorySubmissionStore();
+
+  for (const [rubricVersion, courseId] of [
+    ["unregistered-rubric", config.course.courseId],
+    [cohort.rubricVersion, "11111111-2222-4333-8444-555555555555"],
+  ]) {
+    const chain = new FakeChainClient({ ...cohort, rubricVersion }, active.lockedAt + 60);
+    chain.commitments.set(wallet.address, active);
+    const result = await recordLearnerSubmission(chain, store, {
+      wallet: wallet.address,
+      idempotencyKey: randomUUID(),
+      body: { answers: ANSWERS_3_OF_3 },
+      config: { ...config, course: { ...config.course, courseId } },
+      now,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 503);
+    if (!result.ok) assert.equal(result.code, "TEMPORARILY_UNAVAILABLE");
+  }
+  assert.equal(store.rows.length, 0);
+  assert.equal(store.milestones.length, 0);
+});
+
+test("A saved receipt can be replayed when its grading options are no longer available", async () => {
+  const { cohort, config } = createTestCohortAndConfig();
+  const wallet = createTestWallet();
+  const active = createActiveCommitment(cohort, wallet.address);
+  const chain = new FakeChainClient(cohort, active.lockedAt + 60);
+  chain.commitments.set(wallet.address, active);
+  const store = new MemorySubmissionStore();
+  const request = {
+    wallet: wallet.address,
+    idempotencyKey: randomUUID(),
+    body: { answers: ANSWERS_3_OF_3 },
+    config,
+    now: new Date((active.cutoffAt - 100) * 1000),
+  };
+  const first = await recordLearnerSubmission(chain, store, request);
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+
+  const replay = await recordLearnerSubmission(chain, store, {
+    ...request,
+    gradingConfig: {
+      ...SOLANA_FOUNDATIONS_GRADING_CONFIG,
+      validOptions: new Map(),
+    },
+  });
+  assert.deepEqual(replay, { ok: true, status: 200, data: first.data });
+  assert.equal(store.rows.length, 1);
+});
+
+test("Quiz scoring thresholds: below, at, and above passingScore on quiz-only config", async () => {
+  const fixture = createTestCohortAndConfig();
+  const cohort = { ...fixture.cohort, rubricVersion: QUIZ_ONLY_THRESHOLD_2_CONFIG.rubricVersion };
+  const config = {
+    ...fixture.config,
+    course: { ...fixture.config.course, courseId: QUIZ_ONLY_THRESHOLD_2_CONFIG.courseId },
+  };
   const baseNow = new Date((cohort.courseDeadlineAt - 120) * 1000);
 
   // 1. Below threshold (1 < 2) -> FAILED, not ready for auto-pass
