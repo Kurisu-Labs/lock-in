@@ -133,3 +133,13 @@ export function UserIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...baseProps(props)}>
+      <path d="M11 4h5v5" />
+      <path d="M9.5 10.5 16 4" />
+      <path d="M14.5 11.5v4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4" />
+    </svg>
+  );
+}
