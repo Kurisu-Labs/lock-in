@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
-import { GRADED_QUESTIONS } from "../course-content";
 import type { components } from "../generated/phase-a";
 import type { ServiceResult } from "./auth";
 import type { ServerConfig } from "./config";
@@ -11,6 +10,7 @@ import {
   toRfc3339Seconds,
 } from "./crypto";
 import { type Queryable, acquireCommitmentLock, withTransaction } from "./db";
+import { getGradedQuizRubricOptions } from "./graded-quiz-key";
 import { type ChainClient, ChainUnavailableError, deriveCommitmentPda } from "./solana";
 
 export interface StoredSubmission {
@@ -227,9 +227,7 @@ export class MemorySubmissionStore implements SubmissionStore {
   }
 }
 
-const RUBRIC_OPTIONS = new Map<string, Set<string>>(
-  GRADED_QUESTIONS.map((q) => [q.questionId, new Set(q.options.map((o) => o.optionId))]),
-);
+const RUBRIC_OPTIONS = getGradedQuizRubricOptions();
 
 function parseSubmissionBody(
   input: unknown,

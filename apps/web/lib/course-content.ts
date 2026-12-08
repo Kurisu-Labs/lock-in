@@ -8,10 +8,18 @@ export interface CourseModule {
   codeExample: string;
 }
 
-export interface QuizQuestion {
+export interface QuizOption {
+  optionId: string;
+  label: string;
+}
+
+export interface GradedQuizPrompt {
   questionId: string;
   prompt: string;
-  options: readonly { optionId: string; label: string }[];
+  options: readonly QuizOption[];
+}
+
+export interface PracticeQuizQuestion extends GradedQuizPrompt {
   correctOptionId: string;
   explanation: string;
 }
@@ -89,7 +97,7 @@ export const COURSE_MODULES: readonly CourseModule[] = [
   },
 ] as const;
 
-export const PRACTICE_QUESTIONS: readonly QuizQuestion[] = [
+export const PRACTICE_QUESTIONS: readonly PracticeQuizQuestion[] = [
   {
     questionId: "practice-owner",
     prompt: "Which account is permitted to modify the data bytes of a Solana account?",
@@ -128,28 +136,26 @@ export const PRACTICE_QUESTIONS: readonly QuizQuestion[] = [
   },
 ] as const;
 
-export const GRADED_QUESTIONS: readonly QuizQuestion[] = [
+// Public graded quiz prompts only (no answer keys or grading explanations).
+// Server-only answer keys live in apps/web/lib/server/graded-quiz-key.ts.
+export const GRADED_QUESTIONS: readonly GradedQuizPrompt[] = [
   {
     questionId: "account-owner",
     prompt: "In a Solana account lookup, which field identifies the program authorized to mutate account data?",
     options: [
-      { optionId: "program-id", label: "The owner field containing the owning program ID" },
       { optionId: "wallet-address", label: "The transaction fee payer wallet address" },
+      { optionId: "program-id", label: "The owner field containing the owning program ID" },
       { optionId: "recent-blockhash", label: "The recent blockhash attached to the message" },
     ],
-    correctOptionId: "program-id",
-    explanation: "The owner field stores the program ID with write authority over the account.",
   },
   {
     questionId: "token-balance-check",
     prompt: "Where do you verify the exact SPL token transfer amount in a confirmed transaction?",
     options: [
-      { optionId: "token-balances", label: "Comparing preTokenBalances and postTokenBalances on the mint" },
       { optionId: "memo-text", label: "Reading the UI preview shown before signing" },
       { optionId: "slot-number", label: "Checking the validator slot number" },
+      { optionId: "token-balances", label: "Comparing preTokenBalances and postTokenBalances on the mint" },
     ],
-    correctOptionId: "token-balances",
-    explanation: "Finalized pre/post token balances record the actual on-chain movement.",
   },
   {
     questionId: "escrow-recovery",
@@ -159,8 +165,6 @@ export const GRADED_QUESTIONS: readonly QuizQuestion[] = [
       { optionId: "slashed", label: "Your stake is automatically slashed after 24 hours" },
       { optionId: "frozen", label: "Funds stay locked until enrollment reopens" },
     ],
-    correctOptionId: "manual-claim",
-    explanation: "Manual claim calls the exact same permissionless settleCommitment instruction.",
   },
 ] as const;
 
