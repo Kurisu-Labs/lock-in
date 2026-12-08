@@ -2,6 +2,8 @@
 
 Status kerja terkini ada di [GitHub Issues](https://github.com/Kurisu-Labs/lock-in/issues). Dokumen ini menyimpan pemetaan pekerjaan awal dan kriteria penerimaannya.
 
+Pekerjaan development berikutnya ada di [rencana dan backlog per batch v1.2](lock-in-plan-v1.2.md). A5 tetap selesai untuk v1.1, dan pilot A6 ditunda.
+
 Status mengikuti alur **Backlog → Ready → In progress → Review → Done**. Gunakan branch pendek per issue. Rakha (A) menangani protocol dan settlement. Arya (B) menangani app dan pilot. Keduanya menyetujui perubahan kontrak HTTP dan IDL.
 
 | ID | Issue | Pemilik | Dependensi |
