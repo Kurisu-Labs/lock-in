@@ -137,10 +137,10 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B5-03 — Tampilkan eligibilitas dan demo challenge
 
-**Arya · Ready.** Integrasi UI challenge dan akses langsung dengan aturan server B5-02.
+**Arya · Done.** Eligibility view (`/challenges`), server-gated challenge workspace (`/challenges/solana-escrow-audit-challenge`), qualified vs locked demo flows, and UI/integration tests.
 
-- [ ] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
-- [ ] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
+- [x] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
+- [x] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
 
 ## Sprint 6 — Simulasi paid + cashback dan hybrid
 

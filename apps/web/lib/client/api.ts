@@ -177,6 +177,50 @@ export async function apiGetCourseLab(
   }
 }
 
+export async function apiGetChallengeEligibility(): Promise<
+  ApiResponse<components["schemas"]["ChallengeEligibilityResponse"]>
+> {
+  try {
+    const res = await fetch("/v1/reputation/challenge", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    return parseJsonResponse<components["schemas"]["ChallengeEligibilityResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Challenge eligibility is temporarily unavailable.",
+      },
+    };
+  }
+}
+
+export async function apiGetChallengeContent(
+  slug: string,
+): Promise<ApiResponse<components["schemas"]["ChallengeContentResponse"]>> {
+  try {
+    const res = await fetch(`/v1/challenges/${encodeURIComponent(slug)}`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    return parseJsonResponse<components["schemas"]["ChallengeContentResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Challenge content is temporarily unavailable.",
+      },
+    };
+  }
+}
+
 export async function apiSubmitWork(
   idempotencyKey: string,
   body: components["schemas"]["SubmissionRequest"],
