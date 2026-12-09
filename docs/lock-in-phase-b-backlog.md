@@ -130,14 +130,14 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B5-02 — Hitung kelayakan challenge
 
-**Arya · Ready.** Menunggu implementasi server eligibility & proteksi akses langsung.
+**Arya · Done.** Server eligibility engine (`reputation-service.ts`), server-only challenge content (`escrow-audit-challenge.ts`), private routes (`GET /v1/reputation/challenge`, `GET /v1/challenges/[slug]`), and unit/bundle tests.
 
-- [ ] Gunakan kelulusan yang terverifikasi dan hilangkan penghitungan ganda untuk course yang sama sesuai policy. Ikat hasil ke wallet dari sesi.
-- [ ] Uji kelayakan untuk dua PASS yang berbeda, satu PASS, kelulusan duplikat, dan bukti milik wallet lain.
+- [x] Gunakan kelulusan yang terverifikasi dan hilangkan penghitungan ganda untuk course yang sama sesuai policy. Ikat hasil ke wallet dari sesi.
+- [x] Uji kelayakan untuk dua PASS yang berbeda, satu PASS, kelulusan duplikat, dan bukti milik wallet lain.
 
 ### B5-03 — Tampilkan eligibilitas dan demo challenge
 
-**Arya · Backlog.** Menunggu B5-02 untuk integrasi.
+**Arya · Ready.** Integrasi UI challenge dan akses langsung dengan aturan server B5-02.
 
 - [ ] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
 - [ ] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
