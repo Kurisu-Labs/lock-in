@@ -30,6 +30,7 @@ import {
   signUtf8MessageWithPhantom,
   subscribePhantomAccountChange,
 } from "../../lib/client/phantom";
+import { WalletSessionRequests } from "../../lib/client/wallet-session-requests";
 import {
   type LearningPathAccessState,
   deriveLearningPathAccessFromScenario,
@@ -120,11 +121,11 @@ const LIVE_UNAUTHENTICATED_SCENARIO: ScenarioDefinition = {
   error: { code: "UNAUTHENTICATED", message: "Sign in with your wallet." },
 };
 
-const LIVE_UNAUTHENTICATED_PATH: LearningPathAccessState = {
+const LIVE_UNAUTHENTICATED_PATH = {
   kind: "unauthenticated",
   status: 401,
   message: "Sign in with your wallet.",
-};
+} satisfies LearningPathAccessState;
 
 export function MockProvider({ children }: { children: ReactNode }) {
   const [course, setCourse] = useState<Course>(COURSE_DATA);
@@ -156,6 +157,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const timersRef = useRef<number[]>([]);
   const liveRequestIdRef = useRef(0);
   const activeLiveWalletRef = useRef<string | null>(null);
+  const [walletSessionRequests] = useState(() => new WalletSessionRequests());
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -175,13 +177,14 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const refreshLiveState = useCallback(async () => {
     if (APP_MODE !== "live") return;
     const requestId = ++liveRequestIdRef.current;
+    const canReadSession = walletSessionRequests.canRefresh();
     setIsLoading(true);
-    setLearningPathLoading(true);
+    setLearningPathLoading(canReadSession);
     try {
       const [courseRes, commitmentRes, learningPathRes] = await Promise.all([
         apiGetCourse(),
-        apiGetMyCommitment(),
-        apiGetLearningPath(),
+        canReadSession ? apiGetMyCommitment() : null,
+        canReadSession ? apiGetLearningPath() : null,
       ]);
 
       if (requestId !== liveRequestIdRef.current) return;
@@ -190,6 +193,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
         setCourse(courseRes.data);
         setEnrollmentPaused(courseRes.data.cohort.enrollmentPaused);
       }
+
+      if (!commitmentRes || !learningPathRes) return;
 
       if (commitmentRes.ok) {
         activeLiveWalletRef.current = commitmentRes.data.wallet;
@@ -221,36 +226,42 @@ export function MockProvider({ children }: { children: ReactNode }) {
         setLearningPathLoading(false);
       }
     }
-  }, []);
+  }, [walletSessionRequests]);
+
+  const invalidateLiveWallet = useCallback(
+    (message: string) => {
+      const revocation = walletSessionRequests.invalidate(apiDeleteSession);
+      liveRequestIdRef.current += 1;
+      activeLiveWalletRef.current = null;
+      setIsLoading(false);
+      setLearningPathLoading(false);
+      setLockedJustNow(false);
+      setWrongNetwork(false);
+      setCompletedModules([]);
+      setLastReceipt(null);
+      setLastTxSignature(null);
+      setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
+      setLiveLearningPath({ ...LIVE_UNAUTHENTICATED_PATH, message });
+      setSessionRevision((prev) => prev + 1);
+      return revocation;
+    },
+    [walletSessionRequests],
+  );
 
   useEffect(() => {
     const current = document.documentElement.dataset.theme;
     setTheme(current === "dark" ? "dark" : "light");
     if (APP_MODE === "live") {
-      void refreshLiveState();
       const unsubscribePhantom = subscribePhantomAccountChange((nextWallet) => {
         const currentWallet = activeLiveWalletRef.current;
-        if (!currentWallet || nextWallet === currentWallet) return;
-
-        liveRequestIdRef.current += 1;
-        activeLiveWalletRef.current = null;
-        setIsLoading(false);
-        setLearningPathLoading(false);
-        setLockedJustNow(false);
-        setWrongNetwork(false);
-        setCompletedModules([]);
-        setLastReceipt(null);
-        setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
-        setLiveLearningPath({
-          kind: "unauthenticated",
-          status: 401,
-          message: nextWallet
+        if (nextWallet && nextWallet === currentWallet) return;
+        void invalidateLiveWallet(
+          nextWallet
             ? "Active wallet changed in Phantom. Sign in with the new wallet to verify access."
             : "Wallet disconnected. Sign in with your wallet to verify access.",
-        });
-        setSessionRevision((prev) => prev + 1);
-        void apiDeleteSession();
+        );
       });
+      void refreshLiveState();
 
       return () => {
         unsubscribePhantom();
@@ -258,7 +269,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       };
     }
     return () => clearTimers();
-  }, [clearTimers, refreshLiveState]);
+  }, [clearTimers, invalidateLiveWallet, refreshLiveState]);
 
   const setScenarioId = useCallback(
     (id: ScenarioId) => {
@@ -324,6 +335,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
         try {
           setTxPhase("Connecting Phantom...");
           const wallet = await connectPhantomWallet();
+          const signInRevision = walletSessionRequests.revision;
 
           setTxPhase("Requesting sign-in challenge...");
           const challengeRes = await apiCreateChallenge(wallet);
@@ -335,7 +347,10 @@ export function MockProvider({ children }: { children: ReactNode }) {
           const signature = await signUtf8MessageWithPhantom(challengeRes.data.message);
 
           setTxPhase("Verifying signature...");
-          const sessionRes = await apiCreateSession(challengeRes.data.challengeId, signature);
+          const sessionRes = await walletSessionRequests.signIn(signInRevision, () =>
+            apiCreateSession(challengeRes.data.challengeId, signature),
+          );
+          if (!sessionRes || walletSessionRequests.revision !== signInRevision) return;
           if (!sessionRes.ok) {
             throw new Error(sessionRes.error.message);
           }
@@ -362,26 +377,15 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState((prev) => (prev === "unauthenticated" ? "eligible" : prev));
     }, 320);
-  }, [clearTimers, refreshLiveState, schedule]);
+  }, [clearTimers, refreshLiveState, schedule, walletSessionRequests]);
 
   const simulateSignOut = useCallback(() => {
     setActionError(null);
     if (APP_MODE === "live") {
       void (async () => {
-        liveRequestIdRef.current += 1;
         setIsBusy(true);
         try {
-          await apiDeleteSession();
-          activeLiveWalletRef.current = null;
-          setIsLoading(false);
-          setLearningPathLoading(false);
-          setLockedJustNow(false);
-          setWrongNetwork(false);
-          setCompletedModules([]);
-          setLastReceipt(null);
-          setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
-          setLiveLearningPath(LIVE_UNAUTHENTICATED_PATH);
-          setSessionRevision((prev) => prev + 1);
+          await invalidateLiveWallet(LIVE_UNAUTHENTICATED_PATH.message);
         } finally {
           setIsBusy(false);
         }
@@ -393,7 +397,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
     setLockedJustNow(false);
     setWrongNetwork(false);
     setScenarioIdState("unauthenticated");
-  }, [clearTimers]);
+  }, [clearTimers, invalidateLiveWallet]);
 
   const runLiveChainTx = useCallback(
     async (
