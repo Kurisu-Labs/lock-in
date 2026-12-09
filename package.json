@@ -17,6 +17,7 @@
     "db:migrate": "npm run db:migrate --workspace @lock-in/web",
     "ops": "npm run ops --workspace @lock-in/web --",
     "worker": "npm run worker --workspace @lock-in/web --",
+    "demo:b2b": "npm run demo:b2b --workspace @lock-in/web",
     "contract:lint": "redocly lint --config contracts/redocly.yaml",
     "contract:types": "openapi-typescript contracts/lock-in-phase-a.openapi.yaml -o apps/web/lib/generated/phase-a.ts",
     "contract:check": "node contracts/check-fixtures.mjs && npm run contract:lint && npm run contract:types -- --check",
