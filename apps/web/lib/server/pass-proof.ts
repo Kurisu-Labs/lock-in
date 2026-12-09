@@ -1,4 +1,4 @@
-import { Program } from "@anchor-lang/core";
+import { type BorshInstructionCoder, Program } from "@anchor-lang/core";
 import { Connection, PublicKey } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
 import type { LockIn } from "../../../../contracts/anchor/lock_in";
@@ -11,17 +11,26 @@ import {
   type OnChainCommitment,
   type OnChainCommitmentState,
   type OnChainOutcome,
+  deriveCommitmentPda,
 } from "./solana";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type PassResolutionSource = "INITIAL_REVIEW" | "APPEAL_OVERTURNED" | "ON_CHAIN_CONFIRMED";
 
+export interface ApprovedCohortCourseMapping {
+  policyAddress?: string;
+  cohortId?: string;
+  courseId: string;
+  courseTitle: string;
+  courseUrl: string;
+}
+
 export interface PassProofRecord {
   proofId: string;
   commitmentAddress: string;
   policyAddress: string;
-  cohortId: string | null;
+  cohortId: string;
   courseId: string;
   courseTitle: string;
   courseUrl: string;
@@ -74,6 +83,11 @@ export interface PassProofDecisionReader {
   findConfirmedPassByDecisionId(decisionId: string): Promise<ConfirmedPassDecisionRow | null>;
 }
 
+export type PassProofConnectionLike = Pick<
+  Connection,
+  "getAccountInfo" | "getSignaturesForAddress" | "getTransaction"
+>;
+
 export function buildDevnetAddressExplorerUrl(address: string): string {
   return `https://explorer.solana.com/address/${encodeURIComponent(address)}?cluster=devnet`;
 }
@@ -99,24 +113,47 @@ function getIdlAccountDiscriminator(accountName: string): Buffer {
   return Buffer.from(entry.discriminator);
 }
 
-function getIdlInstructionDiscriminator(instructionName: string): Buffer {
+function getIdlCommitmentAccountIndex(instructionName: string): number {
   const entry = lockInIdl.instructions.find((item) => item.name === instructionName);
   if (!entry) {
     throw new Error(`Instruction "${instructionName}" not found in contracts/anchor/lock_in.json`);
   }
-  return Buffer.from(entry.discriminator);
+  const index = entry.accounts.findIndex((account) => account.name === "commitment");
+  if (index < 0) {
+    throw new Error(`Instruction "${instructionName}" has no commitment account in IDL`);
+  }
+  return index;
 }
 
+const COMMITMENT_DISC = getIdlAccountDiscriminator("Commitment");
 const POLICY_V1_DISC = getIdlAccountDiscriminator("CohortPolicy");
 const POLICY_V2_DISC = getIdlAccountDiscriminator("CohortPolicyV2");
-const RECORD_PASS_DISCS = [
-  getIdlInstructionDiscriminator("record_pass"),
-  getIdlInstructionDiscriminator("record_pass_v2"),
-];
-const RESOLVE_APPEAL_DISCS = [
-  getIdlInstructionDiscriminator("resolve_appeal"),
-  getIdlInstructionDiscriminator("resolve_appeal_v2"),
-];
+
+const PASS_DECISION_INSTRUCTION_META: Record<
+  string,
+  { source: PassResolutionSource; commitmentAccountIndex: number; requiresPassOutcome: boolean }
+> = {
+  recordPass: {
+    source: "INITIAL_REVIEW",
+    commitmentAccountIndex: getIdlCommitmentAccountIndex("record_pass"),
+    requiresPassOutcome: false,
+  },
+  recordPassV2: {
+    source: "INITIAL_REVIEW",
+    commitmentAccountIndex: getIdlCommitmentAccountIndex("record_pass_v2"),
+    requiresPassOutcome: false,
+  },
+  resolveAppeal: {
+    source: "APPEAL_OVERTURNED",
+    commitmentAccountIndex: getIdlCommitmentAccountIndex("resolve_appeal"),
+    requiresPassOutcome: true,
+  },
+  resolveAppealV2: {
+    source: "APPEAL_OVERTURNED",
+    commitmentAccountIndex: getIdlCommitmentAccountIndex("resolve_appeal_v2"),
+    requiresPassOutcome: true,
+  },
+};
 
 function bnToBigInt(value: { toString(): string }): bigint {
   return BigInt(value.toString());
@@ -143,17 +180,113 @@ function mapAnchorOutcome(raw: Record<string, unknown> | null): OnChainOutcome |
   throw new Error(`Unknown Anchor Outcome variant: ${JSON.stringify(raw)}`);
 }
 
+function deriveCanonicalPolicyPda(
+  programId: PublicKey,
+  prefix: "cohort" | "cohort_v2",
+  operator: PublicKey,
+  cohortIdBytes: number[] | Uint8Array,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from(prefix), operator.toBuffer(), Buffer.from(cohortIdBytes)],
+    programId,
+  );
+  return pda;
+}
+
+export function buildApprovedCohortMappings(
+  config: ServerConfig,
+  rawExtraMappingsJson: string | undefined = process.env.LOCKIN_VERIFIED_COHORT_COURSES_JSON,
+): ApprovedCohortCourseMapping[] {
+  const mappings: ApprovedCohortCourseMapping[] = [];
+
+  if (config.cohortAddress && parseCanonicalPublicKey(config.cohortAddress)) {
+    mappings.push({
+      policyAddress: config.cohortAddress,
+      courseId: config.course.courseId,
+      courseTitle: config.course.title,
+      courseUrl: config.course.courseUrl,
+    });
+  }
+
+  const trimmed = rawExtraMappingsJson?.trim();
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (!item || typeof item !== "object") continue;
+          const record = item as Record<string, unknown>;
+          const policyAddress =
+            typeof record.policyAddress === "string" && parseCanonicalPublicKey(record.policyAddress)
+              ? record.policyAddress
+              : undefined;
+          const cohortId =
+            typeof record.cohortId === "string" && UUID_RE.test(record.cohortId)
+              ? record.cohortId.toLowerCase()
+              : undefined;
+          if (!policyAddress && !cohortId) continue;
+          if (
+            typeof record.courseId === "string" &&
+            record.courseId.trim().length > 0 &&
+            typeof record.courseTitle === "string" &&
+            record.courseTitle.trim().length > 0 &&
+            typeof record.courseUrl === "string" &&
+            record.courseUrl.trim().length > 0
+          ) {
+            mappings.push({
+              policyAddress,
+              cohortId,
+              courseId: record.courseId.trim(),
+              courseTitle: record.courseTitle.trim(),
+              courseUrl: record.courseUrl.trim(),
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed optional env JSON; never fall back to unmapped cohorts.
+    }
+  }
+
+  return mappings;
+}
+
+export function findApprovedCourseForCohort(
+  mappings: readonly ApprovedCohortCourseMapping[],
+  policyAddress: string,
+  cohortId: string,
+): ApprovedCohortCourseMapping | null {
+  const normalizedCohortId = cohortId.toLowerCase();
+  for (const mapping of mappings) {
+    if (mapping.policyAddress && mapping.policyAddress !== policyAddress) {
+      continue;
+    }
+    if (mapping.cohortId && mapping.cohortId.toLowerCase() !== normalizedCohortId) {
+      continue;
+    }
+    if (mapping.policyAddress || mapping.cohortId) {
+      return mapping;
+    }
+  }
+  return null;
+}
+
 export class SolanaPassProofChainReader implements PassProofChainReader {
-  private readonly connection: Connection;
+  private readonly connection: PassProofConnectionLike;
   private readonly program: Program<LockIn>;
   private readonly programId: PublicKey;
 
-  constructor(rpcUrl: string, programIdOverride?: string) {
-    this.connection = new Connection(rpcUrl, "confirmed");
+  constructor(
+    rpcUrl: string,
+    programIdOverride?: string,
+    connectionOverride?: PassProofConnectionLike,
+  ) {
+    const connection = connectionOverride ?? new Connection(rpcUrl, "confirmed");
+    this.connection = connection;
     const idl = programIdOverride
       ? ({ ...lockInIdl, address: programIdOverride } as LockIn)
       : (lockInIdl as LockIn);
-    this.program = new Program<LockIn>(idl, { connection: this.connection });
+    this.program = new Program<LockIn>(idl, { connection: connection as Connection });
     this.programId = this.program.programId;
   }
 
@@ -162,8 +295,21 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
     if (!pubkey) return null;
 
     try {
-      const raw = await this.program.account.commitment.fetchNullable(pubkey, "confirmed");
-      if (!raw) return null;
+      const info = await this.connection.getAccountInfo(pubkey, "confirmed");
+      if (!info) return null;
+      // Enforce program ownership and official Commitment PDA before decoding.
+      if (!info.owner.equals(this.programId)) return null;
+      if (info.data.length < 8 || !info.data.subarray(0, 8).equals(COMMITMENT_DISC)) {
+        return null;
+      }
+
+      const raw = this.program.coder.accounts.decode("commitment", info.data) as Awaited<
+        ReturnType<typeof this.program.account.commitment.fetch>
+      >;
+      const expectedPda = deriveCommitmentPda(this.programId, raw.policy, raw.learner);
+      if (!expectedPda.equals(pubkey)) {
+        return null;
+      }
 
       return {
         address: pubkey.toBase58(),
@@ -203,12 +349,22 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
 
     try {
       const info = await this.connection.getAccountInfo(pubkey, "confirmed");
-      if (!info || info.data.length < 8) return null;
+      if (!info?.owner.equals(this.programId) || info.data.length < 8) {
+        return null;
+      }
       const disc = info.data.subarray(0, 8);
       if (disc.equals(POLICY_V1_DISC)) {
         const decoded = this.program.coder.accounts.decode("cohortPolicy", info.data) as {
+          operator: PublicKey;
           config: { cohortId: number[]; rubricVersion: string };
         };
+        const expectedPda = deriveCanonicalPolicyPda(
+          this.programId,
+          "cohort",
+          decoded.operator,
+          decoded.config.cohortId,
+        );
+        if (!expectedPda.equals(pubkey)) return null;
         return {
           cohortId: bytes16ToUuid(decoded.config.cohortId),
           rubricVersion: decoded.config.rubricVersion,
@@ -216,8 +372,16 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
       }
       if (disc.equals(POLICY_V2_DISC)) {
         const decoded = this.program.coder.accounts.decode("cohortPolicyV2", info.data) as {
+          operator: PublicKey;
           config: { cohortId: number[]; rubricVersion: string };
         };
+        const expectedPda = deriveCanonicalPolicyPda(
+          this.programId,
+          "cohort_v2",
+          decoded.operator,
+          decoded.config.cohortId,
+        );
+        if (!expectedPda.equals(pubkey)) return null;
         return {
           cohortId: bytes16ToUuid(decoded.config.cohortId),
           rubricVersion: decoded.config.rubricVersion,
@@ -249,19 +413,33 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
         });
         if (!tx || tx.meta?.err) continue;
         const message = tx.transaction.message;
-        const accountKeys = message.staticAccountKeys;
+        const accountKeys = message.getAccountKeys({
+          accountKeysFromLookups: tx.meta?.loadedAddresses,
+        });
         for (const ix of message.compiledInstructions) {
-          const progKey = accountKeys[ix.programIdIndex];
+          const progKey = accountKeys.get(ix.programIdIndex);
           if (!progKey?.equals(this.programId)) continue;
           const data = Buffer.from(ix.data);
           if (data.length < 8) continue;
-          const disc = data.subarray(0, 8);
-          if (RESOLVE_APPEAL_DISCS.some((target) => disc.equals(target))) {
-            return { signature: sigInfo.signature, source: "APPEAL_OVERTURNED" };
+
+          const decoded = (this.program.coder.instruction as BorshInstructionCoder).decode(data);
+          if (!decoded) continue;
+          const meta = PASS_DECISION_INSTRUCTION_META[decoded.name];
+          if (!meta) continue;
+
+          // Match the exact commitment account targeted by this instruction.
+          const commitmentAccountKeyIndex = ix.accountKeyIndexes[meta.commitmentAccountIndex];
+          if (commitmentAccountKeyIndex === undefined) continue;
+          const ixCommitmentKey = accountKeys.get(commitmentAccountKeyIndex);
+          if (!ixCommitmentKey?.equals(pubkey)) continue;
+
+          // For resolve_appeal / resolve_appeal_v2, require Outcome::Pass specifically.
+          if (meta.requiresPassOutcome) {
+            const outcome = (decoded.data as { outcome?: Record<string, unknown> | null }).outcome;
+            if (!outcome || !("pass" in outcome)) continue;
           }
-          if (RECORD_PASS_DISCS.some((target) => disc.equals(target))) {
-            return { signature: sigInfo.signature, source: "INITIAL_REVIEW" };
-          }
+
+          return { signature: sigInfo.signature, source: meta.source };
         }
       }
       return null;
@@ -349,6 +527,7 @@ export async function resolvePassProof(params: {
   chainReader: PassProofChainReader;
   decisionReader: PassProofDecisionReader | null;
   config: ServerConfig;
+  approvedCohorts?: readonly ApprovedCohortCourseMapping[];
 }): Promise<PassProofLookupResult> {
   const requestedId = params.rawId.trim();
   if (!requestedId) {
@@ -379,6 +558,34 @@ export async function resolvePassProof(params: {
       return { status: "NOT_FOUND", requestedId };
     }
 
+    // Defense-in-depth: confirm commitment address matches official Lock-In Commitment PDA.
+    const programPubkey = parseCanonicalPublicKey(params.config.programId);
+    const policyPubkey = parseCanonicalPublicKey(commitment.policyAddress);
+    const learnerPubkey = parseCanonicalPublicKey(commitment.learner);
+    if (!programPubkey || !policyPubkey || !learnerPubkey) {
+      return { status: "NOT_FOUND", requestedId };
+    }
+    const expectedCommitmentPda = deriveCommitmentPda(programPubkey, policyPubkey, learnerPubkey);
+    if (expectedCommitmentPda.toBase58() !== commitment.address) {
+      return { status: "NOT_FOUND", requestedId };
+    }
+
+    const policyMeta = await params.chainReader.getPolicyMeta(commitment.policyAddress);
+    if (!policyMeta) {
+      return { status: "NOT_FOUND", requestedId };
+    }
+
+    // Require an approved cohort -> course mapping before issuing any proof status.
+    const approvedCohorts = params.approvedCohorts ?? buildApprovedCohortMappings(params.config);
+    const matchedCourse = findApprovedCourseForCohort(
+      approvedCohorts,
+      commitment.policyAddress,
+      policyMeta.cohortId,
+    );
+    if (!matchedCourse) {
+      return { status: "NOT_FOUND", requestedId };
+    }
+
     const commitmentExplorerUrl = buildDevnetAddressExplorerUrl(commitment.address);
     const isConfirmedPass =
       (commitment.state === "FINAL" || commitment.state === "SETTLED") &&
@@ -394,14 +601,11 @@ export async function resolvePassProof(params: {
       };
     }
 
-    const [policyMeta, dbDecision] = await Promise.all([
-      params.chainReader.getPolicyMeta(commitment.policyAddress),
-      decisionRow
-        ? Promise.resolve(decisionRow)
-        : params.decisionReader
-          ? params.decisionReader.findConfirmedPassByCommitment(commitment.address)
-          : Promise.resolve(null),
-    ]);
+    const dbDecision = decisionRow
+      ? decisionRow
+      : params.decisionReader
+        ? await params.decisionReader.findConfirmedPassByCommitment(commitment.address)
+        : null;
 
     let decisionTxSignature = dbDecision?.txSignature ?? null;
     let resolutionSource: PassResolutionSource =
@@ -432,14 +636,11 @@ export async function resolvePassProof(params: {
         proofId: commitment.address,
         commitmentAddress: commitment.address,
         policyAddress: commitment.policyAddress,
-        cohortId: policyMeta?.cohortId ?? null,
-        courseId: params.config.course.courseId,
-        courseTitle: params.config.course.title,
-        courseUrl: params.config.course.courseUrl,
-        rubricVersion:
-          policyMeta?.rubricVersion ??
-          dbDecision?.rubricVersion ??
-          httpFixtures.course.response.body.rubricVersion,
+        cohortId: policyMeta.cohortId,
+        courseId: matchedCourse.courseId,
+        courseTitle: matchedCourse.courseTitle,
+        courseUrl: matchedCourse.courseUrl,
+        rubricVersion: policyMeta.rubricVersion,
         learnerWallet: commitment.learner,
         cluster: params.config.cluster,
         commitmentState: commitment.state === "SETTLED" ? "SETTLED" : "FINAL",
