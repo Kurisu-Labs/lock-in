@@ -47,16 +47,20 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ## Sprint 2 — Self-paced dan perpanjangan
 
+The approved [parallel workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.md) assigns end-to-end ownership of Sprint 2 to Rakha. Arya can review shared interfaces and learner-facing deadline behavior.
+
+Review the policy, local model, and demo together at the end of Sprint 2 in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
+
 ### B2-01 — Desain policy dan waktu self-paced
 
-**Rakha · Backlog.** Arya review dampak UX. Gunakan PB-01 bila cakupan mencakup pool bonus.
+**Rakha · Design complete for the local prototype.** See the [self-paced policy design](lock-in-b2-01-self-paced-policy-design.md) for the timing rules and prototype examples.
 
 - [ ] Tentukan kapan jam tiap learner mulai, formula cutoff dan review, dan syarat menggunakan satu perpanjangan sebelum cutoff. Tulis contoh dari dua waktu mulai berbeda beserta nilai timestamp yang diharapkan.
 - [ ] Putuskan apakah demo membuktikan refund pokok dengan mode self-paced sederhana atau perlu window pengelompokan untuk pool. Catat keputusan tentang banding, timeout, dan settlement manual. Review kompatibilitas jika bentuk policy atau instruksi berubah.
 
 ### B2-02 — Terapkan cutoff dan perpanjangan
 
-**Rakha · Backlog.** Menunggu desain B2-01 disepakati.
+**Rakha · Implemented.** The local timing, receipt, and refund model is included in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
 
 - [ ] Implementasikan policy tes dan simpan cutoff efektif yang sama untuk grading, app, dan settlement. Pakai sumber waktu yang disepakati.
 - [ ] Tambahkan tes dua waktu mulai, perpanjangan pertama, permintaan duplikat, permintaan saat atau setelah cutoff, dan timeout. Verifikasi refund pokok dan jalur manual saat worker mati.
@@ -64,7 +68,7 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ### B2-03 — Tampilkan jadwal dan demo self-paced
 
-**Arya · Backlog.** Tampilan mock bisa mulai setelah B2-01. Integrasi menunggu B2-02.
+**Rakha · Demo complete.** The [CLI demo](lock-in-b2-01-self-paced-policy-design.md#prototype-demo) shows both deadlines, the extension, and each learner's refund.
 
 - [ ] Tampilkan cutoff, sisa waktu, status perpanjangan, dan tanda hasil final untuk learner. Refresh data setelah perpanjangan.
 - [ ] Demo dua learner dengan cutoff berbeda dan satu perpanjangan valid. Catat rejection untuk perpanjangan ulang serta status settlement yang terlihat di app.
@@ -89,10 +93,10 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B3-03 — Opt-in dari app dan demo credential
 
-**Arya · Ready.** Integrasi UI opt-in di `/verify/[id]` memakai API B3-02.
+**Arya · Review.** Opt-in modal, verification status panel on `/verify/[id]`, mock/live demo flows (opt-in, cancel, already issued), and baseline tier decision (`PASS` only; grade tiers deferred until rubric thresholds and learner utility are agreed upon).
 
-- [ ] Tambahkan tindakan opt-in di halaman bukti lulus dan tampilkan status konfirmasi dan verifikasi credential. Jangan tampilkan nilai mentah atau link artefak di metadata publik.
-- [ ] Demo PASS yang memilih menerbitkan, wallet yang membatalkan tindakan, dan PASS yang sudah punya credential. Catat keputusan apakah tier dibutuhkan.
+- [x] Tambahkan tindakan opt-in di halaman bukti lulus dan tampilkan status konfirmasi dan verifikasi credential. Jangan tampilkan nilai mentah atau link artefak di metadata publik.
+- [x] Demo PASS yang memilih menerbitkan, wallet yang membatalkan tindakan, dan PASS yang sudah punya credential. Catat keputusan apakah tier dibutuhkan.
 
 ## Sprint 4 — Prototipe verifier B2B internal
 

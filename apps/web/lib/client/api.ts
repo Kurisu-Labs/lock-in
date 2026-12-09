@@ -177,6 +177,54 @@ export async function apiGetCourseLab(
   }
 }
 
+export async function apiGetProofCredential(
+  id: string,
+): Promise<ApiResponse<components["schemas"]["ProofCredentialStatusResponse"]>> {
+  try {
+    const res = await fetch(`/v1/proofs/${encodeURIComponent(id)}/credential`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    return parseJsonResponse<components["schemas"]["ProofCredentialStatusResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Completion credential status is temporarily unavailable.",
+      },
+    };
+  }
+}
+
+export async function apiIssueMyCredential(
+  commitmentAddress: string,
+): Promise<ApiResponse<components["schemas"]["IssueCredentialResponse"]>> {
+  try {
+    const res = await fetch("/v1/me/credentials", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ commitmentAddress }),
+    });
+    return parseJsonResponse<components["schemas"]["IssueCredentialResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Could not reach Solana Devnet to mint your credential. Please retry.",
+      },
+    };
+  }
+}
+
 export async function apiGetChallengeEligibility(): Promise<
   ApiResponse<components["schemas"]["ChallengeEligibilityResponse"]>
 > {
