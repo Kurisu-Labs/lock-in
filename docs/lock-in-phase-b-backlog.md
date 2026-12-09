@@ -49,7 +49,7 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 The approved [parallel workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.md) assigns end-to-end ownership of Sprint 2 to Rakha. Arya can review shared interfaces and learner-facing deadline behavior.
 
-The [Devnet delivery](lock-in-self-paced-devnet-evidence.md) connects the application to the self-paced program. It verifies different learner cutoffs, one extension, independent settlement, and full principal refunds in the internal smoke cohort.
+**Closed for internal Devnet.** The [Devnet delivery](lock-in-self-paced-devnet-evidence.md) connects the application to the self-paced program. It verifies different learner cutoffs, one extension, independent settlement, and full principal refunds in the internal smoke cohort.
 
 Review the policy, local model, and demo together at the end of Sprint 2 in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
 
