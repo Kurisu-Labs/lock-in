@@ -1,9 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import { formatUsdcAmount } from "../../lib/format";
-import { PUBLISHED_COURSES } from "../../lib/policy";
+import {
+  COURSE_2_PUBLIC_SUMMARY,
+  LEARNING_PATH_DESCRIPTION,
+  LEARNING_PATH_TITLE,
+  LEARNING_PATH_URL,
+  deriveLearningPathAccessFromScenario,
+  isCourse2Accessible,
+} from "../../lib/learning-path";
+import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
+import { AlertIcon, LockIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
 import { DeadlineValue } from "../_components/ui-primitives";
 
@@ -12,8 +22,16 @@ export default function CoursesCatalogPage() {
   const activeCommitment = scenario.data?.commitment ?? null;
   const catalogItems =
     mode === "live"
-      ? PUBLISHED_COURSES.map((item) => ({ ...item, course: liveCourse }))
+      ? PUBLISHED_COURSES.map((item) =>
+          item.slug === DEFAULT_COURSE_SLUG ? { ...item, course: liveCourse } : item,
+        )
       : PUBLISHED_COURSES;
+
+  const pathAccess = useMemo(
+    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
+    [mode, scenario],
+  );
+  const course2Unlocked = pathAccess !== null && isCourse2Accessible(pathAccess);
 
   return (
     <>
@@ -23,9 +41,14 @@ export default function CoursesCatalogPage() {
       >
         <TopNavBar variant="hero" />
 
-        <h1 id="courses-heading" className="display-md">
-          Courses
-        </h1>
+        <div className="page-header-row" style={{ padding: 0 }}>
+          <h1 id="courses-heading" className="display-md">
+            Courses
+          </h1>
+          <Link href={LEARNING_PATH_URL} className="btn btn-secondary">
+            View {LEARNING_PATH_TITLE} path
+          </Link>
+        </div>
         <p className="prose">
           Preview lessons and practice quizzes for free, then check each class&apos;s rules and
           deposit before joining.
@@ -43,6 +66,11 @@ export default function CoursesCatalogPage() {
             return (
               <article key={item.slug} className="catalog-row">
                 <div className="stack-sm">
+                  <div className="path-step-header">
+                    <span className="path-step-pill">Step 01</span>
+                    <span className="meta-text">{LEARNING_PATH_TITLE}</span>
+                  </div>
+
                   <h2 className="section-h2">
                     <Link href={item.coursePath} className="catalog-title-link">
                       {course.title}
@@ -73,8 +101,11 @@ export default function CoursesCatalogPage() {
                   </dl>
 
                   <div className="action-row">
-                    <Link href={item.coursePath} className="btn btn-primary">
-                      Open course
+                    <Link
+                      href={item.coursePath}
+                      className={course2Unlocked ? "btn btn-secondary" : "btn btn-primary"}
+                    >
+                      {course2Unlocked ? "Review course" : "Open course"}
                     </Link>
                     {isEnrolled ? (
                       <Link href="/dashboard" className="btn btn-secondary">
@@ -90,6 +121,100 @@ export default function CoursesCatalogPage() {
               </article>
             );
           })}
+
+          <article className="catalog-row">
+            <div className="stack-sm">
+              <div className="path-step-header">
+                <span className="path-step-pill">Step 02</span>
+                {pathAccess?.kind === "unauthenticated" && (
+                  <span className="status-badge status-badge-neutral">
+                    <LockIcon width={14} height={14} />
+                    <span>Sign in required</span>
+                  </span>
+                )}
+                {pathAccess?.kind === "unavailable" && (
+                  <span className="status-badge status-badge-danger">
+                    <AlertIcon width={14} height={14} />
+                    <span>Status unavailable</span>
+                  </span>
+                )}
+                {pathAccess?.kind === "ready" && !course2Unlocked && (
+                  <span className="status-badge status-badge-neutral">
+                    <LockIcon width={14} height={14} />
+                    <span>Locked</span>
+                  </span>
+                )}
+                {pathAccess?.kind === "ready" && course2Unlocked && (
+                  <span className="status-badge status-badge-info">
+                    <UnlockIcon width={14} height={14} />
+                    <span>Available</span>
+                  </span>
+                )}
+              </div>
+
+              <h2 className="section-h2">
+                <Link href={COURSE_2_PUBLIC_SUMMARY.coursePath} className="catalog-title-link">
+                  {COURSE_2_PUBLIC_SUMMARY.title}
+                </Link>
+              </h2>
+
+              <p className="prose">{COURSE_2_PUBLIC_SUMMARY.description}</p>
+
+              <p className="meta-text" style={{ margin: 0 }}>
+                {COURSE_2_PUBLIC_SUMMARY.exerciseCount} hands-on lab exercises ·{" "}
+                {COURSE_2_PUBLIC_SUMMARY.durationLabel} · Part of{" "}
+                <Link href={LEARNING_PATH_URL} className="catalog-title-link">
+                  {LEARNING_PATH_TITLE}
+                </Link>
+              </p>
+            </div>
+
+            <div className="stack-md">
+              <dl className="kv-list">
+                <div className="kv-row">
+                  <dt>Prerequisite</dt>
+                  <dd>{COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle} PASS</dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Access</dt>
+                  <dd>
+                    {pathAccess
+                      ? course2Unlocked
+                        ? "Unlocked for your wallet"
+                        : "Requires a confirmed PASS"
+                      : "Preview"}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="action-row">
+                <Link
+                  href={COURSE_2_PUBLIC_SUMMARY.coursePath}
+                  className={course2Unlocked ? "btn btn-primary" : "btn btn-secondary"}
+                >
+                  {course2Unlocked ? "Open lab" : "View lab overview"}
+                </Link>
+                <Link href={LEARNING_PATH_URL} className="btn btn-tertiary">
+                  Learning path
+                </Link>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section className="panel stack-sm" aria-labelledby="catalog-path-heading">
+        <span className="section-kicker">Structured sequence</span>
+        <div className="page-header-row" style={{ padding: 0 }}>
+          <div className="stack-sm">
+            <h2 id="catalog-path-heading" className="section-h2">
+              {LEARNING_PATH_TITLE} learning path
+            </h2>
+            <p className="prose">{LEARNING_PATH_DESCRIPTION}</p>
+          </div>
+          <Link href={LEARNING_PATH_URL} className="btn btn-secondary">
+            Open path view
+          </Link>
         </div>
       </section>
     </>

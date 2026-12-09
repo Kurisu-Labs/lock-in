@@ -32,12 +32,14 @@ import { CopyButton } from "./ui-primitives";
 const NAV_ITEMS = [
   { href: "/", label: "Home" },
   { href: "/courses", label: "Courses" },
+  { href: "/paths", label: "Paths" },
   { href: "/dashboard", label: "My Progress" },
 ] as const;
 
 function isNavActive(href: string, pathname: string): boolean {
   if (href === "/") return pathname === "/";
   if (href === "/courses") return pathname.startsWith("/courses") || pathname === "/rules";
+  if (href === "/paths") return pathname.startsWith("/paths");
   return pathname.startsWith(href);
 }
 

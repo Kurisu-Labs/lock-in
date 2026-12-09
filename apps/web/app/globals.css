@@ -267,6 +267,7 @@ select:disabled,
   text-decoration: none;
   font-size: 0.94rem;
   font-weight: 500;
+  white-space: nowrap;
   border-bottom: 2px solid transparent;
   transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out;
 }
@@ -835,6 +836,170 @@ select:disabled,
   text-decoration: underline;
 }
 
+/* Status badges (icon + text label, never color alone) */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  width: fit-content;
+  white-space: nowrap;
+}
+
+.status-badge-success {
+  background: var(--status-success-bg);
+  color: var(--status-success-fg);
+}
+
+.status-badge-info {
+  background: var(--status-info-bg);
+  color: var(--status-info-fg);
+}
+
+.status-badge-warning {
+  background: var(--status-warning-bg);
+  color: var(--status-warning-fg);
+}
+
+.status-badge-danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-fg);
+}
+
+.status-badge-neutral {
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral-fg);
+}
+
+/* Learning path ordered ledger & Course 2 lab outline */
+.path-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.path-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.path-step-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 28px;
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+
+.path-step-row:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.path-step-row:last-child {
+  padding-bottom: 4px;
+}
+
+.path-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.path-step-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--bezel);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.path-step-pill-done {
+  background: var(--status-success-fg);
+  color: var(--surface);
+}
+
+.path-inline-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.path-step-aside {
+  align-items: flex-start;
+  justify-self: end;
+  width: 100%;
+}
+
+.lab-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lab-outline-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.lab-outline-row:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.lab-outline-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.lab-step-list,
+.lab-check-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.check-row.lab-done-toggle {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  align-items: center;
+  white-space: nowrap;
+}
+
 /* Tables & Key-Value lists */
 .ledger-table {
   width: 100%;
@@ -1281,7 +1446,8 @@ select:disabled,
   .hero-split,
   .ledger-split,
   .split-8-4,
-  .catalog-row {
+  .catalog-row,
+  .path-step-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
