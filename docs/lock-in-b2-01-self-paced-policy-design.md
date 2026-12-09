@@ -2,7 +2,7 @@
 
 **Owner:** Rakha
 
-**Status:** Proposed for review. Local prototype parameters in this document are test fixtures.
+**Status:** Included in the Sprint 2 prototype and its end-of-sprint review. Local prototype parameters in this document are test fixtures.
 
 Sprint 2 should prove that two learners can start at different times, receive different submission deadlines, each use one eligible extension, and settle their principal independently. The prototype uses synthetic data and a deterministic clock. The approved [Phase B workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.md) assigns design, implementation, and the demo to one owner.
 
@@ -56,9 +56,9 @@ The fixtures use a 14-day course, a 24-hour extension, and a 48-hour review wind
 | **B2-02 · Submission and refund** | Apply the effective cutoff to receipt acceptance. Keep the original receipt on replay. Model final PASS and timeout cancellation, with a full principal refund once per learner and a small ledger in atomic token units. | Test the second before cutoff, cutoff itself, receipt replay, review timeout, refund while the other learner is still active, and repeated settlement. |
 | **B2-03 · Demo and handoff** | Add a small CLI report over the same model. Show each learner's effective cutoff, extension status, final outcome, and balance changes. Include the commands and output in one implementation PR. | Learner B receives one refund while A remains active. A can later settle independently. The demo ledger reconciles and the automated checks pass. |
 
-The proposed files are `apps/web/scripts/self-paced-model.ts` for the prototype state transitions, `apps/web/scripts/self-paced-demo.ts` for the two-learner example and report, and `apps/web/tests/self-paced-model.test.ts` for the timing and accounting checks. Use the existing npm workspace and `tsx` setup. Run the demo from the repository root with `node --import tsx apps/web/scripts/self-paced-demo.ts` once the script exists. Run `npm run check` and `npm run test:web` before requesting review.
+The prototype uses `apps/web/scripts/self-paced-model.ts` for state transitions, `apps/web/scripts/self-paced-demo.ts` for the two-learner report, and `apps/web/tests/self-paced-model.test.ts` for timing and accounting checks. Run `npm run check` and `npm run test:web` when closing the sprint.
 
-Rakha owns B2-02 and B2-03 together. The local model and CLI can proceed without a shared API or IDL change. Arya can continue credential or reputation work in parallel and review the demo's learner-facing deadlines when useful.
+Rakha owns B2-02 and B2-03 together. The local model and CLI can proceed without a shared API or IDL change. Arya can continue credential or reputation work in parallel. The combined Sprint 2 review includes the timing policy, model, and CLI evidence.
 
 ## Prototype demo
 

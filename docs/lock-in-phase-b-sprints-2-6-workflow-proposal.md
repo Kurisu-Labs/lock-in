@@ -8,7 +8,7 @@ This is a proposal for the team to review. The current [Phase B plan](lock-in-ph
 
 1. Give each feature one owner, one demo outcome, and a short list of acceptance checks. The owner can implement the smallest useful server, app, or CLI changes needed for that outcome.
 2. When two branches really share an interface, write down the input, output, and one fixture at the start. Both can work from that fixture. The owner makes routine choices within the agreed scope and records them in the PR.
-3. Review a working feature in its existing PR. Consolidate feedback in one round where possible, and put small fixes in the same PR. While a PR is in review, pick up the next independent ready item.
+3. Review the combined sprint deliverables once the sprint work is complete. Use the existing PR for that review and any follow-up fixes. While the completed sprint is in review, pick up the next independent ready item.
 4. Bring decisions to both owners early when the change crosses a shared API or IDL boundary, changes signer authority or data visibility, or affects cutoff, settlement, or the movement of funds. Keep the question and a concrete proposal in one place. Only the affected work waits.
 5. Use the applicable automated checks and record the outcome in the PR. Add a manual Devnet check when the feature needs on-chain evidence. Real-funds, partner, and pooled-reward gates follow the [Final Plan](lock-in-final-plan-v1.1.md#12-risiko-dan-legal).
 

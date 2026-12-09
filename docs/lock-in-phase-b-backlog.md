@@ -49,16 +49,18 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 The approved [parallel workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.md) assigns end-to-end ownership of Sprint 2 to Rakha. Arya can review shared interfaces and learner-facing deadline behavior.
 
+Review the policy, local model, and demo together at the end of Sprint 2 in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
+
 ### B2-01 — Desain policy dan waktu self-paced
 
-**Rakha · In review.** See the [self-paced policy design](lock-in-b2-01-self-paced-policy-design.md) for the proposed timing rules and prototype examples.
+**Rakha · Design complete for the local prototype.** See the [self-paced policy design](lock-in-b2-01-self-paced-policy-design.md) for the timing rules and prototype examples.
 
 - [ ] Tentukan kapan jam tiap learner mulai, formula cutoff dan review, dan syarat menggunakan satu perpanjangan sebelum cutoff. Tulis contoh dari dua waktu mulai berbeda beserta nilai timestamp yang diharapkan.
 - [ ] Putuskan apakah demo membuktikan refund pokok dengan mode self-paced sederhana atau perlu window pengelompokan untuk pool. Catat keputusan tentang banding, timeout, dan settlement manual. Review kompatibilitas jika bentuk policy atau instruksi berubah.
 
 ### B2-02 — Terapkan cutoff dan perpanjangan
 
-**Rakha · In review.** The local timing, receipt, and refund model is included in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
+**Rakha · Implemented.** The local timing, receipt, and refund model is included in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35).
 
 - [ ] Implementasikan policy tes dan simpan cutoff efektif yang sama untuk grading, app, dan settlement. Pakai sumber waktu yang disepakati.
 - [ ] Tambahkan tes dua waktu mulai, perpanjangan pertama, permintaan duplikat, permintaan saat atau setelah cutoff, dan timeout. Verifikasi refund pokok dan jalur manual saat worker mati.
@@ -66,7 +68,7 @@ The approved [parallel workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.m
 
 ### B2-03 — Tampilkan jadwal dan demo self-paced
 
-**Rakha · In review.** The [CLI demo](lock-in-b2-01-self-paced-policy-design.md#prototype-demo) shows both deadlines, the extension, and each learner's refund.
+**Rakha · Demo complete.** The [CLI demo](lock-in-b2-01-self-paced-policy-design.md#prototype-demo) shows both deadlines, the extension, and each learner's refund.
 
 - [ ] Tampilkan cutoff, sisa waktu, status perpanjangan, dan tanda hasil final untuk learner. Refresh data setelah perpanjangan.
 - [ ] Demo dua learner dengan cutoff berbeda dan satu perpanjangan valid. Catat rejection untuk perpanjangan ulang serta status settlement yang terlihat di app.
