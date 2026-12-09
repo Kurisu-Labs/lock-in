@@ -15,50 +15,31 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ## Sprint 1 — Learning path
 
+**Closed.** See the [Sprint 1 closeout](lock-in-phase-b-sprint-1-closeout.md) for the merged work, verification evidence, and manual test waiver.
+
 ### B1-01 — Kontrak learning path dan akses course
 
-**Rakha · Ready.** Arya review bentuk respons. Acuan awal adalah [usulan kontrak Sprint 1](lock-in-phase-b-development-plan.md#kontrak-yang-diusulkan-untuk-sprint-1).
-
-- [ ] Tetapkan satu path dengan dua course. Catat `courseId`, slug, policy Course 1 yang disetujui, dan kondisi `AVAILABLE`, `LOCKED`, serta `PASSED`.
-- [ ] Buat kontrak aditif di `contracts/lock-in-phase-a.openapi.yaml`, fixture respons di `contracts/fixtures/http.json`, dan tipe hasil generate. Sertakan kondisi 401 tanpa sesi dan 503 saat sumber data gagal. `GET /v1/course` dan `GET /v1/me/commitment` mempertahankan kontrak default yang dipakai app saat ini.
-- [ ] Sepakati dengan Arya method, path, bentuk respons, dan status error untuk endpoint privat konten lab Course 2 di samping `GET /v1/learning-path`. Tentukan cara server memeriksa akses saat learner membuka URL lab langsung.
-- [ ] Pertemukan fixture dengan Arya sebelum integrasi. `npm run contract:check` lulus.
+**Rakha · Done.** The learning path and private lab contract, generated types, and fixtures were approved and merged in [PR #29](https://github.com/Kurisu-Labs/lock-in/pull/29).
 
 ### B1-02 — Course kedua dan alur learning path
 
-**Arya · Ready.** Mulai dari fixture dan usulan kontrak. Ketergantungan pada B1-01 berlaku saat menyelaraskan field akhir.
-
-- [ ] Tambahkan satu lab tes pendek dan halaman path dengan dua langkah. Siapkan tampilan untuk belum login, belum memenuhi prasyarat, sudah memenuhi prasyarat, dan gangguan layanan.
-- [ ] Gunakan katalog dan pola tampilan repo. Konten lab yang dibatasi dipisahkan dari ringkasan publik agar dapat dimuat sesudah verifikasi server.
-- [ ] Tunjukkan demo mock yang bisa dibuka Rakha. Saat PASS aktif, tindakan utama membawa learner ke lab. Dalam state terkunci, learner melihat syarat Course 1. Build web lulus.
+**Arya · Done.** The Course 2 overview and learning path UI were merged in [PR #27](https://github.com/Kurisu-Labs/lock-in/pull/27). Mock exercises remain limited to mock mode.
 
 ### B1-03 — Verifikasi PASS dan proteksi akses di server
 
-**Rakha · Backlog.** Mulai setelah B1-01. Basisnya `apps/web/lib/server/auth.ts`, `pass-proof.ts`, dan `solana.ts`.
-
-- [ ] Implementasikan lookup policy Course 1 dari pemetaan server. Ambil wallet dari sesi dan cocokkan commitment kanonik beserta owner program, policy, wallet, dan hasil `FINAL/PASS` atau `SETTLED/PASS`. Terapkan pengecekan yang sama pada route konten Course 2.
-- [ ] Tambahkan tes layanan untuk PASS pada policy sah, belum lulus, gagal, policy berbeda, bukti milik wallet lain, sesi kadaluwarsa, dan RPC gagal. Pengecekan RPC gagal mengembalikan 503.
-- [ ] Uji bentuk respons terhadap kontrak di B1-01 dan jalankan `npm run test:web`. Siapkan catatan cara menerbitkan permit Course 2 jika demo dilanjutkan sampai lock.
+**Rakha · Done.** The private routes verify the wallet session and on-chain prerequisite PASS. The implementation and its access tests were merged in [PR #30](https://github.com/Kurisu-Labs/lock-in/pull/30).
 
 ### B1-04 — Integrasi app dengan keputusan akses
 
-**Arya · Backlog.** Mulai setelah B1-02 dan B1-03.
-
-- [ ] Sambungkan halaman path dan lab ke status server. Refresh setelah perubahan PASS. Status yang dipakai berasal dari sesi wallet aktif.
-- [ ] Cek wallet yang berganti, akses dari URL langsung, kondisi refresh, dan retry saat RPC gagal. Konten lab hanya muncul jika respons server mengizinkan.
-- [ ] Jalankan regresi alur Course 1 dari app dan `npm run check`, `npm run test:web`, serta `npm run build`.
+**Arya · Done.** The live UI integration and wallet-session regression tests were merged in [PR #32](https://github.com/Kurisu-Labs/lock-in/pull/32).
 
 ### B1-05 — Smoke learning path di Devnet
 
-**Rakha + Arya · Backlog.** Mulai setelah B1-04.
-
-- [ ] Siapkan dua wallet tes dengan status prasyarat berbeda. Coba path dan URL Course 2 dari kedua wallet. Dokumentasikan konfigurasi publik course dan policy yang dipakai.
-- [ ] Buktikan wallet dengan PASS dapat membaca lab, wallet belum PASS tetap terkunci, dan course default lama masih berjalan. Jika menguji lock Course 2, verifikasi permit hanya diberikan kepada wallet yang lolos.
-- [ ] Simpan hasil aktual, commit, dan signature jika ada transaksi baru. Lampirkan bukti ke PR sebelum menutup sprint.
+**Rakha + Arya · Manual check waived.** The team closed the sprint using the automated suite, Devnet backend preflight, and signed-out browser check. The [closeout](lock-in-phase-b-sprint-1-closeout.md#verification-evidence) records the evidence and the unrun two-wallet Phantom check.
 
 ### PB-01 — Selaraskan janji reward dan aturan slash
 
-**Rakha + Arya · Ready, paralel dengan Sprint 1.** Pakai [pertanyaan alignment](lock-in-phase-b-development-plan.md#alignment-reward-dan-slash) dan contoh Batch 5 sebagai bahan diskusi.
+**Rakha + Arya · On hold.** Resume when both owners schedule the [reward and slash discussion](lock-in-phase-b-development-plan.md#alignment-reward-dan-slash).
 
 - [ ] Isi matriks hasil untuk PASS, tidak submit, FAIL, mundur, banding, dan timeout review. Untuk setiap hasil, tulis refund, kapan slash berlaku, sumber bonus, serta tujuan sisa dana.
 - [ ] Catat apakah bonus adalah bagian dari slash, dana sponsor, atau mode terpisah. Tetapkan cara menyampaikan bonus kondisional dan siapa yang menanggung biayanya.

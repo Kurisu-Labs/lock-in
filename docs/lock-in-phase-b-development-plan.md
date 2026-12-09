@@ -32,6 +32,8 @@ Mulai dari [B1-02 — Course kedua dan alur learning path](lock-in-phase-b-backl
 
 ## Sprint 1 — Learning path
 
+**Closed.** See the [Sprint 1 closeout](lock-in-phase-b-sprint-1-closeout.md) for the evidence and the B1-05 manual test waiver.
+
 **Hasil.** Learner yang memperoleh PASS di Solana Foundations bisa masuk ke course kedua dalam satu learning path internal.
 
 - **Arya** menyiapkan satu course tes pendek dan halaman learning path. App menampilkan urutan course, progres, alasan akses terkunci, dan tindakan setelah Course 2 terbuka.
@@ -113,7 +115,7 @@ Rakha mencatat kekhawatiran bahwa gambaran reward dan slash v1.2 mungkin berbeda
 | Kapan peserta yang belum selesai menanggung potongan? | Bedakan tidak submit, gagal setelah dinilai, mundur, banding, dan tim review yang melewati tenggat. Tentukan waktu saat potongan menjadi final. |
 | Siapa yang mendanai reward dan menerima sisa? | Tetapkan sumber reward, batas pembayaran, tujuan reserve, dan kondisi saat semua lulus atau semua gagal. |
 
-Bahas ini paralel dengan Sprint 1. Hasilnya dipakai saat merancang pool untuk self-paced di Sprint 2 dan sebelum menyepakati simulasi dana di Sprint 6.
+PB-01 is on hold until Rakha and Arya schedule the discussion. Its outcome informs self-paced bonus design and the Sprint 6 funds simulation.
 
 ## Cara kerja Rakha dan Arya
 
