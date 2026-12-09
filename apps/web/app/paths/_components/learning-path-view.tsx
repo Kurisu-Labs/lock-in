@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useRef } from "react";
 import {
   COURSE_2_PUBLIC_SUMMARY,
   COURSE_2_SLUG,
@@ -10,7 +10,6 @@ import {
   LEARNING_PATH_STEP_METADATA,
   LEARNING_PATH_TITLE,
   type LearningPathStepStatus,
-  deriveLearningPathAccessFromScenario,
   describeLockedReason,
 } from "../../../lib/learning-path";
 import { DEFAULT_COURSE_SLUG } from "../../../lib/policy";
@@ -77,21 +76,38 @@ function StepStatusBadge({
 }
 
 export function LearningPathView() {
-  const { mode, scenario, isBusy, openModal, simulateRetrySync } = useMockApp();
+  const {
+    mode,
+    scenario,
+    learningPathAccess: access,
+    learningPathLoading,
+    sessionRevision,
+    isBusy,
+    openModal,
+    refreshLearningPath,
+  } = useMockApp();
 
-  const access = useMemo(
-    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
-    [mode, scenario],
-  );
+  const didMountRefreshRef = useRef(false);
+  useEffect(() => {
+    if (mode !== "live" || didMountRefreshRef.current) return;
+    didMountRefreshRef.current = true;
+    if (sessionRevision > 0 && !learningPathLoading) {
+      refreshLearningPath();
+    }
+  }, [learningPathLoading, mode, refreshLearningPath, sessionRevision]);
+
   const stepMap = new Map(
-    access?.kind === "ready" ? access.path.steps.map((step) => [step.slug, step]) : [],
+    !learningPathLoading && access.kind === "ready"
+      ? access.path.steps.map((step) => [step.slug, step])
+      : [],
   );
 
   const step1Status = stepMap.get(DEFAULT_COURSE_SLUG)?.status ?? null;
   const step2Status = stepMap.get(COURSE_2_SLUG)?.status ?? null;
-  const isCourse2Unlocked = step2Status === "AVAILABLE" || step2Status === "PASSED";
+  const isCourse2Unlocked =
+    !learningPathLoading && (step2Status === "AVAILABLE" || step2Status === "PASSED");
   const passedCount =
-    access?.kind === "ready"
+    !learningPathLoading && access.kind === "ready"
       ? access.path.steps.filter((step) => step.status === "PASSED").length
       : 0;
   const progressPercent = Math.round((passedCount / LEARNING_PATH_STEP_METADATA.length) * 100);
@@ -120,7 +136,7 @@ export function LearningPathView() {
           <p className="prose">{LEARNING_PATH_DESCRIPTION}</p>
         </div>
 
-        {access?.kind === "ready" && (
+        {!learningPathLoading && access.kind === "ready" && (
           <div className="stack-sm">
             <div className="path-progress-meta">
               <span className="hero-meta-text">
@@ -158,7 +174,24 @@ export function LearningPathView() {
         )}
       </section>
 
-      {access?.kind === "unauthenticated" && (
+      {learningPathLoading && (
+        <section className="panel stack-md" aria-labelledby="path-loading-heading">
+          <h2 id="path-loading-heading" className="panel-h3">
+            Checking your wallet eligibility on Solana Devnet...
+          </h2>
+          <div
+            className="stack-md"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading learning path access"
+          >
+            <div className="skeleton-line" style={{ width: "36%" }} />
+            <div className="skeleton-line" style={{ width: "84%" }} />
+          </div>
+        </section>
+      )}
+
+      {!learningPathLoading && access.kind === "unauthenticated" && (
         <section className="panel stack-md" aria-labelledby="path-signin-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -168,10 +201,7 @@ export function LearningPathView() {
             <h2 id="path-signin-heading" className="section-h2">
               Sign in to check your path eligibility
             </h2>
-            <p className="prose">
-              Lock-In checks your active wallet session against approved Solana Devnet cohort
-              records before unlocking {COURSE_2_PUBLIC_SUMMARY.title}.
-            </p>
+            <p className="prose">{access.message}</p>
           </div>
           <div className="action-row">
             <button
@@ -188,7 +218,7 @@ export function LearningPathView() {
         </section>
       )}
 
-      {access?.kind === "unavailable" && (
+      {!learningPathLoading && access.kind === "unavailable" && (
         <section className="panel stack-md" aria-labelledby="path-error-heading">
           <div className="callout-danger stack-sm" role="alert">
             <div className="feedback-inline-danger">
@@ -207,11 +237,11 @@ export function LearningPathView() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={simulateRetrySync}
-              disabled={isBusy}
+              onClick={refreshLearningPath}
+              disabled={isBusy || learningPathLoading}
             >
               <RefreshIcon width={16} height={16} />
-              <span>{isBusy ? "Checking..." : "Retry verification"}</span>
+              <span>{isBusy || learningPathLoading ? "Checking..." : "Retry verification"}</span>
             </button>
             <Link href="/dashboard" className="btn btn-secondary">
               View my progress
@@ -220,7 +250,7 @@ export function LearningPathView() {
         </section>
       )}
 
-      {access?.kind === "ready" && isCourse2Unlocked && (
+      {!learningPathLoading && access.kind === "ready" && isCourse2Unlocked && (
         <section className="panel stack-md" aria-labelledby="path-unlocked-heading">
           <div className="brass-seal">
             <UnlockIcon width={18} height={18} />
@@ -247,15 +277,28 @@ export function LearningPathView() {
       )}
 
       <section className="panel stack-md" aria-labelledby="path-steps-heading">
-        <div className="stack-sm">
-          <h2 id="path-steps-heading" className="section-h2">
-            Path curriculum (2 steps)
-          </h2>
-          <p className="prose">
-            {access
-              ? "Complete Solana Foundations first. A confirmed PASS opens the lab."
-              : "Start with Solana Foundations. The lab is in preview."}
-          </p>
+        <div className="page-header-row" style={{ padding: 0 }}>
+          <div className="stack-sm">
+            <h2 id="path-steps-heading" className="section-h2">
+              Path curriculum (2 steps)
+            </h2>
+            <p className="prose">
+              Complete Solana Foundations first. A confirmed FINAL or SETTLED PASS on your signed-in
+              wallet opens the lab.
+            </p>
+          </div>
+
+          {!learningPathLoading && access.kind === "ready" && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={refreshLearningPath}
+              disabled={isBusy || learningPathLoading}
+            >
+              <RefreshIcon width={16} height={16} />
+              <span>Refresh status</span>
+            </button>
+          )}
         </div>
 
         <ol className="path-steps">
@@ -276,7 +319,9 @@ export function LearningPathView() {
                     >
                       Step {meta.stepNumber}
                     </span>
-                    {access && <StepStatusBadge status={status} accessKind={access.kind} />}
+                    {!learningPathLoading && (
+                      <StepStatusBadge status={status} accessKind={access.kind} />
+                    )}
                   </div>
 
                   <h3 className="section-h2">
@@ -295,7 +340,9 @@ export function LearningPathView() {
                     <div className="callout-tint stack-sm" style={{ marginTop: 6 }}>
                       <div className="path-inline-note">
                         <InfoIcon width={16} height={16} />
-                        <strong>Prerequisite required: {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}</strong>
+                        <strong>
+                          Prerequisite required: {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}
+                        </strong>
                       </div>
                       <p className="meta-text" style={{ margin: 0, color: "var(--ink-2)" }}>
                         {describeLockedReason(scenario)}
@@ -313,7 +360,7 @@ export function LearningPathView() {
                 <div className="path-step-aside stack-sm">
                   {isStep1 ? (
                     <div className="action-row">
-                      {(!access || access.kind === "ready") && !isCourse2Unlocked ? (
+                      {!learningPathLoading && access.kind === "ready" && !isCourse2Unlocked ? (
                         <Link href={meta.coursePath} className="btn btn-primary">
                           {scenario.data?.commitment
                             ? "Continue Course 1"

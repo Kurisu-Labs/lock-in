@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   COURSE_2_PUBLIC_SUMMARY,
+  COURSE_2_SLUG,
   LEARNING_PATH_URL,
   type RestrictedTransactionLabPayload,
-  deriveLearningPathAccessFromScenario,
   describeLockedReason,
   isCourse2Accessible,
-  loadRestrictedTransactionLabMock,
+  loadRestrictedTransactionLab,
 } from "../../../lib/learning-path";
 import { TopNavBar } from "../../_components/app-shell";
 import {
@@ -25,23 +25,51 @@ type LabLoadState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "loaded"; payload: RestrictedTransactionLabPayload }
-  | { status: "error"; message: string };
+  | { status: "denied"; code: 401 | 403 | 404 | 503; message: string };
 
 export function TransactionLabWorkspace() {
-  const { mode, scenario, isBusy, openModal, simulateRetrySync } = useMockApp();
+  const {
+    mode,
+    scenario,
+    learningPathAccess: access,
+    learningPathLoading,
+    sessionRevision,
+    isBusy,
+    openModal,
+    refreshLearningPath,
+  } = useMockApp();
+
   const [labState, setLabState] = useState<LabLoadState>({ status: "idle" });
   const [completedExercises, setCompletedExercises] = useState<string[]>([]);
 
-  const access = useMemo(
-    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
-    [mode, scenario],
-  );
-  const canLoadRestrictedLab = access !== null && isCourse2Accessible(access);
+  const activeWallet = scenario.data?.wallet ?? null;
+  const previousWalletRef = useRef<string | null>(activeWallet);
+  const didMountRefreshRef = useRef(false);
 
+  // Re-check live server eligibility when navigating directly back via client routing.
+  useEffect(() => {
+    if (mode !== "live" || didMountRefreshRef.current) return;
+    didMountRefreshRef.current = true;
+    if (sessionRevision > 0 && !learningPathLoading) {
+      refreshLearningPath();
+    }
+  }, [learningPathLoading, mode, refreshLearningPath, sessionRevision]);
+
+  // Clear local exercise progress whenever the active wallet session changes or signs out.
+  useEffect(() => {
+    if (previousWalletRef.current !== activeWallet) {
+      previousWalletRef.current = activeWallet;
+      setCompletedExercises([]);
+    }
+  }, [activeWallet]);
+
+  const pathAllowsLab = !learningPathLoading && isCourse2Accessible(access);
+
+  // Strictly gate restricted lab loading behind verified server/mock access.
   useEffect(() => {
     let cancelled = false;
 
-    if (!access || !canLoadRestrictedLab) {
+    if (learningPathLoading || !pathAllowsLab) {
       setLabState({ status: "idle" });
       return () => {
         cancelled = true;
@@ -50,19 +78,23 @@ export function TransactionLabWorkspace() {
 
     setLabState({ status: "loading" });
 
-    void loadRestrictedTransactionLabMock(access).then((result) => {
+    void loadRestrictedTransactionLab(mode, COURSE_2_SLUG, access).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         setLabState({ status: "loaded", payload: result.payload });
       } else {
-        setLabState({ status: "error", message: result.message });
+        setLabState({ status: "denied", code: result.status, message: result.message });
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [access, canLoadRestrictedLab]);
+  }, [access, learningPathLoading, mode, pathAllowsLab]);
+
+  const handleRetryAccess = () => {
+    refreshLearningPath();
+  };
 
   const toggleExercise = (exerciseId: string) => {
     setCompletedExercises((prev) =>
@@ -72,8 +104,39 @@ export function TransactionLabWorkspace() {
     );
   };
 
-  const totalExercises = COURSE_2_PUBLIC_SUMMARY.exerciseCount;
-  const completedCount = completedExercises.length;
+  const effectiveGate:
+    | "loading"
+    | "unauthenticated"
+    | "unavailable"
+    | "notFound"
+    | "locked"
+    | "unlocked" = learningPathLoading
+    ? "loading"
+    : access.kind === "unauthenticated" ||
+        (labState.status === "denied" && labState.code === 401)
+      ? "unauthenticated"
+      : access.kind === "unavailable" ||
+          (labState.status === "denied" && labState.code === 503)
+        ? "unavailable"
+        : labState.status === "denied" && labState.code === 404
+          ? "notFound"
+          : !pathAllowsLab || (labState.status === "denied" && labState.code === 403)
+            ? "locked"
+            : "unlocked";
+
+  const statusMessage =
+    labState.status === "denied"
+      ? labState.message
+      : access.kind === "unauthenticated" || access.kind === "unavailable"
+        ? access.message
+        : describeLockedReason(scenario);
+
+  const exercises = labState.status === "loaded" ? labState.payload.exercises : [];
+  const totalExercises =
+    exercises.length > 0 ? exercises.length : COURSE_2_PUBLIC_SUMMARY.exerciseCount;
+  const completedCount = completedExercises.filter((id) =>
+    exercises.length === 0 ? true : exercises.some((ex) => ex.id === id),
+  ).length;
   const progressPercent = Math.round((completedCount / totalExercises) * 100);
   const allExercisesDone = completedCount === totalExercises;
 
@@ -96,25 +159,31 @@ export function TransactionLabWorkspace() {
         <div className="stack-sm">
           <div className="path-step-header">
             <span className="path-step-pill">Step 02</span>
-            {access?.kind === "unauthenticated" && (
+            {effectiveGate === "unauthenticated" && (
               <span className="status-badge status-badge-neutral">
                 <LockIcon width={14} height={14} />
                 <span>Sign in required</span>
               </span>
             )}
-            {access?.kind === "unavailable" && (
+            {effectiveGate === "unavailable" && (
               <span className="status-badge status-badge-danger">
                 <AlertIcon width={14} height={14} />
                 <span>503 · Check unavailable</span>
               </span>
             )}
-            {access?.kind === "ready" && !canLoadRestrictedLab && (
+            {effectiveGate === "notFound" && (
+              <span className="status-badge status-badge-neutral">
+                <AlertIcon width={14} height={14} />
+                <span>404 · Lab unavailable</span>
+              </span>
+            )}
+            {effectiveGate === "locked" && (
               <span className="status-badge status-badge-neutral">
                 <LockIcon width={14} height={14} />
                 <span>Locked</span>
               </span>
             )}
-            {access?.kind === "ready" && canLoadRestrictedLab && (
+            {effectiveGate === "unlocked" && (
               <span className="status-badge status-badge-info">
                 <UnlockIcon width={14} height={14} />
                 <span>Available</span>
@@ -134,7 +203,7 @@ export function TransactionLabWorkspace() {
           {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle} (confirmed PASS)
         </p>
 
-        {canLoadRestrictedLab && (
+        {effectiveGate === "unlocked" && labState.status === "loaded" && (
           <div className="stack-sm">
             <div className="path-progress-meta">
               <span className="hero-meta-text">
@@ -177,9 +246,8 @@ export function TransactionLabWorkspace() {
                 What this lab covers
               </h2>
               <p className="prose">
-                {access
-                  ? "Full exercises open after your wallet passes Solana Foundations."
-                  : "The lab is in preview. Explore the exercise topics below."}
+                Full exercises open after your signed-in wallet passes{" "}
+                {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}.
               </p>
             </div>
 
@@ -222,7 +290,24 @@ export function TransactionLabWorkspace() {
         </div>
       </section>
 
-      {access?.kind === "unauthenticated" && (
+      {effectiveGate === "loading" && (
+        <section className="panel stack-md" aria-labelledby="lab-gate-loading-heading">
+          <h2 id="lab-gate-loading-heading" className="panel-h3">
+            Verifying your Solana Foundations PASS status...
+          </h2>
+          <div
+            className="stack-md"
+            role="status"
+            aria-busy="true"
+            aria-label="Verifying lab access"
+          >
+            <div className="skeleton-line" style={{ width: "42%" }} />
+            <div className="skeleton-line" style={{ width: "86%" }} />
+          </div>
+        </section>
+      )}
+
+      {effectiveGate === "unauthenticated" && (
         <section className="panel stack-md" aria-labelledby="lab-gate-signin-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -233,8 +318,8 @@ export function TransactionLabWorkspace() {
               Sign in to unlock the lab exercises
             </h2>
             <p className="prose">
-              Sign in with the wallet that completed {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}
-              . Restricted lab exercises are withheld until your session is verified.
+              {statusMessage} Restricted lab exercises stay hidden until your wallet session is
+              verified.
             </p>
           </div>
           <div className="action-row">
@@ -252,7 +337,7 @@ export function TransactionLabWorkspace() {
         </section>
       )}
 
-      {access?.kind === "unavailable" && (
+      {effectiveGate === "unavailable" && (
         <section className="panel stack-md" aria-labelledby="lab-gate-error-heading">
           <div className="callout-danger stack-sm" role="alert">
             <div className="feedback-inline-danger">
@@ -263,18 +348,18 @@ export function TransactionLabWorkspace() {
               Cannot verify your Solana Foundations PASS right now
             </h2>
             <p className="prose" style={{ margin: 0 }}>
-              {access.message} Restricted lab content stays hidden until verification succeeds.
+              {statusMessage} Restricted lab content stays hidden until verification succeeds.
             </p>
           </div>
           <div className="action-row">
             <button
               type="button"
               className="btn btn-primary"
-              onClick={simulateRetrySync}
-              disabled={isBusy}
+              onClick={handleRetryAccess}
+              disabled={isBusy || learningPathLoading}
             >
               <RefreshIcon width={16} height={16} />
-              <span>{isBusy ? "Checking..." : "Retry verification"}</span>
+              <span>{isBusy || learningPathLoading ? "Checking..." : "Retry verification"}</span>
             </button>
             <Link href={LEARNING_PATH_URL} className="btn btn-secondary">
               Back to learning path
@@ -283,7 +368,25 @@ export function TransactionLabWorkspace() {
         </section>
       )}
 
-      {access?.kind === "ready" && !canLoadRestrictedLab && (
+      {effectiveGate === "notFound" && (
+        <section className="panel stack-md" aria-labelledby="lab-gate-notfound-heading">
+          <div className="callout-tint stack-sm">
+            <h2 id="lab-gate-notfound-heading" className="panel-h3">
+              Lab content is not available for this route
+            </h2>
+            <p className="prose" style={{ margin: 0 }}>
+              {statusMessage}
+            </p>
+          </div>
+          <div className="action-row">
+            <Link href={LEARNING_PATH_URL} className="btn btn-primary">
+              Back to learning path
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {effectiveGate === "locked" && (
         <section className="panel stack-md" aria-labelledby="lab-gate-locked-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -293,7 +396,7 @@ export function TransactionLabWorkspace() {
             <h2 id="lab-gate-locked-heading" className="section-h2">
               Pass {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle} first
             </h2>
-            <p className="prose">{describeLockedReason(scenario)}</p>
+            <p className="prose">{statusMessage}</p>
           </div>
 
           <div className="callout-tint stack-sm">
@@ -304,7 +407,7 @@ export function TransactionLabWorkspace() {
               1. Complete lessons and submit your graded work in{" "}
               {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}. 2. Wait for a confirmed{" "}
               <span className="mono">FINAL/PASS</span> or{" "}
-              <span className="mono">SETTLED/PASS</span> outcome on Solana Devnet. 3. Return here
+              <span className="mono">SETTLED/PASS</span> outcome on Solana Devnet. 3. Refresh status
               with the same wallet session.
             </p>
           </div>
@@ -316,14 +419,20 @@ export function TransactionLabWorkspace() {
             >
               Go to {COURSE_2_PUBLIC_SUMMARY.prerequisiteCourseTitle}
             </Link>
-            <Link href={LEARNING_PATH_URL} className="btn btn-secondary">
-              View learning path
-            </Link>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleRetryAccess}
+              disabled={isBusy || learningPathLoading}
+            >
+              <RefreshIcon width={16} height={16} />
+              <span>Refresh status</span>
+            </button>
           </div>
         </section>
       )}
 
-      {access?.kind === "ready" && canLoadRestrictedLab && (
+      {effectiveGate === "unlocked" && (
         <section className="panel stack-lg" aria-labelledby="lab-exercises-heading">
           <div className="stack-md">
             <div className="brass-seal">
@@ -351,18 +460,6 @@ export function TransactionLabWorkspace() {
               <div className="skeleton-line" style={{ width: "42%" }} />
               <div className="skeleton-line" style={{ width: "100%" }} />
               <div className="skeleton-line" style={{ width: "86%" }} />
-            </div>
-          )}
-
-          {labState.status === "error" && (
-            <div className="callout-danger stack-sm" role="alert">
-              <div className="feedback-inline-danger">
-                <AlertIcon width={18} height={18} />
-                <span>Could not load restricted lab content</span>
-              </div>
-              <p className="prose" style={{ margin: 0 }}>
-                {labState.message}
-              </p>
             </div>
           )}
 
@@ -416,7 +513,6 @@ export function TransactionLabWorkspace() {
                   </article>
                 );
               })}
-
             </div>
           )}
         </section>
