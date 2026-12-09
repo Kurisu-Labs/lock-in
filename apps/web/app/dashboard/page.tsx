@@ -495,6 +495,11 @@ export default function DashboardPage() {
                         >
                           {isBusy ? (txPhase ?? "Sending refund...") : "Claim your refund"}
                         </button>
+                        {finalized.outcome === "PASS" && (
+                          <Link href={`/verify/${finalized.address}`} className="btn btn-secondary">
+                            View pass proof
+                          </Link>
+                        )}
                         <button
                           type="button"
                           className="btn btn-secondary"
@@ -692,6 +697,11 @@ export default function DashboardPage() {
                       )}
 
                       <div className="action-row">
+                        {isSettledPass && (
+                          <Link href={`/verify/${finalized.address}`} className="btn btn-primary">
+                            View pass proof
+                          </Link>
+                        )}
                         <Link href={courseItem.coursePath} className="btn btn-secondary">
                           Revisit lessons
                         </Link>

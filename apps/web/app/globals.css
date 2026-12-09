@@ -1492,3 +1492,27 @@ select:disabled,
     transition: none;
   }
 }
+
+@media print {
+  .no-print,
+  .shell-header,
+  .hero-nav-header,
+  .shell-footer,
+  .dev-drawer-anchor,
+  .skip-link,
+  .icon-btn {
+    display: none;
+  }
+
+  body,
+  .app-shell {
+    background: #ffffff;
+    color: #111111;
+  }
+
+  .verify-proof-card {
+    border: 1px solid #c9c0b8;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}

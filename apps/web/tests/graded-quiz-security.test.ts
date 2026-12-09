@@ -78,13 +78,29 @@ test("Graded quiz boundary: no client-reachable source module imports server-onl
     join(WEB_ROOT, "lib", "policy.ts"),
   ];
 
-  const forbiddenImport =
-    /from\s+["'][^"']*(?:lib\/server|server\/|graded-quiz-key|course-grading|review-routing)[^"']*["']/;
+  const forbiddenGradingImport =
+    /from\s+["'][^"']*(?:graded-quiz-key|course-grading|review-routing)[^"']*["']/;
+  const forbiddenServerImport = /from\s+["'][^"']*(?:lib\/server|server\/)[^"']*["']/;
+  const allowedServerComponentPages = new Set(["app/verify/[id]/page.tsx"]);
+
   for (const filePath of clientFiles) {
     const content = readFileSync(filePath, "utf8");
     const rel = relative(WEB_ROOT, filePath).replace(/\\/g, "/");
     assert.equal(
-      forbiddenImport.test(content),
+      forbiddenGradingImport.test(content),
+      false,
+      `App/client file ${rel} must not import private quiz grading modules.`,
+    );
+    if (allowedServerComponentPages.has(rel)) {
+      assert.equal(
+        /^\s*["']use client["']/.test(content),
+        false,
+        `Server page ${rel} must not have a "use client" directive.`,
+      );
+      continue;
+    }
+    assert.equal(
+      forbiddenServerImport.test(content),
       false,
       `Client-reachable file ${rel} must not import server-only modules.`,
     );
