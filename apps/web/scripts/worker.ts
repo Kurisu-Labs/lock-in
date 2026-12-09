@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
+import { computeLearnerBonusAmount } from "../lib/bonus-pool";
 import { getServerConfig } from "../lib/server/config";
 import { toRfc3339Seconds } from "../lib/server/crypto";
 import { createDbPool } from "../lib/server/db";
@@ -16,6 +17,9 @@ import {
   executeWithRetry,
   loadKeypairFromEnv,
   reconcileCohortCommitments,
+  sendClaimBonusV2Transaction,
+  sendCloseBonusPoolV2Transaction,
+  sendFinalizeBonusPoolV2Transaction,
   sendSettleTransactionWithAtas,
   shouldAttemptJobNow,
 } from "../lib/server/ops-core";
@@ -28,6 +32,7 @@ import {
   type OnChainCohortState,
   type OnChainCommitment,
   SolanaChainClient,
+  deriveBonusPoolPda,
 } from "../lib/server/solana";
 
 async function upsertSnapshot(
@@ -210,6 +215,11 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     await upsertSnapshot(pool, cohort, current);
 
     const cycleNow = new Date();
+    const isV2 = cohort.policyVersion === "v2";
+    const policyPubkey = new PublicKey(cohort.cohortAddress);
+    const bonusPoolPubkey = isV2
+      ? deriveBonusPoolPda(new PublicKey(cohort.programId), policyPubkey)
+      : null;
 
     // 0. Quiz-only course auto-pass via verifier signer; artifact/human cases route to mentor queue.
     const reviewResult = await processCommitmentReview({
@@ -223,14 +233,24 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
       sendRecordPass:
         verifierSigned && activeVerifier
           ? (receivedAtSec) =>
-              verifierSigned.program.methods
-                .recordPass(new BN(receivedAtSec))
-                .accountsStrict({
-                  verifier: activeVerifier.publicKey,
-                  policy: new PublicKey(cohort.cohortAddress),
-                  commitment: new PublicKey(current.address),
-                })
-                .rpc()
+              isV2 && bonusPoolPubkey
+                ? verifierSigned.program.methods
+                    .recordPassV2(new BN(receivedAtSec))
+                    .accountsStrict({
+                      verifier: activeVerifier.publicKey,
+                      policy: policyPubkey,
+                      commitment: new PublicKey(current.address),
+                      bonusPool: bonusPoolPubkey,
+                    })
+                    .rpc()
+                : verifierSigned.program.methods
+                    .recordPass(new BN(receivedAtSec))
+                    .accountsStrict({
+                      verifier: activeVerifier.publicKey,
+                      policy: policyPubkey,
+                      commitment: new PublicKey(current.address),
+                    })
+                    .rpc()
           : undefined,
     });
     if (reviewResult.outcome === "CONFIRMED") {
@@ -255,13 +275,21 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
       if (shouldAttemptJobNow(priorJob, cycleNow)) {
         try {
           const { value: sig, attempts } = await executeWithRetry(() =>
-            signed.program.methods
-              .finalizeUnappealedFail()
-              .accountsStrict({
-                policy: new PublicKey(cohort.cohortAddress),
-                commitment: new PublicKey(current.address),
-              })
-              .rpc(),
+            isV2
+              ? signed.program.methods
+                  .finalizeUnappealedFailV2()
+                  .accountsStrict({
+                    policy: policyPubkey,
+                    commitment: new PublicKey(current.address),
+                  })
+                  .rpc()
+              : signed.program.methods
+                  .finalizeUnappealedFail()
+                  .accountsStrict({
+                    policy: policyPubkey,
+                    commitment: new PublicKey(current.address),
+                  })
+                  .rpc(),
           );
           await recordSettlementJob(
             pool,
@@ -304,13 +332,21 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
       if (shouldAttemptJobNow(priorJob, cycleNow)) {
         try {
           const { value: sig, attempts } = await executeWithRetry(() =>
-            signed.program.methods
-              .cancelTimedOut()
-              .accountsStrict({
-                policy: new PublicKey(cohort.cohortAddress),
-                commitment: new PublicKey(current.address),
-              })
-              .rpc(),
+            isV2
+              ? signed.program.methods
+                  .cancelTimedOutV2()
+                  .accountsStrict({
+                    policy: policyPubkey,
+                    commitment: new PublicKey(current.address),
+                  })
+                  .rpc()
+              : signed.program.methods
+                  .cancelTimedOut()
+                  .accountsStrict({
+                    policy: policyPubkey,
+                    commitment: new PublicKey(current.address),
+                  })
+                  .rpc(),
           );
           await recordSettlementJob(
             pool,
@@ -416,9 +452,87 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     syncedCommitments.push(current);
   }
 
+  // 5. Permissionless v2 bonus pool lifecycle: finalize snapshot, relay eligible claims, close pool.
+  let bonusClaimsRelayed = 0;
+  if (signed && cohort.policyVersion === "v2") {
+    let latestCohort = (await chain.getCohort(config.cohortAddress)) ?? cohort;
+    const poolMeta = latestCohort.v2;
+    if (
+      poolMeta &&
+      poolMeta.bonusPool.status === "OPEN" &&
+      chainNow >= latestCohort.enrollmentClosesAt &&
+      poolMeta.bonusPool.settledCount === latestCohort.enrolledCount
+    ) {
+      try {
+        await executeWithRetry(() =>
+          sendFinalizeBonusPoolV2Transaction(signed.program, signed.provider, latestCohort),
+        );
+        latestCohort = (await chain.getCohort(config.cohortAddress)) ?? latestCohort;
+      } catch (error) {
+        console.warn("[worker] finalize_bonus_pool_v2 skipped/failed:", error);
+      }
+    }
+
+    const activePool = latestCohort.v2;
+    if (
+      activePool &&
+      activePool.bonusPool.status === "FINALIZED" &&
+      activePool.bonusPool.claimDeadlineAt !== null &&
+      chainNow < activePool.bonusPool.claimDeadlineAt &&
+      activePool.bonusPool.bonusBudget > BigInt(0) &&
+      activePool.bonusPool.passingStakeTotal > BigInt(0)
+    ) {
+      for (const commitment of syncedCommitments) {
+        if (commitment.state !== "SETTLED" || commitment.outcome !== "PASS") continue;
+        const claimable = computeLearnerBonusAmount({
+          bonusBudget: activePool.bonusPool.bonusBudget,
+          passingStakeTotal: activePool.bonusPool.passingStakeTotal,
+          principal: commitment.principal,
+          bonusCapBps: activePool.bonusCapBps,
+        });
+        if (claimable <= BigInt(0)) continue;
+        const existingClaim = await chain.getBonusClaim(
+          latestCohort.cohortAddress,
+          commitment.address,
+        );
+        if (existingClaim) continue;
+        try {
+          await executeWithRetry(() =>
+            sendClaimBonusV2Transaction(signed.program, signed.provider, latestCohort, commitment),
+          );
+          bonusClaimsRelayed += 1;
+        } catch (error) {
+          console.warn(
+            `[worker] claim_bonus_v2 failed for ${commitment.learner}:`,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
+      latestCohort = (await chain.getCohort(config.cohortAddress)) ?? latestCohort;
+    }
+
+    const closingPool = latestCohort.v2;
+    if (
+      closingPool &&
+      closingPool.bonusPool.status === "FINALIZED" &&
+      ((closingPool.bonusPool.claimDeadlineAt !== null &&
+        chainNow >= closingPool.bonusPool.claimDeadlineAt) ||
+        closingPool.bonusPool.passingStakeTotal === BigInt(0) ||
+        closingPool.bonusPool.bonusBudget === BigInt(0))
+    ) {
+      try {
+        await executeWithRetry(() =>
+          sendCloseBonusPoolV2Transaction(signed.program, signed.provider, latestCohort),
+        );
+      } catch (error) {
+        console.warn("[worker] close_bonus_pool_v2 skipped/failed:", error);
+      }
+    }
+  }
+
   const reconciliation = reconcileCohortCommitments(syncedCommitments);
   console.log(
-    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} mismatches=${reconciliation.mismatchCommitments.length}`,
+    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} bonusClaims=${bonusClaimsRelayed} mismatches=${reconciliation.mismatchCommitments.length}`,
   );
 }
 

@@ -10,8 +10,10 @@ import { DEFAULT_COURSE_META, DEFAULT_PROGRAM_ID, type ServerConfig } from "../l
 import {
   type ChainClient,
   ChainUnavailableError,
+  type OnChainBonusClaim,
   type OnChainCohortState,
   type OnChainCommitment,
+  deriveBonusPoolPda,
   deriveCommitmentPda,
 } from "../lib/server/solana";
 
@@ -75,6 +77,7 @@ export class FakeChainClient implements ChainClient {
   cohort: OnChainCohortState | null;
   permits = new Set<string>();
   commitments = new Map<string, OnChainCommitment>();
+  bonusClaims = new Map<string, OnChainBonusClaim>();
   nowUnix: number;
   failRpc = false;
 
@@ -97,6 +100,14 @@ export class FakeChainClient implements ChainClient {
       hasPermit: this.permits.has(wallet),
       commitment: this.commitments.get(wallet) ?? null,
     };
+  }
+
+  async getBonusClaim(
+    _cohortAddress: string,
+    commitmentAddress: string,
+  ): Promise<OnChainBonusClaim | null> {
+    if (this.failRpc) throw new ChainUnavailableError("Simulated RPC outage");
+    return this.bonusClaims.get(commitmentAddress) ?? null;
   }
 
   async getChainUnixTime(): Promise<number> {
@@ -161,6 +172,50 @@ export function createTestCohortAndConfig(): {
     sessionTtlSeconds: 7 * 24 * 3600,
     challengeTtlSeconds: 300,
     course: { ...DEFAULT_COURSE_META },
+  };
+
+  return { cohort, config };
+}
+
+export function createTestV2CohortAndConfig(): {
+  cohort: OnChainCohortState;
+  config: ServerConfig;
+} {
+  const { cohort: base, config } = createTestCohortAndConfig();
+  const programId = new PublicKey(base.programId);
+  const policyPubkey = new PublicKey(base.cohortAddress);
+  const bonusPoolPubkey = deriveBonusPoolPda(programId, policyPubkey);
+  const latestReviewEnd =
+    base.courseDeadlineAt + base.reviewSeconds + base.appealSeconds + base.appealReviewSeconds;
+
+  const cohort: OnChainCohortState = {
+    ...base,
+    slashDestination: bonusPoolPubkey.toBase58(),
+    enrolledCount: 3,
+    policyVersion: "v2",
+    v2: {
+      maxSlashBps: 5000,
+      reserve: Keypair.generate().publicKey.toBase58(),
+      feeDestination: null,
+      protocolFeeBps: 0,
+      bonusCapBps: 2000,
+      poolFinalizeDeadlineAt: latestReviewEnd + 86_400,
+      claimDurationSeconds: 604_800,
+      bonusPool: {
+        address: bonusPoolPubkey.toBase58(),
+        vaultAddress: Keypair.generate().publicKey.toBase58(),
+        policy: base.cohortAddress,
+        status: "OPEN",
+        settledCount: 2,
+        passingStakeTotal: BigInt("40000000"),
+        slashRecorded: BigInt("10000000"),
+        feeAmount: BigInt("0"),
+        bonusBudget: BigInt("0"),
+        bonusPaid: BigInt("0"),
+        snapshotAt: null,
+        claimDeadlineAt: null,
+      },
+    },
   };
 
   return { cohort, config };

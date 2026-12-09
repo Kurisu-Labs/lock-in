@@ -25,6 +25,37 @@ export function mapCohortToCourse(
   cohort: OnChainCohortState,
   config: ServerConfig,
 ): components["schemas"]["Course"] {
+  const isV2 = cohort.policyVersion === "v2" && Boolean(cohort.v2);
+  const v2 = cohort.v2;
+  const bonusPool: components["schemas"]["CohortBonusPoolSummary"] | null =
+    isV2 && v2
+      ? {
+          poolAddress: v2.bonusPool.address,
+          vaultAddress: v2.bonusPool.vaultAddress,
+          status: v2.bonusPool.status,
+          bonusCapBps: v2.bonusCapBps,
+          protocolFeeBps: v2.protocolFeeBps,
+          maxSlashBps: v2.maxSlashBps,
+          reserveDestination: v2.reserve,
+          feeDestination: v2.feeDestination,
+          poolFinalizeDeadlineAt: toRfc3339Seconds(v2.poolFinalizeDeadlineAt),
+          claimDurationSeconds: v2.claimDurationSeconds,
+          enrolledCount: cohort.enrolledCount,
+          settledCount: v2.bonusPool.settledCount,
+          passingStakeTotal: v2.bonusPool.passingStakeTotal.toString(),
+          slashRecorded: v2.bonusPool.slashRecorded.toString(),
+          feeAmount: v2.bonusPool.feeAmount.toString(),
+          bonusBudget: v2.bonusPool.bonusBudget.toString(),
+          bonusPaid: v2.bonusPool.bonusPaid.toString(),
+          snapshotAt:
+            v2.bonusPool.snapshotAt !== null ? toRfc3339Seconds(v2.bonusPool.snapshotAt) : null,
+          claimDeadlineAt:
+            v2.bonusPool.claimDeadlineAt !== null
+              ? toRfc3339Seconds(v2.bonusPool.claimDeadlineAt)
+              : null,
+        }
+      : null;
+
   return {
     courseId: config.course.courseId,
     title: config.course.title,
@@ -49,6 +80,8 @@ export function mapCohortToCourse(
       openingPreview: computeOpeningPreview(cohort.principal, cohort.slashBps),
       slashBps: cohort.slashBps,
       maxAttempts: 2,
+      policyVersion: isV2 ? "v2" : "v1",
+      bonusPool,
     },
   };
 }

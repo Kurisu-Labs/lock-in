@@ -136,10 +136,22 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </tbody>
           </table>
 
-          <p className="meta-text" style={{ margin: 0 }}>
-            No platform fee and no pooled bonus. Refunds are sent automatically, and you can also
-            claim manually anytime.
-          </p>
+          {cohort.bonusPool ? (
+            <p className="meta-text" style={{ margin: 0 }}>
+              Principal refunds and cohort bonuses settle in separate transactions. Passing learners
+              may claim a pro-rata share of slashed funds up to{" "}
+              <span className="money">{formatSlashPercent(cohort.bonusPool.bonusCapBps)}</span> of
+              their stake after the pool snapshot finalizes (claim window:{" "}
+              {formatDurationFriendly(cohort.bonusPool.claimDurationSeconds)}, protocol fee:{" "}
+              <span className="money">{formatSlashPercent(cohort.bonusPool.protocolFeeBps)}</span>
+              ). If every learner passes with no slashes, the pool bonus is 0.00 Test USDC.
+            </p>
+          ) : (
+            <p className="meta-text" style={{ margin: 0 }}>
+              No platform fee and no pooled bonus. Refunds are sent automatically, and you can also
+              claim manually anytime.
+            </p>
+          )}
         </div>
 
         <hr className="section-rule" />
@@ -214,7 +226,18 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
                 </div>
                 {[
-                  { label: "Forfeited funds destination", value: cohort.slashDestination },
+                  {
+                    label: cohort.bonusPool ? "Bonus pool PDA" : "Forfeited funds destination",
+                    value: cohort.bonusPool
+                      ? cohort.bonusPool.poolAddress
+                      : cohort.slashDestination,
+                  },
+                  ...(cohort.bonusPool
+                    ? [
+                        { label: "Bonus vault ATA", value: cohort.bonusPool.vaultAddress },
+                        { label: "Cohort reserve", value: cohort.bonusPool.reserveDestination },
+                      ]
+                    : []),
                   { label: "Program ID", value: cohort.programId },
                   { label: "Class policy ID", value: cohort.cohortAddress },
                   { label: "Test USDC mint", value: cohort.testMint },

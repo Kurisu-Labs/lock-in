@@ -1,9 +1,16 @@
+import { PublicKey } from "@solana/web3.js";
+import { projectCommitmentBonus } from "../bonus-pool";
 import type { components } from "../generated/phase-a";
 import type { ServiceResult } from "./auth";
 import type { ServerConfig } from "./config";
 import { toRfc3339Seconds } from "./crypto";
 import type { Queryable } from "./db";
-import { type ChainClient, ChainUnavailableError } from "./solana";
+import {
+  type ChainClient,
+  ChainUnavailableError,
+  deriveBonusClaimPda,
+  deriveBonusPoolPda,
+} from "./solana";
 
 export interface SubmissionSummaryRow {
   id: string;
@@ -115,11 +122,22 @@ export async function getMyCommitmentProjection(
       };
     }
 
-    const [submissions, latestReason] = await Promise.all([
+    const shouldFetchBonusClaim =
+      cohort.policyVersion === "v2" &&
+      Boolean(cohort.v2) &&
+      cohort.v2?.bonusPool.status !== "OPEN" &&
+      commitment.state === "SETTLED" &&
+      commitment.outcome === "PASS" &&
+      typeof chain.getBonusClaim === "function";
+
+    const [submissions, latestReason, bonusClaim] = await Promise.all([
       learningReader.getSubmissions(commitment.address),
       commitment.state === "ACTIVE"
         ? Promise.resolve(null)
         : learningReader.getLatestDecisionReason(commitment.address),
+      shouldFetchBonusClaim && chain.getBonusClaim
+        ? chain.getBonusClaim(cohort.cohortAddress, commitment.address)
+        : Promise.resolve(null),
     ]);
 
     const attemptsUsed = Math.min(2, submissions.length);
@@ -155,6 +173,43 @@ export async function getMyCommitmentProjection(
         ? "The review window expired."
         : null);
 
+    const bonus: components["schemas"]["CommitmentBonus"] | null =
+      cohort.policyVersion === "v2" && cohort.v2
+        ? projectCommitmentBonus({
+            pool: {
+              status: cohort.v2.bonusPool.status,
+              bonusCapBps: cohort.v2.bonusCapBps,
+              protocolFeeBps: cohort.v2.protocolFeeBps,
+              passingStakeTotal: cohort.v2.bonusPool.passingStakeTotal,
+              slashRecorded: cohort.v2.bonusPool.slashRecorded,
+              feeAmount: cohort.v2.bonusPool.feeAmount,
+              bonusBudget: cohort.v2.bonusPool.bonusBudget,
+              bonusPaid: cohort.v2.bonusPool.bonusPaid,
+              snapshotAt: cohort.v2.bonusPool.snapshotAt,
+              claimDeadlineAt: cohort.v2.bonusPool.claimDeadlineAt,
+            },
+            commitmentState: commitment.state,
+            commitmentOutcome: isFinalOrSettled ? commitment.outcome : null,
+            principal: commitment.principal,
+            claimAddress: deriveBonusClaimPda(
+              new PublicKey(cohort.programId),
+              deriveBonusPoolPda(
+                new PublicKey(cohort.programId),
+                new PublicKey(cohort.cohortAddress),
+              ),
+              new PublicKey(commitment.address),
+            ).toBase58(),
+            bonusClaim: bonusClaim
+              ? {
+                  address: bonusClaim.address,
+                  amount: bonusClaim.amount,
+                  claimedAt: bonusClaim.claimedAt,
+                }
+              : null,
+            chainNow,
+          })
+        : null;
+
     const projected: components["schemas"]["Commitment"] = {
       address: commitment.address,
       cohortId: cohort.cohortId,
@@ -179,6 +234,7 @@ export async function getMyCommitmentProjection(
         attemptsUsed,
         canSubmit,
       },
+      ...(bonus !== null ? { bonus } : {}),
     };
 
     return {

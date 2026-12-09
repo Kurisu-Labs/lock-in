@@ -13,7 +13,10 @@ import type { LockIn } from "../../../../contracts/anchor/lock_in";
 import {
   type OnChainCohortState,
   type OnChainCommitment,
+  deriveBonusClaimPda,
+  deriveBonusPoolPda,
   deriveCommitmentPda,
+  deriveEnrollmentPda,
   deriveVaultPda,
 } from "./solana";
 
@@ -84,15 +87,6 @@ export async function sendSettleTransactionWithAtas(
     TOKEN_PROGRAM_ID,
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
-  const slashDestination = new PublicKey(cohort.slashDestination);
-  const slashToken = getAssociatedTokenAddressSync(
-    mint,
-    slashDestination,
-    false,
-    TOKEN_PROGRAM_ID,
-    ASSOCIATED_TOKEN_PROGRAM_ID,
-  );
-  const hasSlash = (commitment.funds?.slash ?? BigInt(0)) > BigInt(0);
 
   const tx = new Transaction();
   tx.add(
@@ -105,6 +99,44 @@ export async function sendSettleTransactionWithAtas(
       ASSOCIATED_TOKEN_PROGRAM_ID,
     ),
   );
+
+  if (cohort.policyVersion === "v2") {
+    const bonusPool = deriveBonusPoolPda(program.programId, policy);
+    const bonusVault = getAssociatedTokenAddressSync(
+      mint,
+      bonusPool,
+      true,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    const settleV2Ix = await program.methods
+      .settleCommitmentV2()
+      .accountsStrict({
+        policy,
+        commitment: commitmentPda,
+        learner,
+        mint,
+        learnerToken,
+        vault: vaultPda,
+        bonusPool,
+        bonusVault,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .instruction();
+    tx.add(settleV2Ix);
+    return provider.sendAndConfirm(tx);
+  }
+
+  const slashDestination = new PublicKey(cohort.slashDestination);
+  const slashToken = getAssociatedTokenAddressSync(
+    mint,
+    slashDestination,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const hasSlash = (commitment.funds?.slash ?? BigInt(0)) > BigInt(0);
+
   if (hasSlash) {
     tx.add(
       createAssociatedTokenAccountIdempotentInstruction(
@@ -133,6 +165,177 @@ export async function sendSettleTransactionWithAtas(
     .instruction();
   tx.add(settleIx);
 
+  return provider.sendAndConfirm(tx);
+}
+
+export async function sendFinalizeBonusPoolV2Transaction(
+  program: Program<LockIn>,
+  provider: AnchorProvider,
+  cohort: OnChainCohortState,
+): Promise<string> {
+  const policy = new PublicKey(cohort.cohortAddress);
+  const enrollment = deriveEnrollmentPda(program.programId, policy);
+  const bonusPool = deriveBonusPoolPda(program.programId, policy);
+  const ix = await program.methods
+    .finalizeBonusPoolV2()
+    .accountsStrict({
+      policy,
+      enrollment,
+      bonusPool,
+    })
+    .instruction();
+  return provider.sendAndConfirm(new Transaction().add(ix));
+}
+
+export async function sendClaimBonusV2Transaction(
+  program: Program<LockIn>,
+  provider: AnchorProvider,
+  cohort: OnChainCohortState,
+  commitment: OnChainCommitment,
+): Promise<string> {
+  const policy = new PublicKey(cohort.cohortAddress);
+  const learner = new PublicKey(commitment.learner);
+  const mint = new PublicKey(cohort.testMint);
+  const payer = provider.wallet.publicKey;
+  const commitmentPda = deriveCommitmentPda(program.programId, policy, learner);
+  const bonusPool = deriveBonusPoolPda(program.programId, policy);
+  const bonusVault = getAssociatedTokenAddressSync(
+    mint,
+    bonusPool,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const bonusClaim = deriveBonusClaimPda(program.programId, bonusPool, commitmentPda);
+  const learnerToken = getAssociatedTokenAddressSync(
+    mint,
+    learner,
+    false,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+
+  const tx = new Transaction();
+  tx.add(
+    createAssociatedTokenAccountIdempotentInstruction(
+      payer,
+      learnerToken,
+      learner,
+      mint,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    ),
+  );
+  tx.add(
+    await program.methods
+      .claimBonusV2()
+      .accountsStrict({
+        payer,
+        policy,
+        commitment: commitmentPda,
+        learner,
+        mint,
+        learnerToken,
+        bonusPool,
+        bonusVault,
+        bonusClaim,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: new PublicKey("11111111111111111111111111111111"),
+      })
+      .instruction(),
+  );
+  return provider.sendAndConfirm(tx);
+}
+
+export async function buildCloseBonusPoolV2Transaction(
+  program: Program<LockIn>,
+  payer: PublicKey,
+  cohort: OnChainCohortState,
+): Promise<Transaction> {
+  if (cohort.policyVersion !== "v2" || !cohort.v2) {
+    throw new Error("Cohort does not use v2 bonus pool policy.");
+  }
+  const policy = new PublicKey(cohort.cohortAddress);
+  const mint = new PublicKey(cohort.testMint);
+  const bonusPool = deriveBonusPoolPda(program.programId, policy);
+  const bonusVault = getAssociatedTokenAddressSync(
+    mint,
+    bonusPool,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const pool = cohort.v2.bonusPool;
+  const reserveRemaining = pool.bonusBudget - pool.bonusPaid;
+  const reserveOwner = new PublicKey(cohort.v2.reserve);
+  // Allow off-curve PDA owners (for example multisig vault PDAs) for reserve and fee ATAs.
+  const reserveToken = getAssociatedTokenAddressSync(
+    mint,
+    reserveOwner,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+
+  const tx = new Transaction();
+  if (reserveRemaining > BigInt(0)) {
+    tx.add(
+      createAssociatedTokenAccountIdempotentInstruction(
+        payer,
+        reserveToken,
+        reserveOwner,
+        mint,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
+    );
+  }
+
+  let feeToken: PublicKey | null = null;
+  if (pool.feeAmount > BigInt(0) && cohort.v2.feeDestination) {
+    const feeOwner = new PublicKey(cohort.v2.feeDestination);
+    feeToken = getAssociatedTokenAddressSync(
+      mint,
+      feeOwner,
+      true,
+      TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID,
+    );
+    tx.add(
+      createAssociatedTokenAccountIdempotentInstruction(
+        payer,
+        feeToken,
+        feeOwner,
+        mint,
+        TOKEN_PROGRAM_ID,
+        ASSOCIATED_TOKEN_PROGRAM_ID,
+      ),
+    );
+  }
+
+  tx.add(
+    await program.methods
+      .closeBonusPoolV2()
+      .accountsStrict({
+        policy,
+        mint,
+        bonusPool,
+        bonusVault,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        reserveToken: reserveRemaining > BigInt(0) ? reserveToken : null,
+        feeToken,
+      })
+      .instruction(),
+  );
+  return tx;
+}
+
+export async function sendCloseBonusPoolV2Transaction(
+  program: Program<LockIn>,
+  provider: AnchorProvider,
+  cohort: OnChainCohortState,
+): Promise<string> {
+  const tx = await buildCloseBonusPoolV2Transaction(program, provider.wallet.publicKey, cohort);
   return provider.sendAndConfirm(tx);
 }
 
@@ -265,12 +468,27 @@ export const NON_RETRYABLE_CHAIN_ERRORS = [
   "CommitmentNotActive",
   "InvalidSubmissionTime",
   "ReviewWindowClosed",
+  "ReviewExpired",
   "AppealWindowOpen",
+  "AppealExpired",
+  "WindowStillOpen",
   "ReviewNotTimedOut",
   "AccountAlreadyInitialized",
   "UnauthorizedVerifier",
   "UnauthorizedReviewer",
   "UnauthorizedOperator",
+  "UnauthorizedProtocol",
+  "SlashCapExceeded",
+  "InvalidPoolRoles",
+  "InvalidPoolDestination",
+  "PoolNotOpen",
+  "PoolNotReady",
+  "PoolNotFinalized",
+  "BonusClaimExpired",
+  "NoBonusAvailable",
+  "BonusClaimWindowOpen",
+  "MissingIncidentReason",
+  "IncidentWindowClosed",
   "WrongMint",
   "ConstraintAssociated",
   "ConstraintTokenOwner",

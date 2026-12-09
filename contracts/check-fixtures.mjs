@@ -118,4 +118,31 @@ assert.deepEqual(
 );
 assert.notDeepEqual(http.submissionConflict.request.body, http.submissionAccepted.request.body);
 
+// Validate v2 bonus pool fixture math (2 passing learners x 20, 1 failed x 10 slash, 0% fee, 20% cap -> 4 each).
+const cohortV2 = http.courseV2.response.body.cohort;
+assert.equal(cohortV2.policyVersion, "v2");
+assert(cohortV2.bonusPool, "courseV2 must include bonusPool summary");
+const slashRecorded = BigInt(cohortV2.bonusPool.slashRecorded);
+const expectedFee = (slashRecorded * BigInt(cohortV2.bonusPool.protocolFeeBps)) / 10000n;
+const expectedBudget = slashRecorded - expectedFee;
+assert.equal(BigInt(cohortV2.bonusPool.feeAmount), expectedFee);
+assert.equal(BigInt(cohortV2.bonusPool.bonusBudget), expectedBudget);
+const v2Principal = BigInt(cohortV2.openingPreview.principal);
+const rawShare = (expectedBudget * v2Principal) / BigInt(cohortV2.bonusPool.passingStakeTotal);
+const capAmount = (v2Principal * BigInt(cohortV2.bonusPool.bonusCapBps)) / 10000n;
+const expectedBonus = rawShare < capAmount ? rawShare : capAmount;
+assert.equal(expectedBonus, 4000000n);
+assert.equal(
+  BigInt(http.settledPassBonusClaimable.response.body.commitment.bonus.claimableAmount),
+  expectedBonus,
+);
+assert.equal(
+  BigInt(http.settledPassBonusClaimed.response.body.commitment.bonus.claimedAmount),
+  expectedBonus,
+);
+assert.equal(
+  http.settledPassBonusPending.response.body.commitment.bonus.claimableAmount,
+  null,
+);
+
 console.log(`Validated ${Object.keys(http).length} HTTP fixtures and ${cases.length} settlement cases.`);

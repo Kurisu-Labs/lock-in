@@ -14,6 +14,8 @@ import {
 import {
   buildAppealTransaction,
   buildCancelTimedOutTransaction,
+  buildClaimBonusTransaction,
+  buildFinalizeBonusPoolTransaction,
   buildFinalizeUnappealedFailTransaction,
   buildOpenCommitmentTransaction,
   buildRequestWithdrawalTransaction,
@@ -82,6 +84,8 @@ interface MockContextValue {
   simulateAppeal: () => void;
   simulateFinalizeUnappealed: () => void;
   simulateClaimSettlement: () => void;
+  simulateFinalizeBonusPool: () => void;
+  simulateClaimBonus: () => void;
   simulateTimeoutRefund: () => void;
   simulateRetrySync: () => void;
   setLastReceipt: (receipt: SubmissionReceipt | null) => void;
@@ -454,6 +458,38 @@ export function MockProvider({ children }: { children: ReactNode }) {
     }, 400);
   }, [clearTimers, course.cohort, runLiveChainTx, scenario.data?.commitment, schedule]);
 
+  const simulateFinalizeBonusPool = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(async (wallet) =>
+        buildFinalizeBonusPoolTransaction(course.cohort, wallet),
+      );
+      return;
+    }
+
+    clearTimers();
+    setIsBusy(true);
+    schedule(() => {
+      setIsBusy(false);
+      setScenarioIdState("settledPassBonusClaimable");
+    }, 360);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+
+  const simulateClaimBonus = useCallback(() => {
+    if (APP_MODE === "live") {
+      void runLiveChainTx(async (wallet) =>
+        buildClaimBonusTransaction(course.cohort, wallet, wallet),
+      );
+      return;
+    }
+
+    clearTimers();
+    setIsBusy(true);
+    schedule(() => {
+      setIsBusy(false);
+      setScenarioIdState("settledPassBonusClaimed");
+    }, 360);
+  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+
   const simulateTimeoutRefund = useCallback(() => {
     if (APP_MODE === "live") {
       void runLiveChainTx(async (wallet) => buildCancelTimedOutTransaction(course.cohort, wallet));
@@ -569,6 +605,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
         simulateAppeal,
         simulateFinalizeUnappealed,
         simulateClaimSettlement,
+        simulateFinalizeBonusPool,
+        simulateClaimBonus,
         simulateTimeoutRefund,
         simulateRetrySync,
         setLastReceipt,

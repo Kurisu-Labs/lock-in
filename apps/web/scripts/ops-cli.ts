@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import { getServerConfig } from "../lib/server/config";
@@ -8,6 +8,8 @@ import {
   createSignedAnchorProgram,
   loadKeypairFromEnv,
   reconcileCohortCommitments,
+  sendCloseBonusPoolV2Transaction,
+  sendFinalizeBonusPoolV2Transaction,
 } from "../lib/server/ops-core";
 import {
   type MentorQueueItem,
@@ -18,6 +20,7 @@ import {
 import {
   type OnChainCommitment,
   SolanaChainClient,
+  deriveBonusPoolPda,
   deriveCommitmentPda,
   deriveEnrollmentPda,
 } from "../lib/server/solana";
@@ -67,6 +70,8 @@ Commands:
   resolve-appeal --wallet <pubkey> --outcome pass|fail|cancelled --reason "..."
   cancel-incident --wallet <pubkey> --reason "..."
   pause --paused true|false
+  finalize-pool
+  close-pool
   reconcile`);
     return;
   }
@@ -266,16 +271,29 @@ Commands:
       const { decisionId, claimToken } = claimed;
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, verifier, cohort.programId);
+      const policyPubkey = new PublicKey(cohort.cohortAddress);
+      const commitmentPubkey = new PublicKey(commitment.address);
+      const isV2 = cohort.policyVersion === "v2";
       let txSig: string;
       try {
-        txSig = await program.methods
-          .recordPass(new BN(receivedAtSec))
-          .accountsStrict({
-            verifier: verifier.publicKey,
-            policy: new PublicKey(cohort.cohortAddress),
-            commitment: new PublicKey(commitment.address),
-          })
-          .rpc();
+        txSig = isV2
+          ? await program.methods
+              .recordPassV2(new BN(receivedAtSec))
+              .accountsStrict({
+                verifier: verifier.publicKey,
+                policy: policyPubkey,
+                commitment: commitmentPubkey,
+                bonusPool: deriveBonusPoolPda(program.programId, policyPubkey),
+              })
+              .rpc()
+          : await program.methods
+              .recordPass(new BN(receivedAtSec))
+              .accountsStrict({
+                verifier: verifier.publicKey,
+                policy: policyPubkey,
+                commitment: commitmentPubkey,
+              })
+              .rpc();
       } catch (error) {
         await store.markDecisionResult(decisionId, "FAILED", null, claimToken);
         throw error;
@@ -327,14 +345,24 @@ Commands:
       );
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, verifier, cohort.programId);
-      const txSig = await program.methods
-        .recordProvisionalFail()
-        .accountsStrict({
-          verifier: verifier.publicKey,
-          policy: new PublicKey(cohort.cohortAddress),
-          commitment: new PublicKey(commitment.address),
-        })
-        .rpc();
+      const isV2 = cohort.policyVersion === "v2";
+      const txSig = isV2
+        ? await program.methods
+            .recordProvisionalFailV2()
+            .accountsStrict({
+              verifier: verifier.publicKey,
+              policy: new PublicKey(cohort.cohortAddress),
+              commitment: new PublicKey(commitment.address),
+            })
+            .rpc()
+        : await program.methods
+            .recordProvisionalFail()
+            .accountsStrict({
+              verifier: verifier.publicKey,
+              policy: new PublicKey(cohort.cohortAddress),
+              commitment: new PublicKey(commitment.address),
+            })
+            .rpc();
 
       await pool.query(
         "UPDATE review_decisions SET tx_signature = $1, tx_status = 'CONFIRMED' WHERE id = $2",
@@ -394,14 +422,27 @@ Commands:
       );
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, reviewer, cohort.programId);
-      const txSig = await program.methods
-        .resolveAppeal(anchorOutcome)
-        .accountsStrict({
-          reviewer: reviewer.publicKey,
-          policy: new PublicKey(cohort.cohortAddress),
-          commitment: new PublicKey(commitment.address),
-        })
-        .rpc();
+      const policyPubkey = new PublicKey(cohort.cohortAddress);
+      const commitmentPubkey = new PublicKey(commitment.address);
+      const isV2 = cohort.policyVersion === "v2";
+      const txSig = isV2
+        ? await program.methods
+            .resolveAppealV2(anchorOutcome)
+            .accountsStrict({
+              reviewer: reviewer.publicKey,
+              policy: policyPubkey,
+              commitment: commitmentPubkey,
+              bonusPool: deriveBonusPoolPda(program.programId, policyPubkey),
+            })
+            .rpc()
+        : await program.methods
+            .resolveAppeal(anchorOutcome)
+            .accountsStrict({
+              reviewer: reviewer.publicKey,
+              policy: policyPubkey,
+              commitment: commitmentPubkey,
+            })
+            .rpc();
 
       await pool.query(
         "UPDATE review_decisions SET tx_signature = $1, tx_status = 'CONFIRMED' WHERE id = $2",
@@ -443,14 +484,25 @@ Commands:
       );
 
       const { program } = createSignedAnchorProgram(config.rpcUrl, operator, cohort.programId);
-      const txSig = await program.methods
-        .cancelIncident()
-        .accountsStrict({
-          operator: operator.publicKey,
-          policy: new PublicKey(cohort.cohortAddress),
-          commitment: new PublicKey(commitment.address),
-        })
-        .rpc();
+      const isV2 = cohort.policyVersion === "v2";
+      const reasonHash = [...createHash("sha256").update(reason, "utf8").digest()];
+      const txSig = isV2
+        ? await program.methods
+            .cancelIncidentV2(reasonHash)
+            .accountsStrict({
+              operator: operator.publicKey,
+              policy: new PublicKey(cohort.cohortAddress),
+              commitment: new PublicKey(commitment.address),
+            })
+            .rpc()
+        : await program.methods
+            .cancelIncident()
+            .accountsStrict({
+              operator: operator.publicKey,
+              policy: new PublicKey(cohort.cohortAddress),
+              commitment: new PublicKey(commitment.address),
+            })
+            .rpc();
 
       await pool.query(
         "UPDATE review_decisions SET tx_signature = $1, tx_status = 'CONFIRMED' WHERE id = $2",
@@ -466,15 +518,59 @@ Commands:
       const { program } = createSignedAnchorProgram(config.rpcUrl, operator, cohort.programId);
       const policyPubkey = new PublicKey(cohort.cohortAddress);
       const enrollmentPubkey = deriveEnrollmentPda(program.programId, policyPubkey);
-      const txSig = await program.methods
-        .setEnrollmentPaused(paused)
-        .accountsStrict({
-          operator: operator.publicKey,
-          policy: policyPubkey,
-          enrollment: enrollmentPubkey,
-        })
-        .rpc();
+      const isV2 = cohort.policyVersion === "v2";
+      const txSig = isV2
+        ? await program.methods
+            .setEnrollmentPausedV2(paused)
+            .accountsStrict({
+              operator: operator.publicKey,
+              policy: policyPubkey,
+              enrollment: enrollmentPubkey,
+            })
+            .rpc()
+        : await program.methods
+            .setEnrollmentPaused(paused)
+            .accountsStrict({
+              operator: operator.publicKey,
+              policy: policyPubkey,
+              enrollment: enrollmentPubkey,
+            })
+            .rpc();
       console.log(`Set enrollmentPaused=${paused}. Signature: ${txSig}`);
+      return;
+    }
+
+    if (command === "finalize-pool") {
+      if (cohort.policyVersion !== "v2") {
+        throw new Error("Cohort uses v1 policy without a bonus pool.");
+      }
+      const signer = process.env.LOCKIN_RELAYER_KEYPAIR
+        ? await loadKeypairFromEnv("LOCKIN_RELAYER_KEYPAIR")
+        : await loadKeypairFromEnv("LOCKIN_OPERATOR_KEYPAIR");
+      const { program, provider } = createSignedAnchorProgram(
+        config.rpcUrl,
+        signer,
+        cohort.programId,
+      );
+      const txSig = await sendFinalizeBonusPoolV2Transaction(program, provider, cohort);
+      console.log(`Finalized v2 bonus pool for cohort ${cohort.cohortId}. Signature: ${txSig}`);
+      return;
+    }
+
+    if (command === "close-pool") {
+      if (cohort.policyVersion !== "v2") {
+        throw new Error("Cohort uses v1 policy without a bonus pool.");
+      }
+      const signer = process.env.LOCKIN_RELAYER_KEYPAIR
+        ? await loadKeypairFromEnv("LOCKIN_RELAYER_KEYPAIR")
+        : await loadKeypairFromEnv("LOCKIN_OPERATOR_KEYPAIR");
+      const { program, provider } = createSignedAnchorProgram(
+        config.rpcUrl,
+        signer,
+        cohort.programId,
+      );
+      const txSig = await sendCloseBonusPoolV2Transaction(program, provider, cohort);
+      console.log(`Closed v2 bonus pool for cohort ${cohort.cohortId}. Signature: ${txSig}`);
       return;
     }
 
@@ -492,10 +588,25 @@ Commands:
       console.log(
         JSON.stringify(
           {
+            policyVersion: cohort.policyVersion ?? "v1",
             ...summary,
             totalPrincipal: summary.totalPrincipal.toString(),
             totalRefund: summary.totalRefund.toString(),
             totalSlash: summary.totalSlash.toString(),
+            ...(cohort.v2
+              ? {
+                  bonusPool: {
+                    address: cohort.v2.bonusPool.address,
+                    status: cohort.v2.bonusPool.status,
+                    settledCount: cohort.v2.bonusPool.settledCount,
+                    passingStakeTotal: cohort.v2.bonusPool.passingStakeTotal.toString(),
+                    slashRecorded: cohort.v2.bonusPool.slashRecorded.toString(),
+                    feeAmount: cohort.v2.bonusPool.feeAmount.toString(),
+                    bonusBudget: cohort.v2.bonusPool.bonusBudget.toString(),
+                    bonusPaid: cohort.v2.bonusPool.bonusPaid.toString(),
+                  },
+                }
+              : {}),
           },
           null,
           2,
