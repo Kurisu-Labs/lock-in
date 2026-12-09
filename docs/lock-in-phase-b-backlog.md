@@ -47,9 +47,11 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ## Sprint 2 — Self-paced dan perpanjangan
 
+The approved [parallel workflow](lock-in-phase-b-sprints-2-6-workflow-proposal.md) assigns end-to-end ownership of Sprint 2 to Rakha. Arya can review shared interfaces and learner-facing deadline behavior.
+
 ### B2-01 — Desain policy dan waktu self-paced
 
-**Rakha · Backlog.** Arya review dampak UX. Gunakan PB-01 bila cakupan mencakup pool bonus.
+**Rakha · In review.** See the [self-paced policy design](lock-in-b2-01-self-paced-policy-design.md) for the proposed timing rules and prototype examples.
 
 - [ ] Tentukan kapan jam tiap learner mulai, formula cutoff dan review, dan syarat menggunakan satu perpanjangan sebelum cutoff. Tulis contoh dari dua waktu mulai berbeda beserta nilai timestamp yang diharapkan.
 - [ ] Putuskan apakah demo membuktikan refund pokok dengan mode self-paced sederhana atau perlu window pengelompokan untuk pool. Catat keputusan tentang banding, timeout, dan settlement manual. Review kompatibilitas jika bentuk policy atau instruksi berubah.
@@ -64,7 +66,7 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ### B2-03 — Tampilkan jadwal dan demo self-paced
 
-**Arya · Backlog.** Tampilan mock bisa mulai setelah B2-01. Integrasi menunggu B2-02.
+**Rakha · Backlog.** Build the small demo from B2-02 fixtures. Arya can review how the effective cutoff is presented.
 
 - [ ] Tampilkan cutoff, sisa waktu, status perpanjangan, dan tanda hasil final untuk learner. Refresh data setelah perpanjangan.
 - [ ] Demo dua learner dengan cutoff berbeda dan satu perpanjangan valid. Catat rejection untuk perpanjangan ulang serta status settlement yang terlihat di app.
