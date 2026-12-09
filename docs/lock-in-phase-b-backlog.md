@@ -111,10 +111,10 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B4-02 — Validasi dan teruskan hasil ke jalur verifier
 
-**Rakha · Backlog.** Menunggu B4-01.
+**Arya · Done.** Internal verifier (`apps/web/lib/server/b2b-verifier.ts`), `POST /v1/internal/b2b/attestations`, `007_b2b_attestations.sql`, and replay/scope/revocation tests (`apps/web/tests/b2b-attestation-verifier.test.ts`).
 
-- [ ] Implementasikan validator internal dengan registry kunci simulasi. Teruskan hasil sah melalui jalur review yang sudah ada setelah state dan scope commitment diverifikasi.
-- [ ] Uji bahwa satu attestation menghasilkan satu keputusan. Uji replay identik dan replay dengan isi berbeda, serta pastikan hasil yang ditolak tidak membuat keputusan baru.
+- [x] Implementasikan validator internal dengan registry kunci simulasi. Teruskan hasil sah melalui jalur review yang sudah ada setelah state dan scope commitment diverifikasi.
+- [x] Uji bahwa satu attestation menghasilkan satu keputusan. Uji replay identik dan replay dengan isi berbeda, serta pastikan hasil yang ditolak tidak membuat keputusan baru.
 
 ### B4-03 — Contoh integrator dan catatan kesiapan Tahap C
 

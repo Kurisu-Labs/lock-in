@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "npm run dev --workspace @lock-in/web",
     "build": "npm run build --workspace @lock-in/web",
-    "lint": "biome lint apps/web/app apps/web/lib/server apps/web/lib/client apps/web/scripts apps/web/db apps/web/tests contracts/check-fixtures.mjs programs/lock-in/tests programs/lock-in/scripts",
+    "lint": "biome lint apps/web/app apps/web/lib/b2b apps/web/lib/server apps/web/lib/client apps/web/scripts apps/web/db apps/web/tests contracts/check-fixtures.mjs programs/lock-in/tests programs/lock-in/scripts",
     "typecheck": "npm run typecheck --workspace @lock-in/web",
     "test:web": "npm run test --workspace @lock-in/web",
     "db:migrate": "npm run db:migrate --workspace @lock-in/web",
