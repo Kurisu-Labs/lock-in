@@ -19,7 +19,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export type PassResolutionSource = "INITIAL_REVIEW" | "APPEAL_OVERTURNED" | "ON_CHAIN_CONFIRMED";
 
 export interface ApprovedCohortCourseMapping {
-  policyAddress?: string;
+  policyAddress: string;
   cohortId?: string;
   courseId: string;
   courseTitle: string;
@@ -219,12 +219,16 @@ export function buildApprovedCohortMappings(
           const policyAddress =
             typeof record.policyAddress === "string" && parseCanonicalPublicKey(record.policyAddress)
               ? record.policyAddress
-              : undefined;
-          const cohortId =
-            typeof record.cohortId === "string" && UUID_RE.test(record.cohortId)
-              ? record.cohortId.toLowerCase()
-              : undefined;
-          if (!policyAddress && !cohortId) continue;
+              : null;
+          // Every approved mapping must bind to a canonical policyAddress (cohortId UUID alone is never unique on-chain).
+          if (!policyAddress) continue;
+          let cohortId: string | undefined;
+          if (record.cohortId !== undefined && record.cohortId !== null) {
+            if (typeof record.cohortId !== "string" || !UUID_RE.test(record.cohortId)) {
+              continue;
+            }
+            cohortId = record.cohortId.toLowerCase();
+          }
           if (
             typeof record.courseId === "string" &&
             record.courseId.trim().length > 0 &&
@@ -256,17 +260,21 @@ export function findApprovedCourseForCohort(
   policyAddress: string,
   cohortId: string,
 ): ApprovedCohortCourseMapping | null {
+  if (!parseCanonicalPublicKey(policyAddress)) {
+    return null;
+  }
   const normalizedCohortId = cohortId.toLowerCase();
   for (const mapping of mappings) {
-    if (mapping.policyAddress && mapping.policyAddress !== policyAddress) {
+    if (!parseCanonicalPublicKey(mapping.policyAddress)) {
+      continue;
+    }
+    if (mapping.policyAddress !== policyAddress) {
       continue;
     }
     if (mapping.cohortId && mapping.cohortId.toLowerCase() !== normalizedCohortId) {
       continue;
     }
-    if (mapping.policyAddress || mapping.cohortId) {
-      return mapping;
-    }
+    return mapping;
   }
   return null;
 }

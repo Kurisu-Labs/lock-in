@@ -265,6 +265,59 @@ test("Pass proof rejects PASS commitments from unmapped cohorts and uses approve
     assert.equal(secondProof.proof.courseUrl, "/courses/anchor-security-bootcamp");
     assert.equal(secondProof.proof.rubricVersion, "anchor-security-v1");
   }
+
+  // 3. UUID-only mapping entries (missing policyAddress) are ignored, and another policy reusing the same cohortId UUID is rejected
+  const uuidOnlyMappings = buildApprovedCohortMappings(
+    { ...config, cohortAddress: "" },
+    JSON.stringify([
+      {
+        cohortId: unmappedCohort.cohortId,
+        courseId: "33333333-4444-4555-8666-777777777777",
+        courseTitle: "Should Never Match By UUID Alone",
+        courseUrl: "/courses/invalid-uuid-only",
+      },
+    ]),
+  );
+  assert.equal(uuidOnlyMappings.length, 0);
+
+  const rejectedUuidOnly = await resolvePassProof({
+    rawId: unmappedPass.address,
+    chainReader,
+    decisionReader: null,
+    config,
+    approvedCohorts: uuidOnlyMappings,
+  });
+  assert.equal(rejectedUuidOnly.status, "NOT_FOUND");
+
+  // Another operator's policy reusing the exact same cohortId UUID as an approved mapping MUST still be rejected
+  const spoofedSameUuidPolicy = Keypair.generate().publicKey.toBase58();
+  const spoofedSameUuidCohort = {
+    ...secondCohort,
+    cohortAddress: spoofedSameUuidPolicy,
+    cohortId: secondCohortId,
+  };
+  chainReader.policyMeta.set(spoofedSameUuidPolicy, {
+    cohortId: secondCohortId,
+    rubricVersion: secondCohort.rubricVersion,
+  });
+  const spoofedSameUuidPass: OnChainCommitment = {
+    ...createActiveCommitment(spoofedSameUuidCohort, wallet.address),
+    state: "SETTLED",
+    outcome: "PASS",
+    funds: { refund: spoofedSameUuidCohort.principal, slash: BigInt(0) },
+    finalizedAt: spoofedSameUuidCohort.courseDeadlineAt + 10,
+    settledAt: spoofedSameUuidCohort.courseDeadlineAt + 20,
+  };
+  chainReader.commitments.set(spoofedSameUuidPass.address, spoofedSameUuidPass);
+
+  const rejectedSameUuid = await resolvePassProof({
+    rawId: spoofedSameUuidPass.address,
+    chainReader,
+    decisionReader: null,
+    config,
+    approvedCohorts: mappings,
+  });
+  assert.equal(rejectedSameUuid.status, "NOT_FOUND");
 });
 
 test("Pass proof rejects all non-PASS outcomes and never trusts stale DB rows over on-chain state", async () => {
