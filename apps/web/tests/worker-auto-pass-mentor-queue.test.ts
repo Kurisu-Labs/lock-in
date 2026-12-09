@@ -252,13 +252,16 @@ class MemoryAutoPassStore implements AutoPassStore {
   }
 }
 
-test("Worker auto-pass triggers record_pass once for quiz-only course and retries safely without duplicating decisions", async () => {
+test("Worker auto-pass triggers record_pass once for quiz-only course and retries safely without duplicating decisions", async (t) => {
   const fixture = createTestCohortAndConfig();
-  const cohort = { ...fixture.cohort, rubricVersion: QUIZ_ONLY_COURSE_CONFIG.rubricVersion };
-  const config = {
-    ...fixture.config,
-    course: { ...fixture.config.course, courseId: QUIZ_ONLY_COURSE_CONFIG.courseId },
-  };
+  const cohort = { ...fixture.cohort, rubricVersion: "batch5-quiz-only-v1" };
+  const config = fixture.config;
+  const previous = process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS;
+    else process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS = previous;
+  });
+  delete process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS;
   const wallet = createTestWallet();
   const active = createActiveCommitment(cohort, wallet.address);
   const submitAtSec = active.cutoffAt - 120;
@@ -268,14 +271,20 @@ test("Worker auto-pass triggers record_pass once for quiz-only course and retrie
   chain.commitments.set(wallet.address, active);
   const submissionStore = new MemorySubmissionStore();
 
-  const submitRes = await recordLearnerSubmission(chain, submissionStore, {
+  const request = {
     wallet: wallet.address,
     idempotencyKey: randomUUID(),
-    body: { answers: PASSING_ANSWERS_2_OF_3 },
+    body: { answers: PASSING_ANSWERS_3_OF_3 },
     config,
-    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
     now: submitTime,
-  });
+  };
+  const disabled = await recordLearnerSubmission(chain, submissionStore, request);
+  assert.equal(disabled.status, 503);
+  process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS = createTestWallet().address;
+  const wrongCohort = await recordLearnerSubmission(chain, submissionStore, request);
+  assert.equal(wrongCohort.status, 503);
+  process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS = cohort.cohortAddress;
+  const submitRes = await recordLearnerSubmission(chain, submissionStore, request);
   assert.equal(submitRes.ok, true);
 
   const autoPassStore = new MemoryAutoPassStore(submissionStore, submitTime);
@@ -283,13 +292,12 @@ test("Worker auto-pass triggers record_pass once for quiz-only course and retrie
 
   // Cycle 1: transient RPC outage exhausts 3 retries -> 1 FAILED decision row created, 1 submission row intact
   const cycle1 = await processCommitmentReview({
-    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    courseId: config.course.courseId,
     cohort,
     commitment: active,
     chainNow: submitAtSec + 10,
     cycleNow: submitTime,
     store: autoPassStore,
-    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
     verifierWallet: cohort.verifier,
     sendRecordPass: async (receivedAtSec) => {
       sentReceivedAt.push(receivedAtSec);
@@ -308,13 +316,12 @@ test("Worker auto-pass triggers record_pass once for quiz-only course and retrie
   // Cycle 2 inside cooldown -> skipped, zero RPC calls, zero duplicate decisions
   const insideCooldown = new Date(submitTime.getTime() + 10_000);
   const cycle2 = await processCommitmentReview({
-    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    courseId: config.course.courseId,
     cohort,
     commitment: active,
     chainNow: submitAtSec + 20,
     cycleNow: insideCooldown,
     store: autoPassStore,
-    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
     verifierWallet: cohort.verifier,
     sendRecordPass: async () => {
       throw new Error("Should not be called inside cooldown");
@@ -329,13 +336,12 @@ test("Worker auto-pass triggers record_pass once for quiz-only course and retrie
   autoPassStore.nowClock = afterCooldown;
   let confirmCalls = 0;
   const cycle3 = await processCommitmentReview({
-    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    courseId: config.course.courseId,
     cohort,
     commitment: active,
     chainNow: submitAtSec + 125,
     cycleNow: afterCooldown,
     store: autoPassStore,
-    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
     verifierWallet: cohort.verifier,
     sendRecordPass: async (receivedAtSec) => {
       confirmCalls += 1;
@@ -355,13 +361,12 @@ test("Worker auto-pass triggers record_pass once for quiz-only course and retrie
 
   // Cycle 4 even if chain projection lagged as ACTIVE -> blocked by CONFIRMED decision (no duplicate tx)
   const cycle4 = await processCommitmentReview({
-    courseId: QUIZ_ONLY_COURSE_CONFIG.courseId,
+    courseId: config.course.courseId,
     cohort,
     commitment: active,
     chainNow: submitAtSec + 130,
     cycleNow: new Date(afterCooldown.getTime() + 5000),
     store: autoPassStore,
-    gradingConfig: QUIZ_ONLY_COURSE_CONFIG,
     verifierWallet: cohort.verifier,
     sendRecordPass: async () => {
       throw new Error("Must never send duplicate record_pass after CONFIRMED decision");

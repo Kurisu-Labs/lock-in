@@ -555,7 +555,8 @@ export async function recordLearnerSubmission(
 
       const courseId = params.config.course.courseId;
       const gradingConfig =
-        params.gradingConfig ?? getCourseGradingConfig(courseId, cohort.rubricVersion);
+        params.gradingConfig ??
+        getCourseGradingConfig(courseId, cohort.rubricVersion, cohort.cohortAddress);
       if (
         !gradingConfig ||
         gradingConfig.courseId !== courseId ||
