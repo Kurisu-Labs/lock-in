@@ -100,26 +100,28 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ## Sprint 4 — Prototipe verifier B2B internal
 
+End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-sprints-2-6-workflow-proposal.md)).
+
 ### B4-01 — Kontrak attestation
 
-**Rakha · Backlog.** Arya review contoh integrasi. Gunakan [Final Plan §11](lock-in-final-plan-v1.1.md#11-integrasi-b2b).
+**Arya · Done.** [B4-01 B2B attestation contract](lock-in-b4-01-b2b-attestation-contract.md), OpenAPI `POST /v1/internal/b2b/attestations`, and Ed25519-verified shared fixtures (`contracts/fixtures/b2b-attestations.json` and `contracts/fixtures/http.json`).
 
-- [ ] Tentukan versi format, issuer dan kunci publiknya, policy, commitment, hasil, cluster atau domain, kedaluwarsa, dan identitas keputusan. Tetapkan bytes kanonik yang ditandatangani, aturan replay, serta respons issuer dicabut.
-- [ ] Simpan satu fixture sah dan fixture untuk signature tidak sah, issuer belum terdaftar, kedaluwarsa, policy berbeda, dan replay sebagai kontrak bersama.
+- [x] Tentukan versi format, issuer dan kunci publiknya, policy, commitment, hasil, cluster atau domain, kedaluwarsa, dan identitas keputusan. Tetapkan bytes kanonik yang ditandatangani, aturan replay, serta respons issuer dicabut.
+- [x] Simpan satu fixture sah dan fixture untuk signature tidak sah, issuer belum terdaftar, kedaluwarsa, policy berbeda, dan replay sebagai kontrak bersama.
 
 ### B4-02 — Validasi dan teruskan hasil ke jalur verifier
 
-**Rakha · Backlog.** Menunggu B4-01.
+**Arya · Done.** Internal verifier (`apps/web/lib/server/b2b-verifier.ts`), `POST /v1/internal/b2b/attestations`, `007_b2b_attestations.sql`, and replay/scope/revocation tests (`apps/web/tests/b2b-attestation-verifier.test.ts`).
 
-- [ ] Implementasikan validator internal dengan registry kunci simulasi. Teruskan hasil sah melalui jalur review yang sudah ada setelah state dan scope commitment diverifikasi.
-- [ ] Uji bahwa satu attestation menghasilkan satu keputusan. Uji replay identik dan replay dengan isi berbeda, serta pastikan hasil yang ditolak tidak membuat keputusan baru.
+- [x] Implementasikan validator internal dengan registry kunci simulasi. Teruskan hasil sah melalui jalur review yang sudah ada setelah state dan scope commitment diverifikasi.
+- [x] Uji bahwa satu attestation menghasilkan satu keputusan. Uji replay identik dan replay dengan isi berbeda, serta pastikan hasil yang ditolak tidak membuat keputusan baru.
 
 ### B4-03 — Contoh integrator dan catatan kesiapan Tahap C
 
-**Arya · Backlog.** Contoh pengirim bisa disiapkan setelah B4-01. Demo memakai B4-02.
+**Arya · Done.** Thin TypeScript SDK (`apps/web/lib/b2b/sdk.ts`), runnable demo (`npm run demo:b2b`), SDK/demo tests (`apps/web/tests/b2b-sdk-b4-03.test.ts`), and [B4-03 integrator guide & Phase C notes](lock-in-b4-03-b2b-integrator-guide-and-phase-c-notes.md).
 
-- [ ] Buat satu klien contoh internal, dokumentasikan payload, cara verifikasi, status, dan retry. Jalankan demo satu hasil sah dan satu penolakan.
-- [ ] Catat pekerjaan tersisa untuk integrasi mitra, termasuk cara mendaftarkan dan mencabut issuer. Bawa kebutuhan SDK publik atau zkTLS ke perencanaan Tahap C.
+- [x] Buat satu klien contoh internal, dokumentasikan payload, cara verifikasi, status, dan retry. Jalankan demo satu hasil sah dan satu penolakan.
+- [x] Catat pekerjaan tersisa untuk integrasi mitra, termasuk cara mendaftarkan dan mencabut issuer. Bawa kebutuhan SDK publik atau zkTLS ke perencanaan Tahap C.
 
 ## Sprint 5 — Reputasi
 

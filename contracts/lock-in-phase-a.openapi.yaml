@@ -10,6 +10,7 @@ tags:
   - name: Course
   - name: Auth
   - name: Learner
+  - name: B2B
 paths:
   /v1/learning-path:
     get:
@@ -211,6 +212,53 @@ paths:
         '403':
           $ref: '#/components/responses/PrivateCourseError'
         '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/internal/b2b/attestations:
+    post:
+      tags: [B2B]
+      operationId: submitB2bAttestation
+      summary: Verify a signed B2B completion attestation and forward it to the verifier pipeline.
+      description: >-
+        Internal B2B verifier prototype endpoint. Validates a signed Ed25519 attestation
+        against the registered issuer key and scope, verifies expiration and replay state,
+        checks on-chain commitment and policy bindings, and records at most one decision
+        through Lock-In's existing verifier workflow.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/B2bAttestationSubmissionRequest'
+      responses:
+        '201':
+          description: Attestation verified and forwarded to the verifier pipeline.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2bAttestationDecisionResponse'
+        '200':
+          description: Identical attestation replayed idempotently with the original recorded decision.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2bAttestationDecisionResponse'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '409':
+          $ref: '#/components/responses/PrivateCourseError'
+        '422':
           $ref: '#/components/responses/PrivateCourseError'
         '503':
           $ref: '#/components/responses/PrivateCourseError'
@@ -1135,6 +1183,123 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/ChallengeTask'
+    B2bAttestationPayload:
+      type: object
+      required:
+        - version
+        - domain
+        - cluster
+        - issuerId
+        - decisionId
+        - commitmentAddress
+        - learnerWallet
+        - cohortAddress
+        - cohortId
+        - courseId
+        - policyVersion
+        - rubricVersion
+        - outcome
+        - reason
+        - evaluatedAt
+        - issuedAt
+        - expiresAt
+      additionalProperties: false
+      properties:
+        version:
+          const: '1'
+        domain:
+          const: lock-in.b2b.attestation.v1
+        cluster:
+          enum: [devnet, localnet]
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        decisionId:
+          $ref: '#/components/schemas/Id'
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        learnerWallet:
+          $ref: '#/components/schemas/PublicKey'
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        cohortId:
+          $ref: '#/components/schemas/Id'
+        courseId:
+          $ref: '#/components/schemas/Id'
+        policyVersion:
+          enum: [v1, v2]
+        rubricVersion:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[^\r\n]+$'
+        outcome:
+          enum: [PASS, PROVISIONAL_FAIL]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 240
+          pattern: '^[^\r\n]+$'
+        evaluatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        issuedAt:
+          $ref: '#/components/schemas/Timestamp'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    B2bAttestationSubmissionRequest:
+      type: object
+      required: [attestation, signature]
+      additionalProperties: false
+      properties:
+        attestation:
+          $ref: '#/components/schemas/B2bAttestationPayload'
+        signature:
+          type: string
+          pattern: '^[A-Za-z0-9+/]{86}==$'
+          description: Standard base64 encoding of the 64-byte Ed25519 signature over canonical attestation bytes.
+    B2bAttestationDecisionResponse:
+      type: object
+      required:
+        - status
+        - replayed
+        - decisionId
+        - reviewDecisionId
+        - issuerId
+        - commitmentAddress
+        - outcome
+        - action
+        - txStatus
+        - txSignature
+        - canonicalHash
+        - recordedAt
+      additionalProperties: false
+      properties:
+        status:
+          enum: [ACCEPTED, REPLAYED]
+        replayed:
+          type: boolean
+        decisionId:
+          $ref: '#/components/schemas/Id'
+        reviewDecisionId:
+          $ref: '#/components/schemas/Id'
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        outcome:
+          enum: [PASS, PROVISIONAL_FAIL]
+        action:
+          enum: [RECORD_PASS, RECORD_PROVISIONAL_FAIL]
+        txStatus:
+          enum: [PENDING, CONFIRMED]
+        txSignature:
+          type: [string, 'null']
+        canonicalHash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
     Error:
       type: object
       required: [code, message]
@@ -1144,15 +1309,23 @@ components:
           enum:
             - BAD_REQUEST
             - UNAUTHENTICATED
+            - ATTESTATION_CONFLICT
+            - ATTESTATION_EXPIRED
             - CHALLENGE_INVALID
             - CHALLENGE_LOCKED
             - CHALLENGE_NOT_FOUND
             - COHORT_NOT_FOUND
+            - COMMITMENT_ALREADY_DECIDED
+            - COMMITMENT_NOT_ACTIVE
             - COMMITMENT_NOT_FOUND
             - COURSE_LOCKED
             - COURSE_NOT_FOUND
             - CREDENTIAL_FORBIDDEN
             - CREDENTIAL_ISSUANCE_IN_PROGRESS
+            - INVALID_ATTESTATION_SIGNATURE
+            - ISSUER_NOT_REGISTERED
+            - ISSUER_REVOKED
+            - POLICY_MISMATCH
             - SUBMISSION_CLOSED
             - RETAKE_NOT_AVAILABLE
             - ATTEMPT_LIMIT_REACHED

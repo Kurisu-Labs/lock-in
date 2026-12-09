@@ -1,0 +1,271 @@
+{
+  "domain": "lock-in.b2b.attestation.v1",
+  "version": "1",
+  "referenceNow": "2027-01-14T12:10:00Z",
+  "expectedPolicy": {
+    "cluster": "devnet",
+    "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+    "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+    "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+    "policyVersion": "v2",
+    "rubricVersion": "solana-foundations-v1"
+  },
+  "issuers": [
+    {
+      "issuerId": "partner-solana-guild-devnet",
+      "label": "Simulated Solana Guild LMS (Devnet)",
+      "publicKey": "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+      "status": "ACTIVE",
+      "revokedAt": null,
+      "allowedClusters": ["devnet"],
+      "allowedCohortAddresses": ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"],
+      "allowedCourseIds": ["9e3e183e-c378-47c5-a189-24a546c2ebd1"],
+      "allowedPolicyVersions": ["v2"]
+    },
+    {
+      "issuerId": "partner-revoked-devnet",
+      "label": "Revoked Simulated Partner (Devnet)",
+      "publicKey": "Auet44PxjcT2YhhsVLwUJtYC2qWEqtHnRPTJ5vVLHHBR",
+      "status": "REVOKED",
+      "revokedAt": "2027-01-10T00:00:00Z",
+      "allowedClusters": ["devnet"],
+      "allowedCohortAddresses": ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"],
+      "allowedCourseIds": ["9e3e183e-c378-47c5-a189-24a546c2ebd1"],
+      "allowedPolicyVersions": ["v2"]
+    }
+  ],
+  "cases": {
+    "valid": {
+      "httpFixture": "b2bAttestationAccepted",
+      "expectedHttpStatus": 201,
+      "expectedCode": null,
+      "signatureMustVerify": true,
+      "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "6zgTDQDkx4LwI5HWgO2F8Iim35aWLcMpdu3ZzQC8UOiVpxsiQ+zgSc8wH8o7thI2SIirz/KxQ3klYhhfLYXyCg=="
+      }
+    },
+    "identicalReplay": {
+      "httpFixture": "b2bAttestationReplayed",
+      "expectedHttpStatus": 200,
+      "expectedCode": null,
+      "signatureMustVerify": true,
+      "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "6zgTDQDkx4LwI5HWgO2F8Iim35aWLcMpdu3ZzQC8UOiVpxsiQ+zgSc8wH8o7thI2SIirz/KxQ3klYhhfLYXyCg=="
+      }
+    },
+    "conflictingReplay": {
+      "httpFixture": "b2bAttestationConflict",
+      "expectedHttpStatus": 409,
+      "expectedCode": "ATTESTATION_CONFLICT",
+      "signatureMustVerify": true,
+      "canonicalHash": "27ae065ce344a79e22aecf4a8aa8679e3711675b379cb01a1861d936402dd202",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PROVISIONAL_FAIL",
+          "reason": "Conflicting result replayed with same decisionId.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "nk8qCl3RS08oq9D2fMhNiy9rvdv4qN/obvNpD+x1tPUlC70NOALjpqjFl8/mabHyc7GKiEUR7u2vjeD22MllBQ=="
+      }
+    },
+    "invalidSignature": {
+      "httpFixture": "b2bAttestationInvalidSignature",
+      "expectedHttpStatus": 401,
+      "expectedCode": "INVALID_ATTESTATION_SIGNATURE",
+      "signatureMustVerify": false,
+      "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "FDgTDQDkx4LwI5HWgO2F8Iim35aWLcMpdu3ZzQC8UOiVpxsiQ+zgSc8wH8o7thI2SIirz/KxQ3klYhhfLYXyCg=="
+      }
+    },
+    "unregisteredIssuer": {
+      "httpFixture": "b2bAttestationIssuerNotRegistered",
+      "expectedHttpStatus": 403,
+      "expectedCode": "ISSUER_NOT_REGISTERED",
+      "signatureMustVerify": null,
+      "canonicalHash": "e13d9701636c745f1ca463ec7dcdb2212336ec96cac04616776f1712c78936d8",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-unknown-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c05",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "JKj6i4X9ARia73SOCcdfENGW0uWvJWqQOofJiviHWTntevPO3V7w3JKK9IIADh3jjRGD32HjSfZxJ/yZzzNYAQ=="
+      }
+    },
+    "revokedIssuer": {
+      "httpFixture": "b2bAttestationIssuerRevoked",
+      "expectedHttpStatus": 403,
+      "expectedCode": "ISSUER_REVOKED",
+      "signatureMustVerify": true,
+      "canonicalHash": "5efa160c2ae4feebdb2053c0f064ba105bc4f254c9e600922dea64208a2ccafb",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-revoked-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c04",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "7CmnrTDD/LbbqhGpKPdORf7IwAv3Bc7Mq/VsMdcPIxO1KX6+wECuCknU/m3k2hkZEvquFRvJgSWbRGNluI78Dw=="
+      }
+    },
+    "expired": {
+      "httpFixture": "b2bAttestationExpired",
+      "expectedHttpStatus": 422,
+      "expectedCode": "ATTESTATION_EXPIRED",
+      "signatureMustVerify": true,
+      "canonicalHash": "acedadf6209b4e8c95b03aff96f902089d763c029be488def682b19bc7288274",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c02",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v2",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-13T08:00:00Z",
+          "expiresAt": "2027-01-13T10:00:00Z"
+        },
+        "signature": "NRQoa1j4B4nA8iAp5jeUtWBqDuHJJ2r3SRQl1nh8s/NP3uyIG4dxap1u3+k0jG3Q1rZE4igeZXaNds7F3yRLAg=="
+      }
+    },
+    "policyMismatch": {
+      "httpFixture": "b2bAttestationPolicyMismatch",
+      "expectedHttpStatus": 422,
+      "expectedCode": "POLICY_MISMATCH",
+      "signatureMustVerify": true,
+      "canonicalHash": "759369625c13107a3686db66b5f6de2f2985c0dae2f84179961d5d1df55cf7fd",
+      "request": {
+        "attestation": {
+          "version": "1",
+          "domain": "lock-in.b2b.attestation.v1",
+          "cluster": "devnet",
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c03",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "policyVersion": "v1",
+          "rubricVersion": "solana-foundations-v1",
+          "outcome": "PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "issuedAt": "2027-01-14T12:05:00Z",
+          "expiresAt": "2027-01-14T18:05:00Z"
+        },
+        "signature": "TvYSaFTohlESxqW+wZe4ragbaqrAVE4RWUpdeb1/hxpc9dMz/xTlx9FdrMBLQ0pzti1eteZoTSpSrCjxq80EBw=="
+      }
+    }
+  }
+}
