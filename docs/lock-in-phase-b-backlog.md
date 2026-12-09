@@ -100,12 +100,14 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ## Sprint 4 — Prototipe verifier B2B internal
 
+End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-sprints-2-6-workflow-proposal.md)).
+
 ### B4-01 — Kontrak attestation
 
-**Rakha · Backlog.** Arya review contoh integrasi. Gunakan [Final Plan §11](lock-in-final-plan-v1.1.md#11-integrasi-b2b).
+**Arya · Done.** [B4-01 B2B attestation contract](lock-in-b4-01-b2b-attestation-contract.md), OpenAPI `POST /v1/internal/b2b/attestations`, and Ed25519-verified shared fixtures (`contracts/fixtures/b2b-attestations.json` and `contracts/fixtures/http.json`).
 
-- [ ] Tentukan versi format, issuer dan kunci publiknya, policy, commitment, hasil, cluster atau domain, kedaluwarsa, dan identitas keputusan. Tetapkan bytes kanonik yang ditandatangani, aturan replay, serta respons issuer dicabut.
-- [ ] Simpan satu fixture sah dan fixture untuk signature tidak sah, issuer belum terdaftar, kedaluwarsa, policy berbeda, dan replay sebagai kontrak bersama.
+- [x] Tentukan versi format, issuer dan kunci publiknya, policy, commitment, hasil, cluster atau domain, kedaluwarsa, dan identitas keputusan. Tetapkan bytes kanonik yang ditandatangani, aturan replay, serta respons issuer dicabut.
+- [x] Simpan satu fixture sah dan fixture untuk signature tidak sah, issuer belum terdaftar, kedaluwarsa, policy berbeda, dan replay sebagai kontrak bersama.
 
 ### B4-02 — Validasi dan teruskan hasil ke jalur verifier
 

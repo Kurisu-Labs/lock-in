@@ -124,6 +124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/internal/b2b/attestations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a signed B2B completion attestation and forward it to the verifier pipeline.
+         * @description Internal B2B verifier prototype endpoint. Validates a signed Ed25519 attestation against the registered issuer key and scope, verifies expiration and replay state, checks on-chain commitment and policy bindings, and records at most one decision through Lock-In's existing verifier workflow.
+         */
+        post: operations["submitB2bAttestation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -506,9 +526,56 @@ export interface components {
             summaryNote: string;
             tasks: components["schemas"]["ChallengeTask"][];
         };
+        B2bAttestationPayload: {
+            /** @constant */
+            version: "1";
+            /** @constant */
+            domain: "lock-in.b2b.attestation.v1";
+            /** @enum {unknown} */
+            cluster: "devnet" | "localnet";
+            issuerId: string;
+            decisionId: components["schemas"]["Id"];
+            commitmentAddress: components["schemas"]["PublicKey"];
+            learnerWallet: components["schemas"]["PublicKey"];
+            cohortAddress: components["schemas"]["PublicKey"];
+            cohortId: components["schemas"]["Id"];
+            courseId: components["schemas"]["Id"];
+            /** @enum {unknown} */
+            policyVersion: "v1" | "v2";
+            rubricVersion: string;
+            /** @enum {unknown} */
+            outcome: "PASS" | "PROVISIONAL_FAIL";
+            reason: string;
+            evaluatedAt: components["schemas"]["Timestamp"];
+            issuedAt: components["schemas"]["Timestamp"];
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        B2bAttestationSubmissionRequest: {
+            attestation: components["schemas"]["B2bAttestationPayload"];
+            /** @description Standard base64 encoding of the 64-byte Ed25519 signature over canonical attestation bytes. */
+            signature: string;
+        };
+        B2bAttestationDecisionResponse: {
+            /** @enum {unknown} */
+            status: "ACCEPTED" | "REPLAYED";
+            replayed: boolean;
+            decisionId: components["schemas"]["Id"];
+            reviewDecisionId: components["schemas"]["Id"];
+            issuerId: string;
+            commitmentAddress: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            outcome: "PASS" | "PROVISIONAL_FAIL";
+            /** @enum {unknown} */
+            action: "RECORD_PASS" | "RECORD_PROVISIONAL_FAIL";
+            /** @enum {unknown} */
+            txStatus: "PENDING" | "CONFIRMED";
+            txSignature: string | null;
+            canonicalHash: string;
+            recordedAt: components["schemas"]["Timestamp"];
+        };
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXPIRED" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -706,6 +773,47 @@ export interface operations {
             401: components["responses"]["PrivateCourseError"];
             403: components["responses"]["PrivateCourseError"];
             404: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    submitB2bAttestation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B2bAttestationSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Identical attestation replayed idempotently with the original recorded decision. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2bAttestationDecisionResponse"];
+                };
+            };
+            /** @description Attestation verified and forwarded to the verifier pipeline. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2bAttestationDecisionResponse"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            409: components["responses"]["PrivateCourseError"];
+            422: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
         };
     };

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -8,6 +9,64 @@ const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
 const api = parse(read("lock-in-phase-a.openapi.yaml"));
 const http = JSON.parse(read("fixtures/http.json"));
 const { policy, cases } = JSON.parse(read("fixtures/settlement.json"));
+const b2bFixtures = JSON.parse(read("fixtures/b2b-attestations.json"));
+
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE58_MAP = new Map(Array.from(BASE58_ALPHABET).map((ch, idx) => [ch, idx]));
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+
+function decodeBase58(input) {
+  const bytes = [0];
+  for (const ch of input) {
+    const digit = BASE58_MAP.get(ch);
+    assert(digit !== undefined, `Invalid base58 character in ${input}`);
+    let carry = digit;
+    for (let i = 0; i < bytes.length; i += 1) {
+      carry += bytes[i] * 58;
+      bytes[i] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry > 0) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  for (const ch of input) {
+    if (ch === "1") bytes.push(0);
+    else break;
+  }
+  return Uint8Array.from(bytes.reverse());
+}
+
+function serializeB2bCanonical(attestation) {
+  return [
+    attestation.domain,
+    `version:${attestation.version}`,
+    `cluster:${attestation.cluster}`,
+    `issuerId:${attestation.issuerId}`,
+    `decisionId:${attestation.decisionId}`,
+    `commitmentAddress:${attestation.commitmentAddress}`,
+    `learnerWallet:${attestation.learnerWallet}`,
+    `cohortAddress:${attestation.cohortAddress}`,
+    `cohortId:${attestation.cohortId}`,
+    `courseId:${attestation.courseId}`,
+    `policyVersion:${attestation.policyVersion}`,
+    `rubricVersion:${attestation.rubricVersion}`,
+    `outcome:${attestation.outcome}`,
+    `reason:${attestation.reason}`,
+    `evaluatedAt:${attestation.evaluatedAt}`,
+    `issuedAt:${attestation.issuedAt}`,
+    `expiresAt:${attestation.expiresAt}`,
+  ].join("\n");
+}
+
+function verifyEd25519Base58(publicKeyBase58, messageUtf8, signatureBase64) {
+  const rawPub = decodeBase58(publicKeyBase58);
+  assert.equal(rawPub.length, 32, `Public key must decode to 32 bytes: ${publicKeyBase58}`);
+  const spki = Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(rawPub)]);
+  const keyObj = createPublicKey({ key: spki, format: "der", type: "spki" });
+  return verify(null, Buffer.from(messageUtf8, "utf8"), keyObj, Buffer.from(signatureBase64, "base64"));
+}
 
 function resolveRef(ref) {
   assert(ref.startsWith("#/"), `Only local OpenAPI references are allowed: ${ref}`);
@@ -180,4 +239,37 @@ assert.equal(
   null,
 );
 
-console.log(`Validated ${Object.keys(http).length} HTTP fixtures and ${cases.length} settlement cases.`);
+// Validate B4-01 signed-attestation fixtures, canonical bytes, hashes, and Ed25519 signatures.
+const b2bIssuersById = new Map(b2bFixtures.issuers.map((issuer) => [issuer.issuerId, issuer]));
+for (const [caseName, entry] of Object.entries(b2bFixtures.cases)) {
+  const httpEntry = http[entry.httpFixture];
+  assert(httpEntry, `Missing HTTP fixture ${entry.httpFixture} for B2B case ${caseName}`);
+  assert.deepEqual(httpEntry.request.body, entry.request, `${caseName}: HTTP request mismatch`);
+  assert.equal(httpEntry.response.status, entry.expectedHttpStatus, `${caseName}: HTTP status mismatch`);
+  if (entry.expectedCode !== null) {
+    assert.equal(httpEntry.response.body.code, entry.expectedCode, `${caseName}: error code mismatch`);
+  }
+  const canonicalMessage = serializeB2bCanonical(entry.request.attestation);
+  const actualHash = createHash("sha256").update(canonicalMessage, "utf8").digest("hex");
+  assert.equal(actualHash, entry.canonicalHash, `${caseName}: canonicalHash mismatch`);
+  if (entry.signatureMustVerify !== null) {
+    const issuer = b2bIssuersById.get(entry.request.attestation.issuerId);
+    assert(issuer, `${caseName}: registered fixture issuer missing`);
+    const ok = verifyEd25519Base58(issuer.publicKey, canonicalMessage, entry.request.signature);
+    assert.equal(ok, entry.signatureMustVerify, `${caseName}: Ed25519 verification expectation mismatch`);
+  }
+}
+assert.equal(http.b2bAttestationAccepted.response.body.replayed, false);
+assert.equal(http.b2bAttestationReplayed.response.body.replayed, true);
+assert.equal(
+  http.b2bAttestationAccepted.response.body.reviewDecisionId,
+  http.b2bAttestationReplayed.response.body.reviewDecisionId,
+);
+assert.equal(
+  http.b2bAttestationAccepted.response.body.canonicalHash,
+  b2bFixtures.cases.valid.canonicalHash,
+);
+
+console.log(
+  `Validated ${Object.keys(http).length} HTTP fixtures, ${cases.length} settlement cases, and ${Object.keys(b2bFixtures.cases).length} B2B attestation cases.`,
+);
