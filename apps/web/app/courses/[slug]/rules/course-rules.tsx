@@ -14,7 +14,7 @@ import { TopNavBar } from "../../../_components/app-shell";
 import { LockIcon } from "../../../_components/icons";
 import { useMockApp } from "../../../_components/mock-provider";
 import { Modal } from "../../../_components/modal";
-import { CopyButton, DeadlineValue } from "../../../_components/ui-primitives";
+import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../../../_components/ui-primitives";
 
 export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const {
@@ -174,9 +174,17 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <div className="kv-row">
               <dt>Submit by</dt>
               <dd>
-                <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />
+                <CourseSubmissionDeadline cohort={cohort} cutoffAt={commitment?.cutoffAt} />
               </dd>
             </div>
+            {cohort.selfPaced && (
+              <div className="kv-row">
+                <dt>Extension</dt>
+                <dd>
+                  Add {formatDurationFriendly(cohort.selfPaced.extensionSeconds)} once before your cutoff.
+                </dd>
+              </div>
+            )}
             <div className="kv-row">
               <dt>Tries allowed</dt>
               <dd>{cohort.maxAttempts} tries (1 free retake before the deadline)</dd>
@@ -222,7 +230,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   <dd className="mono">{course.rubricVersion}</dd>
                 </div>
                 <div className="kv-row">
-                  <dt>Deadline in UTC</dt>
+                  <dt>{cohort.selfPaced ? "Latest possible cutoff in UTC" : "Deadline in UTC"}</dt>
                   <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
                 </div>
                 {[
@@ -410,7 +418,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <div className="kv-row">
               <dt>Submit by</dt>
               <dd>
-                <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />
+                <CourseSubmissionDeadline cohort={cohort} />
               </dd>
             </div>
           </dl>

@@ -136,6 +136,7 @@ export async function buildOpenCommitmentTransaction(
     );
   }
 
+  const schedule = cohort.selfPaced ? deriveSelfPacedSchedule(pdas.programId, pdas.policy) : null;
   const instruction = new TransactionInstruction({
     programId: pdas.programId,
     keys: [
@@ -149,13 +150,49 @@ export async function buildOpenCommitmentTransaction(
       { pubkey: pdas.vault, isSigner: false, isWritable: true },
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ...(schedule ? [{ pubkey: schedule, isSigner: false, isWritable: false }] : []),
     ],
     data: Buffer.from(
-      getIdlDiscriminator(isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment"),
+      getIdlDiscriminator(
+        schedule ? "open_self_paced_commitment_v2" : isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment",
+      ),
     ),
   });
 
   return new Transaction().add(instruction);
+}
+
+function deriveSelfPacedSchedule(programId: PublicKey, policy: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([seedBytes("self_paced_schedule"), policy.toBytes()], programId)[0];
+}
+
+export function buildExtendSelfPacedTransaction(cohort: Cohort, learnerAddress: string): Transaction {
+  if (!cohort.selfPaced) throw new Error("This class does not use a self-paced schedule.");
+
+  const learner = new PublicKey(learnerAddress);
+  const programId = new PublicKey(cohort.programId);
+  const policy = new PublicKey(cohort.cohortAddress);
+  const schedule = deriveSelfPacedSchedule(programId, policy);
+  const [commitment] = PublicKey.findProgramAddressSync(
+    [seedBytes("commitment"), policy.toBytes(), learner.toBytes()],
+    programId,
+  );
+  const [extension] = PublicKey.findProgramAddressSync(
+    [seedBytes("commitment_extension"), commitment.toBytes()],
+    programId,
+  );
+  return new Transaction().add(new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: learner, isSigner: true, isWritable: true },
+      { pubkey: policy, isSigner: false, isWritable: false },
+      { pubkey: schedule, isSigner: false, isWritable: false },
+      { pubkey: commitment, isSigner: false, isWritable: true },
+      { pubkey: extension, isSigner: false, isWritable: true },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+    data: Buffer.from(getIdlDiscriminator("extend_self_paced_commitment_v2")),
+  }));
 }
 
 export function buildRequestWithdrawalTransaction(

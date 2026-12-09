@@ -688,6 +688,20 @@ components:
             - $ref: '#/components/schemas/CohortBonusPoolSummary'
             - type: 'null'
           description: On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts.
+        selfPaced:
+          type: object
+          required: [courseDurationSeconds, extensionSeconds]
+          additionalProperties: false
+          description: Schedule for a self-paced v2 cohort. Omitted for fixed-deadline cohorts.
+          properties:
+            courseDurationSeconds:
+              type: integer
+              minimum: 1
+              description: Time from the learner's lock to their initial cutoff.
+            extensionSeconds:
+              type: integer
+              minimum: 1
+              description: Time added to the learner's cutoff if the extension is used.
     CohortBonusPoolSummary:
       type: object
       required:
@@ -826,6 +840,17 @@ components:
             - $ref: '#/components/schemas/CommitmentBonus'
             - type: 'null'
           description: On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts.
+        extension:
+          type: object
+          required: [canExtend, usedAt]
+          additionalProperties: false
+          description: One-time extension status for self-paced commitments.
+          properties:
+            canExtend:
+              type: boolean
+              description: Whether the active learner may extend before the current cutoff.
+            usedAt:
+              $ref: '#/components/schemas/NullableTimestamp'
       allOf:
         - if:
             properties:

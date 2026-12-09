@@ -17,11 +17,13 @@ import {
 import { TopNavBar } from "../_components/app-shell";
 import { LockIcon, RefreshIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
-import { CopyButton, DeadlineValue } from "../_components/ui-primitives";
+import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../_components/ui-primitives";
 
-function finalHeading(outcome: "PASS" | "FAIL" | "CANCELLED"): string {
+function finalHeading(outcome: "PASS" | "FAIL" | "CANCELLED", fullRefund: boolean): string {
   if (outcome === "PASS") return "You passed · Refund ready";
-  if (outcome === "FAIL") return "Did not pass · Partial refund ready";
+  if (outcome === "FAIL") {
+    return fullRefund ? "Did not pass · Full refund ready" : "Did not pass · Partial refund ready";
+  }
   return "Class cancelled · Full refund ready";
 }
 
@@ -38,6 +40,7 @@ export default function DashboardPage() {
     txPhase,
     openModal,
     clearActionError,
+    extendSelfPacedDeadline,
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
     simulateFinalizeBonusPool,
@@ -50,14 +53,19 @@ export default function DashboardPage() {
     mode === "live"
       ? { ...PUBLISHED_COURSES[0], course: liveCourse }
       : PUBLISHED_COURSES[0];
+  const defaultCohort = defaultCourseItem.course.cohort;
+  const updatesLiveClock = mode === "live" && Boolean(defaultCohort.selfPaced);
   const [nowMs, setNowMs] = useState<number | null>(() =>
     mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : null,
   );
 
   useEffect(() => {
     setNowMs(mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : Date.now());
-  }, [mode]);
-  const defaultCohort = defaultCourseItem.course.cohort;
+    if (updatesLiveClock) {
+      const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+      return () => window.clearInterval(timer);
+    }
+  }, [mode, updatesLiveClock]);
   const defaultPrincipal = formatUsdcAmount(
     defaultCohort.openingPreview.principal,
     defaultCohort.decimals,
@@ -201,7 +209,7 @@ export default function DashboardPage() {
               <div className="kv-row">
                 <dt>Submit by</dt>
                 <dd>
-                  <DeadlineValue iso={defaultCohort.courseDeadlineAt} showRemaining />
+                  <CourseSubmissionDeadline cohort={defaultCohort} />
                 </dd>
               </div>
             </dl>
@@ -243,6 +251,8 @@ export default function DashboardPage() {
             const cutoffMs = new Date(commitment.cutoffAt).getTime();
             const hoursUntilCutoff =
               nowMs !== null ? (cutoffMs - nowMs) / (1000 * 60 * 60) : null;
+            const canExtendSelfPaced =
+              commitment.extension?.canExtend && (nowMs === null || nowMs < cutoffMs);
             const showDeadlineReminder =
               commitment.state === "ACTIVE" &&
               !isWithdrawnActive &&
@@ -253,6 +263,10 @@ export default function DashboardPage() {
               commitment.appealClosesAt !== null &&
               nowMs !== null &&
               nowMs >= new Date(commitment.appealClosesAt).getTime();
+            const isSelfPacedReviewOverdue =
+              Boolean(cohort.selfPaced) &&
+              nowMs !== null &&
+              nowMs >= new Date(commitment.reviewDueAt).getTime();
             const canFinalizePool = canFinalizeBonusPoolNow({
               enrollmentClosesAt: cohort.enrollmentClosesAt,
               bonusPool: cohort.bonusPool,
@@ -307,6 +321,18 @@ export default function DashboardPage() {
                             <DeadlineValue iso={commitment.cutoffAt} showRemaining />
                           </dd>
                         </div>
+                        {cohort.selfPaced && commitment.extension && (
+                          <div className="kv-row">
+                            <dt>Extension</dt>
+                            <dd>
+                              {commitment.extension.usedAt ? (
+                                <>Used <DeadlineValue iso={commitment.extension.usedAt} /></>
+                              ) : (
+                                canExtendSelfPaced ? "One extension available" : "Window closed"
+                              )}
+                            </dd>
+                          </div>
+                        )}
                       </dl>
 
                       <div className="action-row">
@@ -317,13 +343,34 @@ export default function DashboardPage() {
                               ? "Submit retake"
                               : "Review lessons"}
                         </Link>
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline"
-                          onClick={() => openModal("withdraw")}
-                        >
-                          Leave class early
-                        </button>
+                        {cohort.selfPaced && canExtendSelfPaced && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={extendSelfPacedDeadline}
+                            disabled={isBusy}
+                          >
+                            Extend by {formatDurationFriendly(cohort.selfPaced.extensionSeconds)}
+                          </button>
+                        )}
+                        {isSelfPacedReviewOverdue ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={simulateTimeoutRefund}
+                            disabled={isBusy}
+                          >
+                            Prepare late-review refund
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-danger-outline"
+                            onClick={() => openModal("withdraw")}
+                          >
+                            Leave class early
+                          </button>
+                        )}
                       </div>
                     </>
                   )}
@@ -473,7 +520,7 @@ export default function DashboardPage() {
                       <div className="stack-sm" style={{ gap: 4 }}>
                         <span className="section-kicker">{course.title}</span>
                         <h2 id={headingId} className="page-h1">
-                          {finalHeading(finalized.outcome)}
+                          {finalHeading(finalized.outcome, finalized.funds.slash === "0")}
                         </h2>
                       </div>
                       {finalized.reason && (

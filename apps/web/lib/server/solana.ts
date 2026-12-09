@@ -4,7 +4,7 @@ import {
   TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { Connection, PublicKey } from "@solana/web3.js";
+import { Connection, PublicKey, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
 import type { LockIn } from "../../../../contracts/anchor/lock_in";
 import { bytes16ToUuid, uuidToBytes16 } from "./crypto";
@@ -87,6 +87,10 @@ export interface OnChainCohortState {
   enrollmentPaused: boolean;
   policyVersion?: PolicyVersion;
   v2?: OnChainCohortV2Meta;
+  selfPaced?: {
+    courseDurationSeconds: number;
+    extensionSeconds: number;
+  };
 }
 
 export interface OnChainCommitment {
@@ -117,7 +121,8 @@ export interface ChainClient {
     cohortAddress: string,
     commitmentAddress: string,
   ): Promise<OnChainBonusClaim | null>;
-  getChainUnixTime(): Promise<number>;
+  getCommitmentExtension?(commitmentAddress: string): Promise<{ usedAt: number } | null>;
+  getChainUnixTime(useClockSysvar?: boolean): Promise<number>;
 }
 
 export function deriveProtocolConfigPda(programId: PublicKey): PublicKey {
@@ -144,6 +149,37 @@ export function derivePolicyV2Pda(
 ): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("cohort_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveSelfPacedPolicyV2Pda(
+  programId: PublicKey,
+  operator: PublicKey,
+  cohortIdUuid: string,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort_sp_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveSelfPacedSchedulePda(programId: PublicKey, policy: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("self_paced_schedule"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveCommitmentExtensionPda(
+  programId: PublicKey,
+  commitment: PublicKey,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("commitment_extension"), commitment.toBuffer()],
     programId,
   );
   return pda;
@@ -325,15 +361,26 @@ export class SolanaChainClient implements ChainClient {
           "cohortPolicyV2",
           policyInfo.data,
         ) as Awaited<ReturnType<typeof this.program.account.cohortPolicyV2.fetch>>;
+        const cfg = policy.config;
+        const cohortId = bytes16ToUuid(cfg.cohortId);
+        const isSelfPaced = deriveSelfPacedPolicyV2Pda(
+          this.programId,
+          policy.operator,
+          cohortId,
+        ).equals(policyPubkey);
+        if (isSelfPaced && !policyInfo.owner.equals(this.programId)) {
+          throw new ChainUnavailableError("Self-paced cohort policy has an invalid owner.");
+        }
         const bonusPoolPubkey = deriveBonusPoolPda(this.programId, policyPubkey);
-        const rawPool = await this.program.account.cohortBonusPool.fetchNullable(
-          bonusPoolPubkey,
-          "confirmed",
-        );
+        const [rawPool, selfPaced] = await Promise.all([
+          this.program.account.cohortBonusPool.fetchNullable(bonusPoolPubkey, "confirmed"),
+          isSelfPaced
+            ? this.getSelfPacedSchedule(policyPubkey)
+            : Promise.resolve(undefined),
+        ]);
         if (!rawPool) {
           return null;
         }
-        const cfg = policy.config;
         const poolStatus = mapAnchorBonusPoolStatus(rawPool.status as Record<string, unknown>);
         const bonusVaultPubkey = getAssociatedTokenAddressSync(
           policy.mint,
@@ -348,7 +395,7 @@ export class SolanaChainClient implements ChainClient {
         return {
           programId: this.programId.toBase58(),
           cohortAddress: policyPubkey.toBase58(),
-          cohortId: bytes16ToUuid(cfg.cohortId),
+          cohortId,
           operator: policy.operator.toBase58(),
           testMint: policy.mint.toBase58(),
           tokenProgram: policy.tokenProgram.toBase58(),
@@ -368,6 +415,7 @@ export class SolanaChainClient implements ChainClient {
           enrolledCount: enrollment.count,
           enrollmentPaused: enrollment.paused,
           policyVersion: "v2",
+          ...(selfPaced ? { selfPaced } : {}),
           v2: {
             maxSlashBps: policy.maxSlashBps,
             reserve: cfg.reserve.toBase58(),
@@ -397,6 +445,46 @@ export class SolanaChainClient implements ChainClient {
       return null;
     } catch (error) {
       throw new ChainUnavailableError("Failed to fetch cohort policy from Solana RPC.", error);
+    }
+  }
+
+  private async getSelfPacedSchedule(
+    policyPubkey: PublicKey,
+  ): Promise<NonNullable<OnChainCohortState["selfPaced"]>> {
+    const schedulePubkey = deriveSelfPacedSchedulePda(this.programId, policyPubkey);
+    const info = await this.connection.getAccountInfo(schedulePubkey, "confirmed");
+    if (!info?.owner.equals(this.programId)) {
+      throw new ChainUnavailableError("Self-paced schedule is unavailable.");
+    }
+    const schedule = this.program.coder.accounts.decode("selfPacedSchedule", info.data) as Awaited<
+      ReturnType<typeof this.program.account.selfPacedSchedule.fetch>
+    >;
+    const courseDurationSeconds = bnToNumber(schedule.courseDurationSeconds);
+    const extensionSeconds = bnToNumber(schedule.extensionSeconds);
+    if (!schedule.policy.equals(policyPubkey) || courseDurationSeconds <= 0 || extensionSeconds <= 0) {
+      throw new ChainUnavailableError("Self-paced schedule does not match the cohort policy.");
+    }
+    return { courseDurationSeconds, extensionSeconds };
+  }
+
+  async getCommitmentExtension(commitmentAddress: string): Promise<{ usedAt: number } | null> {
+    try {
+      const commitmentPubkey = new PublicKey(commitmentAddress);
+      const receiptPubkey = deriveCommitmentExtensionPda(this.programId, commitmentPubkey);
+      const info = await this.connection.getAccountInfo(receiptPubkey, "confirmed");
+      if (!info) return null;
+      if (!info.owner.equals(this.programId)) {
+        throw new ChainUnavailableError("Commitment extension receipt has an invalid owner.");
+      }
+      const receipt = this.program.coder.accounts.decode("commitmentExtension", info.data) as Awaited<
+        ReturnType<typeof this.program.account.commitmentExtension.fetch>
+      >;
+      if (!receipt.commitment.equals(commitmentPubkey)) {
+        throw new ChainUnavailableError("Extension receipt does not match the commitment.");
+      }
+      return { usedAt: bnToNumber(receipt.usedAt) };
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to fetch commitment extension from Solana RPC.", error);
     }
   }
 
@@ -487,8 +575,20 @@ export class SolanaChainClient implements ChainClient {
     }
   }
 
-  async getChainUnixTime(): Promise<number> {
+  async getChainUnixTime(useClockSysvar = false): Promise<number> {
     try {
+      if (useClockSysvar) {
+        const clock = await this.connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY, "confirmed");
+        // unix_timestamp follows four 64-bit fields in the Solana Clock account.
+        if (!clock || clock.data.length < 40) {
+          throw new ChainUnavailableError("Solana Clock account is unavailable.");
+        }
+        const timestamp = Number(clock.data.readBigInt64LE(32));
+        if (!Number.isSafeInteger(timestamp)) {
+          throw new ChainUnavailableError("Solana Clock timestamp is invalid.");
+        }
+        return timestamp;
+      }
       const slot = await this.connection.getSlot("confirmed");
       const blockTime = await this.connection.getBlockTime(slot);
       if (typeof blockTime === "number" && Number.isFinite(blockTime)) {

@@ -16,6 +16,7 @@ import {
   buildAppealTransaction,
   buildCancelTimedOutTransaction,
   buildClaimBonusTransaction,
+  buildExtendSelfPacedTransaction,
   buildFinalizeBonusPoolTransaction,
   buildFinalizeUnappealedFailTransaction,
   buildOpenCommitmentTransaction,
@@ -91,6 +92,7 @@ interface MockContextValue {
   simulateSignIn: () => void;
   simulateSignOut: () => void;
   simulateLock: (onComplete?: () => void) => void;
+  extendSelfPacedDeadline: () => void;
   simulateWithdraw: () => void;
   simulateAppeal: () => void;
   simulateFinalizeUnappealed: () => void;
@@ -157,6 +159,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const timersRef = useRef<number[]>([]);
   const liveRequestIdRef = useRef(0);
   const activeLiveWalletRef = useRef<string | null>(null);
+  const liveCourseReadyRef = useRef(false);
   const [walletSessionRequests] = useState(() => new WalletSessionRequests());
 
   const clearTimers = useCallback(() => {
@@ -189,6 +192,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
 
       if (requestId !== liveRequestIdRef.current) return;
 
+      liveCourseReadyRef.current = courseRes.ok;
       if (courseRes.ok) {
         setCourse(courseRes.data);
         setEnrollmentPaused(courseRes.data.cohort.enrollmentPaused);
@@ -411,6 +415,10 @@ export function MockProvider({ children }: { children: ReactNode }) {
         setActionError("Sign in with Phantom before sending a transaction.");
         return;
       }
+      if (!liveCourseReadyRef.current) {
+        setActionError("Refresh the class policy before sending a transaction.");
+        return;
+      }
 
       setActionError(null);
       setIsBusy(true);
@@ -484,6 +492,11 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setScenarioIdState("withdrawn");
     }, 360);
   }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+
+  const extendSelfPacedDeadline = useCallback(() => {
+    if (APP_MODE !== "live") return;
+    void runLiveChainTx(async (wallet) => buildExtendSelfPacedTransaction(course.cohort, wallet));
+  }, [course.cohort, runLiveChainTx]);
 
   const simulateAppeal = useCallback(() => {
     if (APP_MODE === "live") {
@@ -693,6 +706,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
         simulateSignIn,
         simulateSignOut,
         simulateLock,
+        extendSelfPacedDeadline,
         simulateWithdraw,
         simulateAppeal,
         simulateFinalizeUnappealed,

@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   formatDayAndTime,
+  formatDurationFriendly,
   formatRelativeTime,
   formatUtcDayAndTime,
 } from "../../lib/format";
-import { SIM_REFERENCE_NOW } from "../../lib/policy";
+import { type Cohort, SIM_REFERENCE_NOW } from "../../lib/policy";
 import { CheckCircleIcon, CopyIcon } from "./icons";
 import { useMockApp } from "./mock-provider";
 
@@ -41,6 +42,14 @@ export function DeadlineValue({ iso, showRemaining = false }: DeadlineValueProps
       {remaining && <span className="deadline-remaining">({remaining})</span>}
     </span>
   );
+}
+
+export function CourseSubmissionDeadline({ cohort, cutoffAt }: { cohort: Cohort; cutoffAt?: string }) {
+  if (cohort.selfPaced) {
+    if (cutoffAt) return <DeadlineValue iso={cutoffAt} showRemaining />;
+    return <>{formatDurationFriendly(cohort.selfPaced.courseDurationSeconds)} after you lock</>;
+  }
+  return <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />;
 }
 
 interface CopyButtonProps {

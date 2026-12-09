@@ -82,6 +82,7 @@ export function mapCohortToCourse(
       maxAttempts: 2,
       policyVersion: isV2 ? "v2" : "v1",
       bonusPool,
+      ...(cohort.selfPaced ? { selfPaced: cohort.selfPaced } : {}),
     },
   };
 }

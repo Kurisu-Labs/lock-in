@@ -6,7 +6,8 @@ use anchor_spl::{
 
 use crate::{
     program::LockIn, BonusClaim, CohortBonusPool, CohortConfigV2, CohortEnrollment, CohortPolicyV2,
-    Commitment, EnrollmentPermit, LockInError, ProtocolConfig,
+    Commitment, CommitmentExtension, EnrollmentPermit, LockInError, ProtocolConfig,
+    SelfPacedSchedule,
 };
 
 #[derive(Accounts)]
@@ -57,6 +58,34 @@ pub struct InitializeCohortV2<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(config: CohortConfigV2)]
+pub struct InitializeSelfPacedCohortV2<'info> {
+    #[account(mut)]
+    pub operator: Signer<'info>,
+    #[account(seeds = [b"protocol_config"], bump)]
+    pub protocol_config: Account<'info, ProtocolConfig>,
+    pub mint: Account<'info, Mint>,
+    #[account(init, payer = operator, space = 8 + CohortPolicyV2::INIT_SPACE,
+        seeds = [b"cohort_sp_v2", operator.key().as_ref(), config.cohort_id.as_ref()], bump)]
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(init, payer = operator, space = 8 + CohortEnrollment::INIT_SPACE,
+        seeds = [b"enrollment", policy.key().as_ref()], bump)]
+    pub enrollment: Account<'info, CohortEnrollment>,
+    #[account(init, payer = operator, space = 8 + CohortBonusPool::INIT_SPACE,
+        seeds = [b"bonus_pool", policy.key().as_ref()], bump)]
+    pub bonus_pool: Account<'info, CohortBonusPool>,
+    #[account(init_if_needed, payer = operator, associated_token::mint = mint,
+        associated_token::authority = bonus_pool, associated_token::token_program = token_program)]
+    pub bonus_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+    #[account(init, payer = operator, space = 8 + SelfPacedSchedule::INIT_SPACE,
+        seeds = [b"self_paced_schedule", policy.key().as_ref()], bump)]
+    pub schedule: Account<'info, SelfPacedSchedule>,
+}
+
+#[derive(Accounts)]
 #[instruction(learner: Pubkey)]
 pub struct GrantPermitV2<'info> {
     #[account(mut)]
@@ -89,6 +118,47 @@ pub struct OpenCommitmentV2<'info> {
         token::mint = mint, token::authority = commitment)]
     pub vault: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct OpenSelfPacedCommitmentV2<'info> {
+    #[account(mut)]
+    pub learner: Signer<'info>,
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(mut, seeds = [b"enrollment", policy.key().as_ref()], bump)]
+    pub enrollment: Account<'info, CohortEnrollment>,
+    #[account(seeds = [b"permit", policy.key().as_ref(), learner.key().as_ref()], bump)]
+    pub permit: Account<'info, EnrollmentPermit>,
+    #[account(address = policy.mint @ LockInError::WrongMint)]
+    pub mint: Account<'info, Mint>,
+    #[account(mut, token::mint = mint, token::authority = learner)]
+    pub learner_token: Account<'info, TokenAccount>,
+    #[account(init, payer = learner, space = 8 + Commitment::INIT_SPACE,
+        seeds = [b"commitment", policy.key().as_ref(), learner.key().as_ref()], bump)]
+    pub commitment: Account<'info, Commitment>,
+    #[account(init, payer = learner, seeds = [b"vault", commitment.key().as_ref()], bump,
+        token::mint = mint, token::authority = commitment)]
+    pub vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+    #[account(seeds = [b"self_paced_schedule", policy.key().as_ref()], bump, has_one = policy)]
+    pub schedule: Account<'info, SelfPacedSchedule>,
+}
+
+#[derive(Accounts)]
+pub struct ExtendSelfPacedCommitmentV2<'info> {
+    #[account(mut)]
+    pub learner: Signer<'info>,
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(seeds = [b"self_paced_schedule", policy.key().as_ref()], bump, has_one = policy)]
+    pub schedule: Account<'info, SelfPacedSchedule>,
+    #[account(mut, has_one = policy, has_one = learner,
+        seeds = [b"commitment", policy.key().as_ref(), learner.key().as_ref()], bump)]
+    pub commitment: Account<'info, Commitment>,
+    #[account(init, payer = learner, space = 8 + CommitmentExtension::INIT_SPACE,
+        seeds = [b"commitment_extension", commitment.key().as_ref()], bump)]
+    pub extension: Account<'info, CommitmentExtension>,
     pub system_program: Program<'info, System>,
 }
 

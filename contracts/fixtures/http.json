@@ -1473,5 +1473,136 @@
         "message": "Attestation policy version does not match the on-chain commitment cohort policy."
       }
     }
+  },
+  "courseSelfPaced": {
+    "operationId": "getCourse",
+    "response": {
+      "status": 200,
+      "body": {
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "title": "Solana Foundations",
+        "description": "Practice reading Solana accounts and tracing a transaction.",
+        "rubricVersion": "solana-foundations-v1",
+        "courseUrl": "/courses/solana-foundations",
+        "cohort": {
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "cluster": "devnet",
+          "programId": "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM",
+          "cohortAddress": "DNrJp5gtq3fP8ucAQfdtzKu9HVxjTsHxX73RuWMtXrux",
+          "testMint": "2qs6HjDex23LnHNu3p6nzEwLiRffGKteaLvUedyGtFDC",
+          "decimals": 6,
+          "slashDestination": "5dK6AoWR9er25q9bHDJ5AyXj8R6XzpYKoAE44ebpnDGG",
+          "enrollmentOpensAt": "2027-01-01T00:00:00Z",
+          "enrollmentClosesAt": "2027-01-02T00:00:00Z",
+          "courseDeadlineAt": "2027-01-17T00:00:00Z",
+          "reviewSeconds": 172800,
+          "appealSeconds": 259200,
+          "appealReviewSeconds": 259200,
+          "enrollmentPaused": false,
+          "openingPreview": {
+            "principal": "20000000",
+            "passRefund": "20000000",
+            "failRefund": "10000000",
+            "failSlash": "10000000"
+          },
+          "slashBps": 5000,
+          "maxAttempts": 2,
+          "policyVersion": "v2",
+          "bonusPool": {
+            "poolAddress": "5dK6AoWR9er25q9bHDJ5AyXj8R6XzpYKoAE44ebpnDGG",
+            "vaultAddress": "9DFgQyR17Z1HXjdzDzLGdA4cE5SCCrMNTpebSskZDmxf",
+            "status": "OPEN",
+            "bonusCapBps": 2000,
+            "protocolFeeBps": 0,
+            "maxSlashBps": 5000,
+            "reserveDestination": "CifFUbVaRkRpuQehDX2j7CdDEenG3pTgzEkkDDh5ChuA",
+            "feeDestination": null,
+            "poolFinalizeDeadlineAt": "2027-01-26T00:00:00Z",
+            "claimDurationSeconds": 604800,
+            "enrolledCount": 1,
+            "settledCount": 0,
+            "passingStakeTotal": "0",
+            "slashRecorded": "0",
+            "feeAmount": "0",
+            "bonusBudget": "0",
+            "bonusPaid": "0",
+            "snapshotAt": null,
+            "claimDeadlineAt": null
+          },
+          "selfPaced": {
+            "courseDurationSeconds": 1209600,
+            "extensionSeconds": 86400
+          }
+        }
+      }
+    }
+  },
+  "selfPacedActive": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "DhhX4eT6PPYmyUjCLPhdvihZaDntJ2Qvs5J929jaD5jm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "ACTIVE",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T12:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T12:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": null,
+          "settledAt": null,
+          "funds": null,
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 0,
+            "canSubmit": true
+          },
+          "extension": {
+            "canExtend": true,
+            "usedAt": null
+          }
+        }
+      }
+    }
+  },
+  "selfPacedExtended": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "DhhX4eT6PPYmyUjCLPhdvihZaDntJ2Qvs5J929jaD5jm",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "ACTIVE",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-16T12:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-18T12:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": null,
+          "settledAt": null,
+          "funds": null,
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 0,
+            "canSubmit": true
+          },
+          "extension": {
+            "canExtend": false,
+            "usedAt": "2027-01-14T12:00:00Z"
+          }
+        }
+      }
+    }
   }
 }

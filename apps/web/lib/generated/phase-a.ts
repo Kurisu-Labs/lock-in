@@ -345,6 +345,13 @@ export interface components {
             policyVersion?: "v1" | "v2";
             /** @description On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts. */
             bonusPool?: components["schemas"]["CohortBonusPoolSummary"] | null;
+            /** @description Schedule for a self-paced v2 cohort. Omitted for fixed-deadline cohorts. */
+            selfPaced?: {
+                /** @description Time from the learner's lock to their initial cutoff. */
+                courseDurationSeconds: number;
+                /** @description Time added to the learner's cutoff if the extension is used. */
+                extensionSeconds: number;
+            };
         };
         CohortBonusPoolSummary: {
             poolAddress: components["schemas"]["PublicKey"];
@@ -409,6 +416,12 @@ export interface components {
             submissionStatus: components["schemas"]["SubmissionStatus"];
             /** @description On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts. */
             bonus?: components["schemas"]["CommitmentBonus"] | null;
+            /** @description One-time extension status for self-paced commitments. */
+            extension?: {
+                /** @description Whether the active learner may extend before the current cutoff. */
+                canExtend: boolean;
+                usedAt: components["schemas"]["NullableTimestamp"];
+            };
         } & (unknown & unknown & unknown & unknown);
         NullableTimestamp: components["schemas"]["Timestamp"] | null;
         FinalFunds: {

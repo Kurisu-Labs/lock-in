@@ -29,6 +29,11 @@ export function formatSlashPercent(slashBps: number): string {
 }
 
 export function formatDurationFriendly(seconds: number): string {
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  if (seconds < 3600) {
+    const minutes = Math.floor(seconds / 60);
+    return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  }
   const hours = Math.round(seconds / 3600);
   if (hours >= 24 && hours % 24 === 0) {
     const days = hours / 24;
