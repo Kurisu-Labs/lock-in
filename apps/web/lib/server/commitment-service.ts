@@ -100,7 +100,9 @@ export async function getMyCommitmentProjection(
 
     const [{ hasPermit, commitment }, chainNow] = await Promise.all([
       chain.getPermitAndCommitment(config.cohortAddress, wallet),
-      nowUnixOverride !== undefined ? Promise.resolve(nowUnixOverride) : chain.getChainUnixTime(),
+      nowUnixOverride !== undefined
+        ? Promise.resolve(nowUnixOverride)
+        : chain.getChainUnixTime(Boolean(cohort.selfPaced)),
     ]);
 
     if (!commitment) {
@@ -130,7 +132,11 @@ export async function getMyCommitmentProjection(
       commitment.outcome === "PASS" &&
       typeof chain.getBonusClaim === "function";
 
-    const [submissions, latestReason, bonusClaim] = await Promise.all([
+    if (cohort.selfPaced && !chain.getCommitmentExtension) {
+      throw new ChainUnavailableError("Commitment extension state is unavailable.");
+    }
+
+    const [submissions, latestReason, bonusClaim, extensionReceipt] = await Promise.all([
       learningReader.getSubmissions(commitment.address),
       commitment.state === "ACTIVE"
         ? Promise.resolve(null)
@@ -138,15 +144,26 @@ export async function getMyCommitmentProjection(
       shouldFetchBonusClaim && chain.getBonusClaim
         ? chain.getBonusClaim(cohort.cohortAddress, commitment.address)
         : Promise.resolve(null),
+      cohort.selfPaced && chain.getCommitmentExtension
+        ? chain.getCommitmentExtension(commitment.address)
+        : Promise.resolve(null),
     ]);
 
     const attemptsUsed = Math.min(2, submissions.length);
     const firstAttempt = submissions.find((item) => item.attempt === 1) ?? null;
-    const canSubmit =
+    const isActiveBeforeCutoff =
       commitment.state === "ACTIVE" &&
       commitment.withdrawnAt === null &&
-      chainNow < commitment.cutoffAt &&
+      chainNow < commitment.cutoffAt;
+    const canSubmit =
+      isActiveBeforeCutoff &&
       (attemptsUsed === 0 || (attemptsUsed === 1 && firstAttempt?.retakeUnlockedAt !== null));
+    const extension = cohort.selfPaced
+      ? {
+          canExtend: isActiveBeforeCutoff && extensionReceipt === null,
+          usedAt: extensionReceipt ? toRfc3339Seconds(extensionReceipt.usedAt) : null,
+        }
+      : undefined;
 
     const isFinalOrSettled = commitment.state === "FINAL" || commitment.state === "SETTLED";
     const funds: components["schemas"]["FinalFunds"] | null =
@@ -235,6 +252,7 @@ export async function getMyCommitmentProjection(
         canSubmit,
       },
       ...(bonus !== null ? { bonus } : {}),
+      ...(extension ? { extension } : {}),
     };
 
     return {

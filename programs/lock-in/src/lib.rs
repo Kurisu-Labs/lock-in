@@ -256,29 +256,40 @@ pub mod lock_in {
         config: CohortConfigV2,
     ) -> Result<()> {
         let accounts = ctx.accounts;
-        let operator = accounts.operator.key();
-        require_eq!(accounts.mint.decimals, 6, LockInError::WrongMintDecimals);
-        config.validate(operator, &accounts.protocol_config)?;
-        let bonus_pool = accounts.bonus_pool.key();
-        require!(
-            config.reserve != bonus_pool && config.fee_destination != Some(bonus_pool),
-            LockInError::InvalidPoolDestination
-        );
-        accounts.policy.set_inner(CohortPolicyV2 {
-            operator,
-            mint: accounts.mint.key(),
-            token_program: token::ID,
-            max_slash_bps: accounts.protocol_config.max_slash_bps,
+        initialize_policy_v2(
+            accounts.operator.key(),
+            &accounts.mint,
+            &accounts.protocol_config,
+            &mut accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.bonus_pool,
             config,
-        });
-        accounts.enrollment.set_inner(CohortEnrollment {
-            count: 0,
-            paused: false,
-        });
-        accounts.bonus_pool.set_inner(CohortBonusPool {
+        )
+    }
+
+    pub fn initialize_self_paced_cohort_v2(
+        ctx: Context<InitializeSelfPacedCohortV2>,
+        config: CohortConfigV2,
+        course_duration_seconds: i64,
+        extension_seconds: i64,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let schedule = SelfPacedSchedule {
             policy: accounts.policy.key(),
-            ..CohortBonusPool::default()
-        });
+            course_duration_seconds,
+            extension_seconds,
+        };
+        schedule.validate(config.enrollment_closes_at, config.course_deadline_at)?;
+        initialize_policy_v2(
+            accounts.operator.key(),
+            &accounts.mint,
+            &accounts.protocol_config,
+            &mut accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.bonus_pool,
+            config,
+        )?;
+        accounts.schedule.set_inner(schedule);
         Ok(())
     }
 
@@ -292,45 +303,65 @@ pub mod lock_in {
 
     pub fn open_commitment_v2(ctx: Context<OpenCommitmentV2>) -> Result<()> {
         let accounts = ctx.accounts;
-        let config = &accounts.policy.config;
-        let now = Clock::get()?.unix_timestamp;
-        require!(
-            !accounts.enrollment.paused
-                && now >= config.enrollment_opens_at
-                && now < config.enrollment_closes_at,
-            LockInError::EnrollmentClosed
-        );
-        require!(
-            accounts.enrollment.count < config.enrollment_cap,
-            LockInError::EnrollmentCapReached
-        );
-        let review_due_at = deadline(config.course_deadline_at, config.review_seconds)?;
-        transfer_v2(
-            accounts.token_program.key(),
-            &accounts.mint,
-            accounts.learner_token.to_account_info(),
-            accounts.vault.to_account_info(),
-            accounts.learner.to_account_info(),
-            config.principal,
-            &[],
+        validate_fixed_policy(
+            accounts.policy.key(),
+            accounts.policy.operator,
+            &accounts.policy.config.cohort_id,
         )?;
-        accounts.commitment.set_inner(Commitment {
-            policy: accounts.policy.key(),
-            learner: accounts.learner.key(),
-            principal: config.principal,
-            state: CommitmentState::Active,
-            outcome: None,
-            funds: None,
-            locked_at: now,
-            cutoff_at: config.course_deadline_at,
-            review_due_at,
-            finalized_at: None,
-            settled_at: None,
-            withdrawn_at: None,
-            appeal_closes_at: None,
-            appeal_review_due_at: None,
+        let now = Clock::get()?.unix_timestamp;
+        let cutoff_at = accounts.policy.config.course_deadline_at;
+        fund_commitment_v2(
+            &accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.commitment,
+            CommitmentFunding {
+                learner: accounts.learner.to_account_info(),
+                mint: &accounts.mint,
+                learner_token: accounts.learner_token.to_account_info(),
+                vault: accounts.vault.to_account_info(),
+                token_program: accounts.token_program.key(),
+            },
+            now,
+            cutoff_at,
+        )
+    }
+
+    pub fn open_self_paced_commitment_v2(ctx: Context<OpenSelfPacedCommitmentV2>) -> Result<()> {
+        let accounts = ctx.accounts;
+        let now = Clock::get()?.unix_timestamp;
+        let cutoff_at = accounts.schedule.cutoff(now)?;
+        fund_commitment_v2(
+            &accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.commitment,
+            CommitmentFunding {
+                learner: accounts.learner.to_account_info(),
+                mint: &accounts.mint,
+                learner_token: accounts.learner_token.to_account_info(),
+                vault: accounts.vault.to_account_info(),
+                token_program: accounts.token_program.key(),
+            },
+            now,
+            cutoff_at,
+        )
+    }
+
+    pub fn extend_self_paced_commitment_v2(
+        ctx: Context<ExtendSelfPacedCommitmentV2>,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let now = Clock::get()?.unix_timestamp;
+        let config = &accounts.policy.config;
+        accounts.commitment.extend(
+            now,
+            accounts.schedule.extension_seconds,
+            config.course_deadline_at,
+            config.review_seconds,
+        )?;
+        accounts.extension.set_inner(CommitmentExtension {
+            commitment: accounts.commitment.key(),
+            used_at: now,
         });
-        accounts.enrollment.count += 1;
         Ok(())
     }
 
@@ -555,6 +586,105 @@ fn check_pool_destination(
     Ok(())
 }
 
+fn initialize_policy_v2(
+    operator: Pubkey,
+    mint: &Account<Mint>,
+    protocol_config: &ProtocolConfig,
+    policy: &mut Account<CohortPolicyV2>,
+    enrollment: &mut Account<CohortEnrollment>,
+    bonus_pool: &mut Account<CohortBonusPool>,
+    config: CohortConfigV2,
+) -> Result<()> {
+    require_eq!(mint.decimals, 6, LockInError::WrongMintDecimals);
+    config.validate(operator, protocol_config)?;
+    let bonus_pool_key = bonus_pool.key();
+    require!(
+        config.reserve != bonus_pool_key && config.fee_destination != Some(bonus_pool_key),
+        LockInError::InvalidPoolDestination
+    );
+    policy.set_inner(CohortPolicyV2 {
+        operator,
+        mint: mint.key(),
+        token_program: token::ID,
+        max_slash_bps: protocol_config.max_slash_bps,
+        config,
+    });
+    enrollment.set_inner(CohortEnrollment {
+        count: 0,
+        paused: false,
+    });
+    bonus_pool.set_inner(CohortBonusPool {
+        policy: policy.key(),
+        ..CohortBonusPool::default()
+    });
+    Ok(())
+}
+
+fn validate_fixed_policy(policy: Pubkey, operator: Pubkey, cohort_id: &[u8; 16]) -> Result<()> {
+    let (fixed_policy, _) =
+        Pubkey::find_program_address(&[b"cohort_v2", operator.as_ref(), cohort_id], &ID);
+    require_keys_eq!(policy, fixed_policy, LockInError::WrongCohortMode);
+    Ok(())
+}
+
+struct CommitmentFunding<'a, 'info> {
+    learner: AccountInfo<'info>,
+    mint: &'a Account<'info, Mint>,
+    learner_token: AccountInfo<'info>,
+    vault: AccountInfo<'info>,
+    token_program: Pubkey,
+}
+
+fn fund_commitment_v2<'info>(
+    policy: &Account<'info, CohortPolicyV2>,
+    enrollment: &mut Account<'info, CohortEnrollment>,
+    commitment: &mut Account<'info, Commitment>,
+    funding: CommitmentFunding<'_, 'info>,
+    now: i64,
+    cutoff_at: i64,
+) -> Result<()> {
+    let config = &policy.config;
+    require!(
+        !enrollment.paused
+            && now >= config.enrollment_opens_at
+            && now < config.enrollment_closes_at,
+        LockInError::EnrollmentClosed
+    );
+    require!(
+        enrollment.count < config.enrollment_cap,
+        LockInError::EnrollmentCapReached
+    );
+    let review_due_at = deadline(cutoff_at, config.review_seconds)?;
+    let learner = funding.learner.key();
+    transfer_v2(
+        funding.token_program,
+        funding.mint,
+        funding.learner_token,
+        funding.vault,
+        funding.learner,
+        config.principal,
+        &[],
+    )?;
+    commitment.set_inner(Commitment {
+        policy: policy.key(),
+        learner,
+        principal: config.principal,
+        state: CommitmentState::Active,
+        outcome: None,
+        funds: None,
+        locked_at: now,
+        cutoff_at,
+        review_due_at,
+        finalized_at: None,
+        settled_at: None,
+        withdrawn_at: None,
+        appeal_closes_at: None,
+        appeal_review_due_at: None,
+    });
+    enrollment.count += 1;
+    Ok(())
+}
+
 fn transfer_v2<'info>(
     token_program: Pubkey,
     mint: &Account<'info, Mint>,
@@ -669,4 +799,27 @@ pub enum LockInError {
     MissingIncidentReason,
     #[msg("The incident cancellation window has expired.")]
     IncidentWindowClosed,
+    #[msg("Use the commitment instruction for this cohort mode.")]
+    WrongCohortMode,
+    #[msg("The commitment can no longer be extended.")]
+    ExtensionClosed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_policy_validation_checks_the_canonical_address() {
+        let operator = Pubkey::new_unique();
+        let cohort_id = [4; 16];
+        let (fixed_policy, _) =
+            Pubkey::find_program_address(&[b"cohort_v2", operator.as_ref(), &cohort_id], &ID);
+        let (self_paced_policy, _) =
+            Pubkey::find_program_address(&[b"cohort_sp_v2", operator.as_ref(), &cohort_id], &ID);
+
+        validate_fixed_policy(fixed_policy, operator, &cohort_id).unwrap();
+        assert!(validate_fixed_policy(self_paced_policy, operator, &cohort_id).is_err());
+        assert!(validate_fixed_policy(fixed_policy, operator, &[5; 16]).is_err());
+    }
 }

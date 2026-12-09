@@ -45,6 +45,44 @@ pub struct EnrollmentPermit {
 
 #[account]
 #[derive(InitSpace)]
+pub struct SelfPacedSchedule {
+    pub policy: Pubkey,
+    pub course_duration_seconds: i64,
+    pub extension_seconds: i64,
+}
+
+impl SelfPacedSchedule {
+    pub(crate) fn validate(
+        &self,
+        enrollment_closes_at: i64,
+        course_deadline_at: i64,
+    ) -> Result<()> {
+        require!(
+            self.course_duration_seconds > 0 && self.extension_seconds > 0,
+            LockInError::InvalidPolicy
+        );
+        let latest_cutoff = deadline(self.cutoff(enrollment_closes_at)?, self.extension_seconds)?;
+        require!(
+            latest_cutoff <= course_deadline_at,
+            LockInError::InvalidPolicy
+        );
+        Ok(())
+    }
+
+    pub(crate) fn cutoff(&self, locked_at: i64) -> Result<i64> {
+        deadline(locked_at, self.course_duration_seconds)
+    }
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct CommitmentExtension {
+    pub commitment: Pubkey,
+    pub used_at: i64,
+}
+
+#[account]
+#[derive(InitSpace)]
 pub struct Commitment {
     pub policy: Pubkey,
     pub learner: Pubkey,
@@ -85,6 +123,28 @@ pub struct FinalFunds {
 }
 
 impl Commitment {
+    pub(crate) fn extend(
+        &mut self,
+        now: i64,
+        extension_seconds: i64,
+        course_deadline_at: i64,
+        review_seconds: i64,
+    ) -> Result<()> {
+        require!(
+            self.state == CommitmentState::Active,
+            LockInError::CommitmentNotActive
+        );
+        require!(
+            self.withdrawn_at.is_none() && now < self.cutoff_at,
+            LockInError::ExtensionClosed
+        );
+        let cutoff_at = deadline(self.cutoff_at, extension_seconds)?;
+        require!(cutoff_at <= course_deadline_at, LockInError::InvalidPolicy);
+        self.review_due_at = deadline(cutoff_at, review_seconds)?;
+        self.cutoff_at = cutoff_at;
+        Ok(())
+    }
+
     pub(crate) fn withdraw(&mut self, now: i64, review_seconds: i64) -> Result<()> {
         require!(
             self.state == CommitmentState::Active,
@@ -245,6 +305,44 @@ mod tests {
             appeal_closes_at: None,
             appeal_review_due_at: None,
         }
+    }
+
+    #[test]
+    fn schedule_uses_the_lock_time_and_requires_room_for_the_full_extension() {
+        let schedule = SelfPacedSchedule {
+            policy: Pubkey::default(),
+            course_duration_seconds: 10,
+            extension_seconds: 5,
+        };
+        schedule.validate(20, 35).unwrap();
+        assert!(schedule.validate(20, 34).is_err());
+        assert!(schedule.validate(i64::MAX - 7, i64::MAX).is_err());
+        assert_eq!(schedule.cutoff(10).unwrap(), 20);
+        assert_eq!(schedule.cutoff(19).unwrap(), 29);
+        let invalid = SelfPacedSchedule {
+            extension_seconds: 0,
+            ..schedule
+        };
+        assert!(invalid.validate(20, 35).is_err());
+    }
+
+    #[test]
+    fn extension_moves_both_deadlines_only_while_the_commitment_is_active() {
+        let mut value = commitment();
+        assert!(value.extend(20, 5, 30, 10).is_err());
+        assert!(value.extend(19, 5, 24, 10).is_err());
+        assert!(value.extend(19, 5, 30, i64::MAX).is_err());
+        assert_eq!((value.cutoff_at, value.review_due_at), (20, 30));
+        value.extend(19, 5, 30, 10).unwrap();
+        assert_eq!((value.cutoff_at, value.review_due_at), (25, 35));
+        assert!(value.provisional_fail(20, 10).is_err());
+        value.record_pass(24, 34).unwrap();
+        assert!(value.extend(24, 5, 30, 10).is_err());
+        assert_eq!(value.funds.unwrap().refund, 21);
+
+        let mut value = commitment();
+        value.withdraw(15, 10).unwrap();
+        assert!(value.extend(14, 5, 30, 10).is_err());
     }
 
     #[test]

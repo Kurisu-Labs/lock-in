@@ -12,6 +12,9 @@ import {
   type OnChainCommitmentState,
   type OnChainOutcome,
   deriveCommitmentPda,
+  derivePolicyPda,
+  derivePolicyV2Pda,
+  deriveSelfPacedPolicyV2Pda,
 } from "./solana";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -178,19 +181,6 @@ function mapAnchorOutcome(raw: Record<string, unknown> | null): OnChainOutcome |
   if ("fail" in raw) return "FAIL";
   if ("cancelled" in raw) return "CANCELLED";
   throw new Error(`Unknown Anchor Outcome variant: ${JSON.stringify(raw)}`);
-}
-
-function deriveCanonicalPolicyPda(
-  programId: PublicKey,
-  prefix: "cohort" | "cohort_v2",
-  operator: PublicKey,
-  cohortIdBytes: number[] | Uint8Array,
-): PublicKey {
-  const [pda] = PublicKey.findProgramAddressSync(
-    [Buffer.from(prefix), operator.toBuffer(), Buffer.from(cohortIdBytes)],
-    programId,
-  );
-  return pda;
 }
 
 export function buildApprovedCohortMappings(
@@ -366,15 +356,11 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
           operator: PublicKey;
           config: { cohortId: number[]; rubricVersion: string };
         };
-        const expectedPda = deriveCanonicalPolicyPda(
-          this.programId,
-          "cohort",
-          decoded.operator,
-          decoded.config.cohortId,
-        );
+        const cohortId = bytes16ToUuid(decoded.config.cohortId);
+        const expectedPda = derivePolicyPda(this.programId, decoded.operator, cohortId);
         if (!expectedPda.equals(pubkey)) return null;
         return {
-          cohortId: bytes16ToUuid(decoded.config.cohortId),
+          cohortId,
           rubricVersion: decoded.config.rubricVersion,
         };
       }
@@ -383,15 +369,16 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
           operator: PublicKey;
           config: { cohortId: number[]; rubricVersion: string };
         };
-        const expectedPda = deriveCanonicalPolicyPda(
+        const cohortId = bytes16ToUuid(decoded.config.cohortId);
+        const expectedPda = derivePolicyV2Pda(this.programId, decoded.operator, cohortId);
+        const selfPacedPda = deriveSelfPacedPolicyV2Pda(
           this.programId,
-          "cohort_v2",
           decoded.operator,
-          decoded.config.cohortId,
+          cohortId,
         );
-        if (!expectedPda.equals(pubkey)) return null;
+        if (!expectedPda.equals(pubkey) && !selfPacedPda.equals(pubkey)) return null;
         return {
-          cohortId: bytes16ToUuid(decoded.config.cohortId),
+          cohortId,
           rubricVersion: decoded.config.rubricVersion,
         };
       }

@@ -8,6 +8,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import anchor from "@anchor-lang/core";
 import { verifyBonusPoolV2 } from "./bonus-pool.mjs";
+import { verifySelfPacedV2 } from "./self-paced.mjs";
 import {
 	closeAccount,
 	createAccount,
@@ -649,6 +650,19 @@ test("Legacy and v2 escrow work on the same local validator", async (t) => {
 		"Batch 3 splits and claims capped bonuses without changing refunds",
 		() =>
 			verifyBonusPoolV2({
+				connection,
+				provider,
+				program,
+				payer,
+				mint,
+				verifier,
+				reviewer,
+			}),
+	);
+	await t.test(
+		"Self-paced funding uses chain time and allows one extension before settlement",
+		() =>
+			verifySelfPacedV2({
 				connection,
 				provider,
 				program,

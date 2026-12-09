@@ -13,7 +13,7 @@ import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
 import { AlertIcon, LockIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
-import { DeadlineValue } from "../_components/ui-primitives";
+import { CourseSubmissionDeadline } from "../_components/ui-primitives";
 
 export default function CoursesCatalogPage() {
   const {
@@ -96,7 +96,10 @@ export default function CoursesCatalogPage() {
                     <div className="kv-row">
                       <dt>Submit by</dt>
                       <dd>
-                        <DeadlineValue iso={cohort.courseDeadlineAt} showRemaining />
+                        <CourseSubmissionDeadline
+                          cohort={cohort}
+                          cutoffAt={isEnrolled ? activeCommitment?.cutoffAt : undefined}
+                        />
                       </dd>
                     </div>
                   </dl>
