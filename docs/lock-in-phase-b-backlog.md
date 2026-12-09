@@ -21,6 +21,7 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 - [ ] Tetapkan satu path dengan dua course. Catat `courseId`, slug, policy Course 1 yang disetujui, dan kondisi `AVAILABLE`, `LOCKED`, serta `PASSED`.
 - [ ] Buat kontrak aditif di `contracts/lock-in-phase-a.openapi.yaml`, fixture respons di `contracts/fixtures/http.json`, dan tipe hasil generate. Sertakan kondisi 401 tanpa sesi dan 503 saat sumber data gagal. `GET /v1/course` dan `GET /v1/me/commitment` mempertahankan kontrak default yang dipakai app saat ini.
+- [ ] Sepakati dengan Arya method, path, bentuk respons, dan status error untuk endpoint privat konten lab Course 2 di samping `GET /v1/learning-path`. Tentukan cara server memeriksa akses saat learner membuka URL lab langsung.
 - [ ] Pertemukan fixture dengan Arya sebelum integrasi. `npm run contract:check` lulus.
 
 ### B1-02 — Course kedua dan alur learning path
