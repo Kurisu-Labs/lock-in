@@ -49,11 +49,12 @@ function validate(schema, value, label) {
 }
 
 function validateHeader(name, definition, headers, label) {
+  const spec = definition.$ref ? resolveRef(definition.$ref) : definition;
   const entry = Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name.toLowerCase());
   if (entry) {
-    validate(definition.schema, entry[1], `${label} header ${name}`);
+    validate(spec.schema, entry[1], `${label} header ${name}`);
   } else {
-    assert(!definition.required, `${label} missing required header ${name}`);
+    assert(!spec.required, `${label} missing required header ${name}`);
   }
 }
 
@@ -88,6 +89,19 @@ for (const { operationId } of operations) {
 }
 
 const { cohort } = http.course.response.body;
+const unlockedPath = http.learningPathUnlocked.response.body;
+const lockedPath = http.learningPathLocked.response.body;
+const lab = http.courseLabAvailable.response.body;
+assert.equal(unlockedPath.steps[0].courseId, http.course.response.body.courseId);
+assert.equal(unlockedPath.steps[1].courseId, lab.courseId);
+assert.equal(unlockedPath.steps[1].slug, lab.slug);
+assert.deepEqual(
+  lockedPath.steps.map(({ courseId, slug, title }) => ({ courseId, slug, title })),
+  unlockedPath.steps.map(({ courseId, slug, title }) => ({ courseId, slug, title })),
+);
+assert.deepEqual(lockedPath.steps.map(({ status }) => status), ["AVAILABLE", "LOCKED"]);
+assert.deepEqual(unlockedPath.steps.map(({ status }) => status), ["PASSED", "AVAILABLE"]);
+
 assert.equal(cohort.openingPreview.principal, policy.principal);
 assert.equal(cohort.decimals, policy.decimals);
 assert.equal(cohort.slashBps, policy.slashBps);

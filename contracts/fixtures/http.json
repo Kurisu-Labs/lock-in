@@ -691,5 +691,166 @@
         }
       }
     }
+  },
+  "learningPathLocked": {
+    "operationId": "getLearningPath",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "pathId": "solana-basics",
+        "steps": [
+          {
+            "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+            "slug": "solana-foundations",
+            "title": "Solana Foundations",
+            "status": "AVAILABLE"
+          },
+          {
+            "courseId": "8f4b2b10-5c73-4f16-9d42-3a8e1b02c102",
+            "slug": "solana-transaction-lab",
+            "title": "Solana Transaction Lab",
+            "status": "LOCKED"
+          }
+        ]
+      }
+    }
+  },
+  "learningPathUnlocked": {
+    "operationId": "getLearningPath",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "pathId": "solana-basics",
+        "steps": [
+          {
+            "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+            "slug": "solana-foundations",
+            "title": "Solana Foundations",
+            "status": "PASSED"
+          },
+          {
+            "courseId": "8f4b2b10-5c73-4f16-9d42-3a8e1b02c102",
+            "slug": "solana-transaction-lab",
+            "title": "Solana Transaction Lab",
+            "status": "AVAILABLE"
+          }
+        ]
+      }
+    }
+  },
+  "learningPathUnauthenticated": {
+    "operationId": "getLearningPath",
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Sign in with your wallet."
+      }
+    }
+  },
+  "learningPathUnavailable": {
+    "operationId": "getLearningPath",
+    "response": {
+      "status": 503,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "TEMPORARILY_UNAVAILABLE",
+        "message": "Course progress is temporarily unavailable."
+      }
+    }
+  },
+  "courseLabAvailable": {
+    "operationId": "getCourseLab",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "courseId": "8f4b2b10-5c73-4f16-9d42-3a8e1b02c102",
+        "slug": "solana-transaction-lab",
+        "labVersion": "fixture-v1",
+        "summaryNote": "Synthetic lab fixture used for contract validation.",
+        "exercises": [
+          {
+            "id": "fixture-exercise",
+            "number": "01",
+            "title": "Fixture exercise",
+            "duration": "1 min",
+            "objective": "Validate the lab payload.",
+            "steps": [
+              "Check the example."
+            ],
+            "commandSnippet": "console.log(\"fixture\");",
+            "verificationChecklist": [
+              "The example displays as plain text."
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "courseLabUnauthenticated": {
+    "operationId": "getCourseLab",
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Sign in with your wallet."
+      }
+    }
+  },
+  "courseLabLocked": {
+    "operationId": "getCourseLab",
+    "response": {
+      "status": 403,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "COURSE_LOCKED",
+        "message": "An approved Solana Foundations PASS is required."
+      }
+    }
+  },
+  "courseLabNotFound": {
+    "operationId": "getCourseLab",
+    "response": {
+      "status": 404,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "COURSE_NOT_FOUND",
+        "message": "Lab not found."
+      }
+    }
+  },
+  "courseLabUnavailable": {
+    "operationId": "getCourseLab",
+    "response": {
+      "status": 503,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "TEMPORARILY_UNAVAILABLE",
+        "message": "Lab access is temporarily unavailable."
+      }
+    }
   }
 }

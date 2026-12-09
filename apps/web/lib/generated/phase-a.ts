@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/v1/learning-path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get ordered learning path progress for the current wallet.
+         * @description Resolve the learner wallet from the session. Scope PASS to that wallet and an approved policy for the corresponding step. Return LOCKED when the prerequisite is unmet and 503 when the prerequisite cannot be evaluated.
+         */
+        get: operations["getLearningPath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/courses/{slug}/lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get restricted lab exercises for an eligible wallet session.
+         * @description Authorize every request using the wallet from the session and the approved prerequisite policy. The requested slug selects a configured lab. The caller does not supply a wallet, commitment, or PASS status. Return 401 for an invalid session, 404 for an unknown lab with a valid session, 403 for an unmet prerequisite, and 503 when the prerequisite cannot be evaluated. Only a successful response contains restricted exercises.
+         */
+        get: operations["getCourseLab"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -99,6 +139,43 @@ export interface components {
     schemas: {
         /** Format: uuid */
         Id: string;
+        CourseSlug: string;
+        LearningPathStep: {
+            courseId: components["schemas"]["Id"];
+            slug: components["schemas"]["CourseSlug"];
+            title: string;
+            /**
+             * @description AVAILABLE means access prerequisites are satisfied. LOCKED means a prerequisite is unmet. PASSED requires a confirmed FINAL/PASS or SETTLED/PASS for this wallet in an approved cohort for the course.
+             * @enum {string}
+             */
+            status: "AVAILABLE" | "LOCKED" | "PASSED";
+        };
+        LearningPathResponse: {
+            /** @constant */
+            pathId: "solana-basics";
+            /** @description Solana Foundations followed by Solana Transaction Lab. */
+            steps: components["schemas"]["LearningPathStep"][];
+        };
+        CourseLabResponse: {
+            courseId: components["schemas"]["Id"];
+            slug: components["schemas"]["CourseSlug"];
+            labVersion: string;
+            summaryNote: string;
+            exercises: components["schemas"]["CourseLabExercise"][];
+        };
+        CourseLabExercise: {
+            /** @description Stable exercise key within the lab version. */
+            id: string;
+            number: string;
+            title: string;
+            /** @description Display label for the exercise duration. */
+            duration: string;
+            objective: string;
+            steps: string[];
+            /** @description Plain text code displayed to the learner. */
+            commandSnippet: string;
+            verificationChecklist: string[];
+        };
         /** @description Base58 Solana public key. Provider also verifies decoded length. */
         PublicKey: string;
         /**
@@ -279,11 +356,21 @@ export interface components {
         };
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
     responses: {
+        /** @description 401 UNAUTHENTICATED, 403 COURSE_LOCKED, 404 COURSE_NOT_FOUND, or 503 TEMPORARILY_UNAVAILABLE. No restricted content is returned. */
+        PrivateCourseError: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description 400 invalid input. 401 invalid or expired challenge, signature, or session. 404 no published cohort or active commitment for the action. 409 submission unavailable or idempotency conflict. 429 retry later. 503 source state temporarily unavailable. */
         Error: {
             headers: {
@@ -296,11 +383,64 @@ export interface components {
     };
     parameters: never;
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Wallet-specific responses must not be stored. */
+        NoStore: "no-store";
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getLearningPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Progress for the configured Solana Basics learning path. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningPathResponse"];
+                };
+            };
+            401: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getCourseLab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["schemas"]["CourseSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lab content after server-side eligibility verification. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseLabResponse"];
+                };
+            };
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
     getCourse: {
         parameters: {
             query?: never;

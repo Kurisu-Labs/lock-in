@@ -3,14 +3,77 @@ info:
   title: Lock-In Phase A App API
   version: 0.1.0
   description: >
-    Draft contract for the invited B2C pilot on Solana devnet. The API projects
-    commitment state from Solana and stores private learning records.
+    Contract for the invited B2C app and internal learning path on Solana devnet.
+    The API projects commitment state from Solana and stores private learning records.
     Wallet transactions and reviewer instructions use the Anchor IDL.
 tags:
   - name: Course
   - name: Auth
   - name: Learner
 paths:
+  /v1/learning-path:
+    get:
+      tags: [Learner]
+      operationId: getLearningPath
+      summary: Get ordered learning path progress for the current wallet.
+      description: >-
+        Resolve the learner wallet from the session. Scope PASS to that wallet and
+        an approved policy for the corresponding step. Return LOCKED when the
+        prerequisite is unmet and 503 when the prerequisite cannot be evaluated.
+      security:
+        - walletSession: []
+      responses:
+        '200':
+          description: Progress for the configured Solana Basics learning path.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearningPathResponse'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/courses/{slug}/lab:
+    get:
+      tags: [Course, Learner]
+      operationId: getCourseLab
+      summary: Get restricted lab exercises for an eligible wallet session.
+      description: >-
+        Authorize every request using the wallet from the session and the approved
+        prerequisite policy. The requested slug selects a configured lab. The
+        caller does not supply a wallet, commitment, or PASS status. Return 401
+        for an invalid session, 404 for an unknown lab with a valid session,
+        403 for an unmet prerequisite, and 503 when the prerequisite cannot be
+        evaluated. Only a successful response contains restricted exercises.
+      security:
+        - walletSession: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CourseSlug'
+      responses:
+        '200':
+          description: Lab content after server-side eligibility verification.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseLabResponse'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/course:
     get:
       tags: [Course]
@@ -183,7 +246,25 @@ components:
       type: apiKey
       in: cookie
       name: lockin_session
+  headers:
+    NoStore:
+      required: true
+      schema:
+        type: string
+        const: no-store
+      description: Wallet-specific responses must not be stored.
   responses:
+    PrivateCourseError:
+      description: >-
+        401 UNAUTHENTICATED, 403 COURSE_LOCKED, 404 COURSE_NOT_FOUND, or
+        503 TEMPORARILY_UNAVAILABLE. No restricted content is returned.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Error:
       description: >
         400 invalid input. 401 invalid or expired challenge, signature, or
@@ -198,6 +279,102 @@ components:
     Id:
       type: string
       format: uuid
+    CourseSlug:
+      type: string
+      maxLength: 64
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    LearningPathStep:
+      type: object
+      required: [courseId, slug, title, status]
+      additionalProperties: false
+      properties:
+        courseId:
+          $ref: '#/components/schemas/Id'
+        slug:
+          $ref: '#/components/schemas/CourseSlug'
+        title:
+          type: string
+          minLength: 1
+        status:
+          type: string
+          enum: [AVAILABLE, LOCKED, PASSED]
+          description: >-
+            AVAILABLE means access prerequisites are satisfied. LOCKED means a
+            prerequisite is unmet. PASSED requires a confirmed FINAL/PASS or
+            SETTLED/PASS for this wallet in an approved cohort for the course.
+    LearningPathResponse:
+      type: object
+      required: [pathId, steps]
+      additionalProperties: false
+      properties:
+        pathId:
+          type: string
+          const: solana-basics
+        steps:
+          type: array
+          minItems: 2
+          maxItems: 2
+          description: Solana Foundations followed by Solana Transaction Lab.
+          items:
+            $ref: '#/components/schemas/LearningPathStep'
+    CourseLabResponse:
+      type: object
+      required: [courseId, slug, labVersion, summaryNote, exercises]
+      additionalProperties: false
+      properties:
+        courseId:
+          $ref: '#/components/schemas/Id'
+        slug:
+          $ref: '#/components/schemas/CourseSlug'
+        labVersion:
+          type: string
+          minLength: 1
+        summaryNote:
+          type: string
+          minLength: 1
+        exercises:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CourseLabExercise'
+    CourseLabExercise:
+      type: object
+      required: [id, number, title, duration, objective, steps, commandSnippet, verificationChecklist]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Stable exercise key within the lab version.
+        number:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        duration:
+          type: string
+          minLength: 1
+          description: Display label for the exercise duration.
+        objective:
+          type: string
+          minLength: 1
+        steps:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        commandSnippet:
+          type: string
+          minLength: 1
+          description: Plain text code displayed to the learner.
+        verificationChecklist:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
     PublicKey:
       type: string
       pattern: '^[1-9A-HJ-NP-Za-km-z]{32,44}$'
@@ -634,6 +811,8 @@ components:
             - CHALLENGE_INVALID
             - COHORT_NOT_FOUND
             - COMMITMENT_NOT_FOUND
+            - COURSE_LOCKED
+            - COURSE_NOT_FOUND
             - SUBMISSION_CLOSED
             - RETAKE_NOT_AVAILABLE
             - ATTEMPT_LIMIT_REACHED
