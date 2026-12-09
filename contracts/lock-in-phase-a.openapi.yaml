@@ -74,6 +74,85 @@ paths:
           $ref: '#/components/responses/PrivateCourseError'
         '503':
           $ref: '#/components/responses/PrivateCourseError'
+  /v1/proofs/{id}/credential:
+    get:
+      tags: [Course]
+      operationId: getProofCredential
+      summary: Get verified non-transferable completion credential status for a PASS proof.
+      description: >-
+        Public read endpoint for /verify/[id]. Verifies the referenced PASS proof on-chain
+        and returns NOT_ISSUED or ISSUED with on-chain Token-2022 NonTransferable verification
+        details. Private quiz scores, artifact links, and reviewer notes are never included.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        '200':
+          description: Verified credential issuance status for the PASS proof.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProofCredentialStatusResponse'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/me/credentials:
+    post:
+      tags: [Learner]
+      operationId: issueMyCredential
+      summary: Opt in to mint a non-transferable Devnet completion credential for a verified PASS.
+      description: >-
+        Requires an active Phantom wallet session matching the verified PASS commitment learner.
+        Mints a deterministic Token-2022 NonTransferable single-supply credential atomically on
+        Devnet, or returns 200 idempotently if already confirmed.
+      security:
+        - walletSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueCredentialRequest'
+      responses:
+        '201':
+          description: Completion credential newly minted and confirmed on Solana Devnet.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssueCredentialResponse'
+        '200':
+          description: Existing confirmed credential returned idempotently without re-minting.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssueCredentialResponse'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '409':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/course:
     get:
       tags: [Course]
@@ -799,6 +878,94 @@ components:
           maximum: 2
         receivedAt:
           $ref: '#/components/schemas/Timestamp'
+    CompletionCredential:
+      type: object
+      required:
+        - commitmentAddress
+        - mintAddress
+        - recipientWallet
+        - recipientAta
+        - issuerAddress
+        - policyAddress
+        - courseId
+        - courseTitle
+        - level
+        - passedAt
+        - issuedAt
+        - txSignature
+        - mintExplorerUrl
+        - txExplorerUrl
+        - nonTransferableVerified
+      additionalProperties: false
+      properties:
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        mintAddress:
+          $ref: '#/components/schemas/PublicKey'
+        recipientWallet:
+          $ref: '#/components/schemas/PublicKey'
+        recipientAta:
+          $ref: '#/components/schemas/PublicKey'
+        issuerAddress:
+          $ref: '#/components/schemas/PublicKey'
+        policyAddress:
+          $ref: '#/components/schemas/PublicKey'
+        courseId:
+          $ref: '#/components/schemas/Id'
+        courseTitle:
+          type: string
+          minLength: 1
+        level:
+          const: PASS
+        passedAt:
+          $ref: '#/components/schemas/Timestamp'
+        issuedAt:
+          $ref: '#/components/schemas/Timestamp'
+        txSignature:
+          type: string
+          minLength: 32
+        mintExplorerUrl:
+          $ref: '#/components/schemas/HttpsUrl'
+        txExplorerUrl:
+          $ref: '#/components/schemas/HttpsUrl'
+        nonTransferableVerified:
+          type: boolean
+    ProofCredentialStatusResponse:
+      oneOf:
+        - type: object
+          required: [status, commitmentAddress]
+          additionalProperties: false
+          properties:
+            status:
+              const: NOT_ISSUED
+            commitmentAddress:
+              $ref: '#/components/schemas/PublicKey'
+        - type: object
+          required: [status, commitmentAddress, credential]
+          additionalProperties: false
+          properties:
+            status:
+              const: ISSUED
+            commitmentAddress:
+              $ref: '#/components/schemas/PublicKey'
+            credential:
+              $ref: '#/components/schemas/CompletionCredential'
+    IssueCredentialRequest:
+      type: object
+      required: [commitmentAddress]
+      additionalProperties: false
+      properties:
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+    IssueCredentialResponse:
+      type: object
+      required: [alreadyIssued, credential]
+      additionalProperties: false
+      properties:
+        alreadyIssued:
+          type: boolean
+        credential:
+          $ref: '#/components/schemas/CompletionCredential'
     Error:
       type: object
       required: [code, message]
@@ -813,6 +980,8 @@ components:
             - COMMITMENT_NOT_FOUND
             - COURSE_LOCKED
             - COURSE_NOT_FOUND
+            - CREDENTIAL_FORBIDDEN
+            - CREDENTIAL_ISSUANCE_IN_PROGRESS
             - SUBMISSION_CLOSED
             - RETAKE_NOT_AVAILABLE
             - ATTEMPT_LIMIT_REACHED
