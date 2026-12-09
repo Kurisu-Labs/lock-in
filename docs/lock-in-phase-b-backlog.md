@@ -89,10 +89,10 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B3-03 — Opt-in dari app dan demo credential
 
-**Arya · Ready.** Integrasi UI opt-in di `/verify/[id]` memakai API B3-02.
+**Arya · Review.** Opt-in modal, verification status panel on `/verify/[id]`, mock/live demo flows (opt-in, cancel, already issued), and baseline tier decision (`PASS` only; grade tiers deferred until rubric thresholds and learner utility are agreed upon).
 
-- [ ] Tambahkan tindakan opt-in di halaman bukti lulus dan tampilkan status konfirmasi dan verifikasi credential. Jangan tampilkan nilai mentah atau link artefak di metadata publik.
-- [ ] Demo PASS yang memilih menerbitkan, wallet yang membatalkan tindakan, dan PASS yang sudah punya credential. Catat keputusan apakah tier dibutuhkan.
+- [x] Tambahkan tindakan opt-in di halaman bukti lulus dan tampilkan status konfirmasi dan verifikasi credential. Jangan tampilkan nilai mentah atau link artefak di metadata publik.
+- [x] Demo PASS yang memilih menerbitkan, wallet yang membatalkan tindakan, dan PASS yang sudah punya credential. Catat keputusan apakah tier dibutuhkan.
 
 ## Sprint 4 — Prototipe verifier B2B internal
 

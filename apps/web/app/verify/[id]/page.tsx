@@ -8,6 +8,7 @@ import {
 import { TopNavBar } from "../../_components/app-shell";
 import { CheckCircleIcon, ExternalLinkIcon, UnlockIcon } from "../../_components/icons";
 import { CopyButton } from "../../_components/ui-primitives";
+import { CredentialOptInPanel } from "./credential-panel";
 import { VerifyActions } from "./verify-actions";
 
 export const dynamic = "force-dynamic";
@@ -75,10 +76,11 @@ export default async function VerifyProofPage({
       </section>
 
       {result.status === "VERIFIED" ? (
-        <article
-          className="panel verify-proof-card stack-lg"
-          aria-labelledby="verified-proof-heading"
-        >
+        <>
+          <article
+            className="panel verify-proof-card stack-lg"
+            aria-labelledby="verified-proof-heading"
+          >
           <div className="stack-md">
             <span className="section-kicker">Lock-In · Solana Devnet Completion Proof</span>
             <h2 id="verified-proof-heading" className="display-md">
@@ -195,6 +197,17 @@ export default async function VerifyProofPage({
 
           <VerifyActions proofId={result.proof.proofId} />
         </article>
+
+        <CredentialOptInPanel
+          proofId={id}
+          commitmentAddress={result.proof.commitmentAddress}
+          policyAddress={result.proof.policyAddress}
+          courseId={result.proof.courseId}
+          courseTitle={result.proof.courseTitle}
+          learnerWallet={result.proof.learnerWallet}
+          finalizedAt={result.proof.finalizedAt}
+        />
+        </>
       ) : result.status === "NOT_PASSED" ? (
         <section className="panel stack-md" aria-labelledby="not-passed-heading">
           <div className="stack-sm" style={{ gap: 4 }}>
