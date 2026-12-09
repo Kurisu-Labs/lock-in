@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { canFinalizeBonusPoolNow } from "../../lib/bonus-pool";
 import {
   formatDurationFriendly,
   formatUsdcAmount,
@@ -39,6 +40,7 @@ export default function DashboardPage() {
     clearActionError,
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
+    simulateFinalizeBonusPool,
     simulateClaimBonus,
     simulateTimeoutRefund,
     simulateRetrySync,
@@ -251,6 +253,11 @@ export default function DashboardPage() {
               commitment.appealClosesAt !== null &&
               nowMs !== null &&
               nowMs >= new Date(commitment.appealClosesAt).getTime();
+            const canFinalizePool = canFinalizeBonusPoolNow({
+              enrollmentClosesAt: cohort.enrollmentClosesAt,
+              bonusPool: cohort.bonusPool,
+              nowMs,
+            });
             const headingId = `class-heading-${courseItem.slug}`;
             const ledgerId = `ledger-heading-${courseItem.slug}`;
 
@@ -546,14 +553,41 @@ export default function DashboardPage() {
                           {finalized.bonus.claimStatus === "PENDING_POOL_FINALIZATION" && (
                             <>
                               <p style={{ margin: 0 }}>
-                                <strong>Bonus amount pending pool snapshot</strong>
+                                <strong>
+                                  {canFinalizePool
+                                    ? "Bonus pool ready to finalize"
+                                    : "Bonus amount pending pool snapshot"}
+                                </strong>
                               </p>
                               <p className="meta-text" style={{ margin: 0 }}>
-                                {finalized.bonus.requirementMessage}
-                                {cohort.bonusPool
-                                  ? ` (${cohort.bonusPool.settledCount} of ${cohort.bonusPool.enrolledCount} commitments settled)`
-                                  : ""}
+                                {canFinalizePool
+                                  ? "Enrollment has closed and every commitment in this cohort is settled. Finalize the bonus pool snapshot now to unlock bonus claims."
+                                  : `${finalized.bonus.requirementMessage}${
+                                      cohort.bonusPool
+                                        ? ` (${cohort.bonusPool.settledCount} of ${cohort.bonusPool.enrolledCount} commitments settled)`
+                                        : ""
+                                    }`}
                               </p>
+                              {canFinalizePool && (
+                                <div className="action-row">
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary"
+                                    onClick={simulateFinalizeBonusPool}
+                                    disabled={isBusy}
+                                  >
+                                    {isBusy ? (txPhase ?? "Finalizing pool...") : "Finalize bonus pool"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    onClick={simulateRetrySync}
+                                    disabled={isBusy}
+                                  >
+                                    Refresh status
+                                  </button>
+                                </div>
+                              )}
                             </>
                           )}
                           {finalized.bonus.claimStatus === "CLAIMABLE" &&

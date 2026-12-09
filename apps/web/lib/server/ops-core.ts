@@ -131,7 +131,7 @@ export async function sendSettleTransactionWithAtas(
   const slashToken = getAssociatedTokenAddressSync(
     mint,
     slashDestination,
-    false,
+    true,
     TOKEN_PROGRAM_ID,
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
@@ -247,17 +247,16 @@ export async function sendClaimBonusV2Transaction(
   return provider.sendAndConfirm(tx);
 }
 
-export async function sendCloseBonusPoolV2Transaction(
+export async function buildCloseBonusPoolV2Transaction(
   program: Program<LockIn>,
-  provider: AnchorProvider,
+  payer: PublicKey,
   cohort: OnChainCohortState,
-): Promise<string> {
+): Promise<Transaction> {
   if (cohort.policyVersion !== "v2" || !cohort.v2) {
     throw new Error("Cohort does not use v2 bonus pool policy.");
   }
   const policy = new PublicKey(cohort.cohortAddress);
   const mint = new PublicKey(cohort.testMint);
-  const payer = provider.wallet.publicKey;
   const bonusPool = deriveBonusPoolPda(program.programId, policy);
   const bonusVault = getAssociatedTokenAddressSync(
     mint,
@@ -269,10 +268,11 @@ export async function sendCloseBonusPoolV2Transaction(
   const pool = cohort.v2.bonusPool;
   const reserveRemaining = pool.bonusBudget - pool.bonusPaid;
   const reserveOwner = new PublicKey(cohort.v2.reserve);
+  // Allow off-curve PDA owners (for example multisig vault PDAs) for reserve and fee ATAs.
   const reserveToken = getAssociatedTokenAddressSync(
     mint,
     reserveOwner,
-    false,
+    true,
     TOKEN_PROGRAM_ID,
     ASSOCIATED_TOKEN_PROGRAM_ID,
   );
@@ -297,7 +297,7 @@ export async function sendCloseBonusPoolV2Transaction(
     feeToken = getAssociatedTokenAddressSync(
       mint,
       feeOwner,
-      false,
+      true,
       TOKEN_PROGRAM_ID,
       ASSOCIATED_TOKEN_PROGRAM_ID,
     );
@@ -327,6 +327,15 @@ export async function sendCloseBonusPoolV2Transaction(
       })
       .instruction(),
   );
+  return tx;
+}
+
+export async function sendCloseBonusPoolV2Transaction(
+  program: Program<LockIn>,
+  provider: AnchorProvider,
+  cohort: OnChainCohortState,
+): Promise<string> {
+  const tx = await buildCloseBonusPoolV2Transaction(program, provider.wallet.publicKey, cohort);
   return provider.sendAndConfirm(tx);
 }
 

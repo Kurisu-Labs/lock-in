@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PublicKey, SystemProgram } from "@solana/web3.js";
+import { Program } from "@anchor-lang/core";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import { Connection, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import type { LockIn } from "../../../contracts/anchor/lock_in";
 import lockInIdl from "../../../contracts/anchor/lock_in.json";
-import { computeLearnerBonusAmount, computePoolDistribution } from "../lib/bonus-pool";
+import {
+  canFinalizeBonusPoolNow,
+  computeLearnerBonusAmount,
+  computePoolDistribution,
+} from "../lib/bonus-pool";
 import {
   buildAppealTransaction,
   buildCancelTimedOutTransaction,
@@ -13,8 +24,10 @@ import {
   buildSettleCommitmentTransaction,
   deriveClientPdas,
 } from "../lib/client/escrow";
+import { formatUsdcAmount } from "../lib/format";
 import { getMyCommitmentProjection } from "../lib/server/commitment-service";
 import { getPublishedCourse } from "../lib/server/course-service";
+import { buildCloseBonusPoolV2Transaction } from "../lib/server/ops-core";
 import { deriveBonusClaimPda, deriveBonusPoolPda } from "../lib/server/solana";
 import {
   FakeChainClient,
@@ -316,4 +329,153 @@ test("Client transaction builders switch between v1 and v2 discriminators and bu
   assert.equal(claimIx.keys[7].pubkey.toBase58(), v2Pdas.bonusVault.toBase58());
   assert.equal(claimIx.keys[8].pubkey.toBase58(), v2Pdas.bonusClaim.toBase58());
   assert.equal(claimIx.keys[10].pubkey.toBase58(), SystemProgram.programId.toBase58());
+});
+
+test("Worker-down snapshot finalization, PDA reserve/fee close_bonus_pool_v2, and 0.005 Test USDC precision", async () => {
+  // 1. Sub-cent bonus precision (0.005 Test USDC = 5000 base units must not round down to 0.00)
+  assert.equal(formatUsdcAmount("5000", 6), "0.005");
+  assert.equal(formatUsdcAmount("1", 6), "0.000001");
+  assert.equal(formatUsdcAmount("4005000", 6), "4.005");
+  assert.equal(formatUsdcAmount("4000000", 6), "4.00");
+  assert.equal(formatUsdcAmount("20000000", 6), "20.00");
+  assert.equal(formatUsdcAmount("0", 6), "0.00");
+
+  // 2. Worker stopped before snapshot: manual finalize unlocks once enrollment closed + all settled
+  const { cohort, config } = createTestV2CohortAndConfig();
+  assert(cohort.v2);
+  const wallet = createTestWallet();
+  const learning = new MemoryPrivateLearningReader();
+  const chain = new FakeChainClient(cohort, cohort.enrollmentClosesAt - 10);
+
+  // Before enrollmentClosesAt even with all settled -> false
+  cohort.v2.bonusPool.settledCount = cohort.enrolledCount;
+  const courseBeforeClose = await getPublishedCourse(chain, config);
+  assert(courseBeforeClose.ok);
+  assert.equal(
+    canFinalizeBonusPoolNow({
+      enrollmentClosesAt: courseBeforeClose.data.cohort.enrollmentClosesAt,
+      bonusPool: courseBeforeClose.data.cohort.bonusPool,
+      nowMs: (cohort.enrollmentClosesAt - 10) * 1000,
+    }),
+    false,
+  );
+
+  // After enrollmentClosesAt with 1 commitment still unsettled -> false
+  cohort.v2.bonusPool.settledCount = cohort.enrolledCount - 1;
+  const courseUnsettled = await getPublishedCourse(chain, config);
+  assert(courseUnsettled.ok);
+  assert.equal(
+    canFinalizeBonusPoolNow({
+      enrollmentClosesAt: courseUnsettled.data.cohort.enrollmentClosesAt,
+      bonusPool: courseUnsettled.data.cohort.bonusPool,
+      nowMs: (cohort.enrollmentClosesAt + 10) * 1000,
+    }),
+    false,
+  );
+
+  // After enrollmentClosesAt and all settled while pool is still OPEN -> true (learner can finalize!)
+  cohort.v2.bonusPool.settledCount = cohort.enrolledCount;
+  const courseReady = await getPublishedCourse(chain, config);
+  assert(courseReady.ok);
+  assert.equal(
+    canFinalizeBonusPoolNow({
+      enrollmentClosesAt: courseReady.data.cohort.enrollmentClosesAt,
+      bonusPool: courseReady.data.cohort.bonusPool,
+      nowMs: (cohort.enrollmentClosesAt + 10) * 1000,
+    }),
+    true,
+  );
+  const manualFinalizeTx = buildFinalizeBonusPoolTransaction(
+    courseReady.data.cohort,
+    wallet.address,
+  );
+  assert.deepEqual(
+    manualFinalizeTx.instructions[0].data,
+    idlDiscriminator("finalize_bonus_pool_v2"),
+  );
+
+  // End-to-end 0.005 Test USDC bonus projection formats accurately (5000 base units -> "0.005")
+  const active = createActiveCommitment(cohort, wallet.address);
+  chain.commitments.set(wallet.address, {
+    ...active,
+    state: "SETTLED",
+    outcome: "PASS",
+    funds: { refund: cohort.principal, slash: BigInt("0") },
+    finalizedAt: cohort.courseDeadlineAt + 10,
+    settledAt: cohort.courseDeadlineAt + 20,
+  });
+  const snapshotAt = cohort.enrollmentClosesAt + 100;
+  cohort.v2.bonusPool = {
+    ...cohort.v2.bonusPool,
+    status: "FINALIZED",
+    passingStakeTotal: BigInt("40000000"),
+    slashRecorded: BigInt("10000"),
+    feeAmount: BigInt("0"),
+    bonusBudget: BigInt("10000"),
+    bonusPaid: BigInt("0"),
+    snapshotAt,
+    claimDeadlineAt: snapshotAt + 604_800,
+  };
+  chain.nowUnix = snapshotAt + 10;
+  const smallBonusProj = await getMyCommitmentProjection(chain, learning, wallet.address, config);
+  assert(smallBonusProj.ok);
+  assert.equal(smallBonusProj.data.commitment?.bonus?.claimStatus, "CLAIMABLE");
+  assert.equal(smallBonusProj.data.commitment?.bonus?.claimableAmount, "5000");
+  assert.equal(
+    formatUsdcAmount(smallBonusProj.data.commitment?.bonus?.claimableAmount ?? "0", 6),
+    "0.005",
+  );
+
+  // 3. close_bonus_pool_v2 with off-curve PDAs for BOTH reserve and feeDestination
+  const programId = new PublicKey(cohort.programId);
+  const [reservePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("multisig-reserve-vault")],
+    programId,
+  );
+  const [feePda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("multisig-fee-vault")],
+    programId,
+  );
+  assert.equal(PublicKey.isOnCurve(reservePda.toBytes()), false);
+  assert.equal(PublicKey.isOnCurve(feePda.toBytes()), false);
+
+  cohort.v2.reserve = reservePda.toBase58();
+  cohort.v2.feeDestination = feePda.toBase58();
+  cohort.v2.protocolFeeBps = 1000;
+  cohort.v2.bonusPool = {
+    ...cohort.v2.bonusPool,
+    status: "FINALIZED",
+    slashRecorded: BigInt("10000000"),
+    feeAmount: BigInt("1000000"),
+    bonusBudget: BigInt("9000000"),
+    bonusPaid: BigInt("4000000"),
+  };
+
+  const program = new Program<LockIn>(lockInIdl as LockIn, {
+    connection: new Connection("https://api.devnet.solana.com", "confirmed"),
+  });
+  const payer = Keypair.generate().publicKey;
+  const mint = new PublicKey(cohort.testMint);
+  const expectedReserveAta = getAssociatedTokenAddressSync(
+    mint,
+    reservePda,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+  const expectedFeeAta = getAssociatedTokenAddressSync(
+    mint,
+    feePda,
+    true,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+  );
+
+  const closeTx = await buildCloseBonusPoolV2Transaction(program, payer, cohort);
+  // 2 idempotent ATA instructions (reserve PDA + fee PDA) + 1 close_bonus_pool_v2 instruction
+  assert.equal(closeTx.instructions.length, 3);
+  const closeIx = closeTx.instructions[2];
+  assert.deepEqual(closeIx.data, idlDiscriminator("close_bonus_pool_v2"));
+  assert.equal(closeIx.keys[5].pubkey.toBase58(), expectedReserveAta.toBase58());
+  assert.equal(closeIx.keys[6].pubkey.toBase58(), expectedFeeAta.toBase58());
 });

@@ -12,10 +12,15 @@ export function formatUsdcAmount(atomicAmount: string, decimals = 6): string {
   const scale = pow10(decimals);
   const whole = value / scale;
   const fraction = value % scale;
-  const twoDigits = (fraction / pow10(Math.max(0, decimals - 2)))
-    .toString()
-    .padStart(2, "0");
-  return `${whole.toLocaleString("en-US")}.${twoDigits}`;
+  if (decimals <= 0) {
+    return whole.toLocaleString("en-US");
+  }
+  const fullFraction = fraction.toString().padStart(decimals, "0");
+  const trimmed = fullFraction.replace(/0+$/, "");
+  const minFractionDigits = Math.min(2, decimals);
+  const displayFraction =
+    trimmed.length >= minFractionDigits ? trimmed : fullFraction.slice(0, minFractionDigits);
+  return `${whole.toLocaleString("en-US")}.${displayFraction}`;
 }
 
 export function formatSlashPercent(slashBps: number): string {

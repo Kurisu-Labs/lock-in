@@ -52,6 +52,22 @@ function toIsoSeconds(unixSec: number): string {
   return new Date(unixSec * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+export function canFinalizeBonusPoolNow(params: {
+  enrollmentClosesAt: string;
+  bonusPool: components["schemas"]["CohortBonusPoolSummary"] | null | undefined;
+  nowMs: number | null;
+}): boolean {
+  const { enrollmentClosesAt, bonusPool, nowMs } = params;
+  if (bonusPool?.status !== "OPEN" || nowMs === null) {
+    return false;
+  }
+  const closesAtMs = new Date(enrollmentClosesAt).getTime();
+  if (Number.isNaN(closesAtMs) || nowMs < closesAtMs) {
+    return false;
+  }
+  return bonusPool.settledCount === bonusPool.enrolledCount;
+}
+
 export function projectCommitmentBonus(params: {
   pool: BonusPoolSnapshotInput;
   commitmentState: "ACTIVE" | "PROVISIONAL_FAIL" | "APPEALED" | "FINAL" | "SETTLED";
