@@ -102,6 +102,15 @@ assert.deepEqual(
 assert.deepEqual(lockedPath.steps.map(({ status }) => status), ["AVAILABLE", "LOCKED"]);
 assert.deepEqual(unlockedPath.steps.map(({ status }) => status), ["PASSED", "AVAILABLE"]);
 
+const issuedCred = http.proofCredentialIssued.response.body.credential;
+assert.equal(http.proofCredentialIssued.response.body.commitmentAddress, issuedCred.commitmentAddress);
+assert.equal(http.issueCredentialCreated.response.body.alreadyIssued, false);
+assert.equal(http.issueCredentialReplay.response.body.alreadyIssued, true);
+assert.deepEqual(http.issueCredentialCreated.response.body.credential, issuedCred);
+assert.deepEqual(http.issueCredentialReplay.response.body.credential, issuedCred);
+assert.equal(issuedCred.level, "PASS");
+assert.equal(issuedCred.nonTransferableVerified, true);
+
 assert.equal(cohort.openingPreview.principal, policy.principal);
 assert.equal(cohort.decimals, policy.decimals);
 assert.equal(cohort.slashBps, policy.slashBps);

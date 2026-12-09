@@ -44,6 +44,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/proofs/{id}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get verified non-transferable completion credential status for a PASS proof.
+         * @description Public read endpoint for /verify/[id]. Verifies the referenced PASS proof on-chain and returns NOT_ISSUED or ISSUED with on-chain Token-2022 NonTransferable verification details. Private quiz scores, artifact links, and reviewer notes are never included.
+         */
+        get: operations["getProofCredential"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Opt in to mint a non-transferable Devnet completion credential for a verified PASS.
+         * @description Requires an active Phantom wallet session matching the verified PASS commitment learner. Mints a deterministic Token-2022 NonTransferable single-supply credential atomically on Devnet, or returns 200 idempotently if already confirmed.
+         */
+        post: operations["issueMyCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -354,9 +394,44 @@ export interface components {
             attempt: number;
             receivedAt: components["schemas"]["Timestamp"];
         };
+        CompletionCredential: {
+            commitmentAddress: components["schemas"]["PublicKey"];
+            mintAddress: components["schemas"]["PublicKey"];
+            recipientWallet: components["schemas"]["PublicKey"];
+            recipientAta: components["schemas"]["PublicKey"];
+            issuerAddress: components["schemas"]["PublicKey"];
+            policyAddress: components["schemas"]["PublicKey"];
+            courseId: components["schemas"]["Id"];
+            courseTitle: string;
+            /** @constant */
+            level: "PASS";
+            passedAt: components["schemas"]["Timestamp"];
+            issuedAt: components["schemas"]["Timestamp"];
+            txSignature: string;
+            mintExplorerUrl: components["schemas"]["HttpsUrl"];
+            txExplorerUrl: components["schemas"]["HttpsUrl"];
+            nonTransferableVerified: boolean;
+        };
+        ProofCredentialStatusResponse: {
+            /** @constant */
+            status: "NOT_ISSUED";
+            commitmentAddress: components["schemas"]["PublicKey"];
+        } | {
+            /** @constant */
+            status: "ISSUED";
+            commitmentAddress: components["schemas"]["PublicKey"];
+            credential: components["schemas"]["CompletionCredential"];
+        };
+        IssueCredentialRequest: {
+            commitmentAddress: components["schemas"]["PublicKey"];
+        };
+        IssueCredentialResponse: {
+            alreadyIssued: boolean;
+            credential: components["schemas"]["CompletionCredential"];
+        };
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -438,6 +513,72 @@ export interface operations {
             401: components["responses"]["PrivateCourseError"];
             403: components["responses"]["PrivateCourseError"];
             404: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getProofCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified credential issuance status for the PASS proof. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProofCredentialStatusResponse"];
+                };
+            };
+            404: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    issueMyCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing confirmed credential returned idempotently without re-minting. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueCredentialResponse"];
+                };
+            };
+            /** @description Completion credential newly minted and confirmed on Solana Devnet. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueCredentialResponse"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            409: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
         };
     };

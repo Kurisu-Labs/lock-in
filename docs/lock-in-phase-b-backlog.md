@@ -75,21 +75,21 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B3-01 — Rancang credential, issuer, dan privasi
 
-**Arya · Review.** [B3-01 completion credential design](lock-in-b3-01-completion-credential-design.md) proposes the Token-2022 non-transferable mechanism, issuer/authority model, deterministic duplicate prevention, minimum metadata, and additive API contract for Rakha's review.
+**Arya · Done.** [B3-01 completion credential design](lock-in-b3-01-completion-credential-design.md) merged in [PR #36](https://github.com/Kurisu-Labs/lock-in/pull/36).
 
-- [ ] Tetapkan issuer, wallet penerima, ID credential, relasi dengan proof PASS, dan skema metadata minimum. Pilih mekanisme yang dapat memverifikasi sifat non-transferable di Devnet.
-- [ ] Tulis keputusan mengenai penerbitan ulang, opt-in, dan tier. Gunakan satu credential kelulusan sebagai baseline jika tier belum disepakati.
+- [x] Tetapkan issuer, wallet penerima, ID credential, relasi dengan proof PASS, dan skema metadata minimum. Pilih mekanisme yang dapat memverifikasi sifat non-transferable di Devnet.
+- [x] Tulis keputusan mengenai penerbitan ulang, opt-in, dan tier. Gunakan satu credential kelulusan sebagai baseline jika tier belum disepakati.
 
 ### B3-02 — Terbitkan dan verifikasi credential tes
 
-**Arya · Backlog.** Menunggu B3-01 disepakati.
+**Arya · Done.** Token-2022 non-transferable issuance & verification APIs, `006_completion_credentials.sql`, automated tests, and Devnet proof ([B3-02 Devnet evidence](lock-in-b3-02-credential-devnet-evidence.md)).
 
-- [ ] Bangun jalur penerbitan yang memeriksa PASS dan wallet penerima. Buat identitas yang stabil agar pengulangan permintaan tidak menghasilkan credential ganda.
-- [ ] Uji PASS yang sah, bukti dari wallet lain, referensi salah, penerbitan ulang, dan aturan non-transferable. Simpan alamat dan signature credential tes bila diterbitkan di Devnet.
+- [x] Bangun jalur penerbitan yang memeriksa PASS dan wallet penerima. Buat identitas yang stabil agar pengulangan permintaan tidak menghasilkan credential ganda.
+- [x] Uji PASS yang sah, bukti dari wallet lain, referensi salah, penerbitan ulang, dan aturan non-transferable. Simpan alamat dan signature credential tes bila diterbitkan di Devnet.
 
 ### B3-03 — Opt-in dari app dan demo credential
 
-**Arya · Backlog.** Mock bisa mulai setelah B3-01. Demo menggunakan hasil B3-02.
+**Arya · Ready.** Integrasi UI opt-in di `/verify/[id]` memakai API B3-02.
 
 - [ ] Tambahkan tindakan opt-in di halaman bukti lulus dan tampilkan status konfirmasi dan verifikasi credential. Jangan tampilkan nilai mentah atau link artefak di metadata publik.
 - [ ] Demo PASS yang memilih menerbitkan, wallet yang membatalkan tindakan, dan PASS yang sudah punya credential. Catat keputusan apakah tier dibutuhkan.

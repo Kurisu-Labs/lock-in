@@ -852,5 +852,165 @@
         "message": "Lab access is temporarily unavailable."
       }
     }
+  },
+  "proofCredentialNotIssued": {
+    "operationId": "getProofCredential",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "NOT_ISSUED",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D"
+      }
+    }
+  },
+  "proofCredentialIssued": {
+    "operationId": "getProofCredential",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "ISSUED",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+        "credential": {
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "mintAddress": "8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E",
+          "recipientWallet": "6F4N8mK2qR9sT1vW3xY5zA7bC9dE2fG4hJ6kL8mN1pQ2",
+          "recipientAta": "9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E3F",
+          "issuerAddress": "5E6F7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B",
+          "policyAddress": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "courseTitle": "Solana Foundations",
+          "level": "PASS",
+          "passedAt": "2027-01-17T10:00:00Z",
+          "issuedAt": "2027-01-17T10:05:00Z",
+          "txSignature": "5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ",
+          "mintExplorerUrl": "https://explorer.solana.com/address/8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E?cluster=devnet",
+          "txExplorerUrl": "https://explorer.solana.com/tx/5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ?cluster=devnet",
+          "nonTransferableVerified": true
+        }
+      }
+    }
+  },
+  "proofCredentialNotFound": {
+    "operationId": "getProofCredential",
+    "response": {
+      "status": 404,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "COMMITMENT_NOT_FOUND",
+        "message": "Verified PASS proof not found."
+      }
+    }
+  },
+  "issueCredentialCreated": {
+    "operationId": "issueMyCredential",
+    "request": {
+      "body": {
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D"
+      }
+    },
+    "response": {
+      "status": 201,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "alreadyIssued": false,
+        "credential": {
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "mintAddress": "8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E",
+          "recipientWallet": "6F4N8mK2qR9sT1vW3xY5zA7bC9dE2fG4hJ6kL8mN1pQ2",
+          "recipientAta": "9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E3F",
+          "issuerAddress": "5E6F7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B",
+          "policyAddress": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "courseTitle": "Solana Foundations",
+          "level": "PASS",
+          "passedAt": "2027-01-17T10:00:00Z",
+          "issuedAt": "2027-01-17T10:05:00Z",
+          "txSignature": "5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ",
+          "mintExplorerUrl": "https://explorer.solana.com/address/8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E?cluster=devnet",
+          "txExplorerUrl": "https://explorer.solana.com/tx/5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ?cluster=devnet",
+          "nonTransferableVerified": true
+        }
+      }
+    }
+  },
+  "issueCredentialReplay": {
+    "operationId": "issueMyCredential",
+    "request": {
+      "body": {
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "alreadyIssued": true,
+        "credential": {
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "mintAddress": "8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E",
+          "recipientWallet": "6F4N8mK2qR9sT1vW3xY5zA7bC9dE2fG4hJ6kL8mN1pQ2",
+          "recipientAta": "9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E3F",
+          "issuerAddress": "5E6F7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B",
+          "policyAddress": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "courseTitle": "Solana Foundations",
+          "level": "PASS",
+          "passedAt": "2027-01-17T10:00:00Z",
+          "issuedAt": "2027-01-17T10:05:00Z",
+          "txSignature": "5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ",
+          "mintExplorerUrl": "https://explorer.solana.com/address/8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E?cluster=devnet",
+          "txExplorerUrl": "https://explorer.solana.com/tx/5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ?cluster=devnet",
+          "nonTransferableVerified": true
+        }
+      }
+    }
+  },
+  "issueCredentialForbidden": {
+    "operationId": "issueMyCredential",
+    "request": {
+      "body": {
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D"
+      }
+    },
+    "response": {
+      "status": 403,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "CREDENTIAL_FORBIDDEN",
+        "message": "Only the passing learner wallet for an approved PASS commitment can issue this credential."
+      }
+    }
+  },
+  "issueCredentialInProgress": {
+    "operationId": "issueMyCredential",
+    "request": {
+      "body": {
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D"
+      }
+    },
+    "response": {
+      "status": 409,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "CREDENTIAL_ISSUANCE_IN_PROGRESS",
+        "message": "Credential issuance is already in progress for this commitment."
+      }
+    }
   }
 }

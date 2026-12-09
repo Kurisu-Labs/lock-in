@@ -11,6 +11,9 @@ export interface ServerConfig {
   databaseUrl: string;
   sessionSecret: string;
   reminderWebhookUrl: string;
+  credentialIssuerAddress: string;
+  credentialApprovedIssuers: string[];
+  credentialIssuerSecretKey: string;
   sessionTtlSeconds: number;
   challengeTtlSeconds: number;
   course: {
@@ -33,6 +36,17 @@ export const DEFAULT_COURSE_META = {
 export function getServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const rawMode = (env.LOCKIN_MODE ?? env.NEXT_PUBLIC_LOCKIN_MODE ?? "mock").trim().toLowerCase();
   const mode: AppMode = rawMode === "live" ? "live" : "mock";
+  const credentialIssuerAddress = (env.LOCKIN_CREDENTIAL_ISSUER_ADDRESS ?? "").trim();
+  const extraApprovedIssuers = (env.LOCKIN_CREDENTIAL_APPROVED_ISSUERS ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const credentialApprovedIssuers = Array.from(
+    new Set([
+      ...(credentialIssuerAddress ? [credentialIssuerAddress] : []),
+      ...extraApprovedIssuers,
+    ]),
+  );
 
   return {
     mode,
@@ -45,6 +59,9 @@ export function getServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCon
     databaseUrl: (env.LOCKIN_DATABASE_URL ?? "").trim(),
     sessionSecret: (env.LOCKIN_SESSION_SECRET ?? "").trim(),
     reminderWebhookUrl: (env.LOCKIN_REMINDER_WEBHOOK_URL ?? "").trim(),
+    credentialIssuerAddress,
+    credentialApprovedIssuers,
+    credentialIssuerSecretKey: (env.LOCKIN_CREDENTIAL_ISSUER_SECRET_KEY ?? "").trim(),
     sessionTtlSeconds: 7 * 24 * 60 * 60,
     challengeTtlSeconds: 5 * 60,
     course: { ...DEFAULT_COURSE_META },
