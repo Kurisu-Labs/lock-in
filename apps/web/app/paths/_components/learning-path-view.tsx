@@ -80,18 +80,18 @@ export function LearningPathView() {
   const { mode, scenario, isBusy, openModal, simulateRetrySync } = useMockApp();
 
   const access = useMemo(
-    () => deriveLearningPathAccessFromScenario(scenario),
-    [scenario],
+    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
+    [mode, scenario],
   );
   const stepMap = new Map(
-    access.kind === "ready" ? access.path.steps.map((step) => [step.slug, step]) : [],
+    access?.kind === "ready" ? access.path.steps.map((step) => [step.slug, step]) : [],
   );
 
   const step1Status = stepMap.get(DEFAULT_COURSE_SLUG)?.status ?? null;
   const step2Status = stepMap.get(COURSE_2_SLUG)?.status ?? null;
   const isCourse2Unlocked = step2Status === "AVAILABLE" || step2Status === "PASSED";
   const passedCount =
-    access.kind === "ready"
+    access?.kind === "ready"
       ? access.path.steps.filter((step) => step.status === "PASSED").length
       : 0;
   const progressPercent = Math.round((passedCount / LEARNING_PATH_STEP_METADATA.length) * 100);
@@ -120,7 +120,7 @@ export function LearningPathView() {
           <p className="prose">{LEARNING_PATH_DESCRIPTION}</p>
         </div>
 
-        {access.kind === "ready" && (
+        {access?.kind === "ready" && (
           <div className="stack-sm">
             <div className="path-progress-meta">
               <span className="hero-meta-text">
@@ -158,7 +158,7 @@ export function LearningPathView() {
         )}
       </section>
 
-      {access.kind === "unauthenticated" && (
+      {access?.kind === "unauthenticated" && (
         <section className="panel stack-md" aria-labelledby="path-signin-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -188,7 +188,7 @@ export function LearningPathView() {
         </section>
       )}
 
-      {access.kind === "unavailable" && (
+      {access?.kind === "unavailable" && (
         <section className="panel stack-md" aria-labelledby="path-error-heading">
           <div className="callout-danger stack-sm" role="alert">
             <div className="feedback-inline-danger">
@@ -220,7 +220,7 @@ export function LearningPathView() {
         </section>
       )}
 
-      {access.kind === "ready" && isCourse2Unlocked && (
+      {access?.kind === "ready" && isCourse2Unlocked && (
         <section className="panel stack-md" aria-labelledby="path-unlocked-heading">
           <div className="brass-seal">
             <UnlockIcon width={18} height={18} />
@@ -252,8 +252,9 @@ export function LearningPathView() {
             Path curriculum (2 steps)
           </h2>
           <p className="prose">
-            Complete steps in order. Step 02 checks for a finalized or settled PASS in Step 01 on
-            your signed-in wallet.
+            {access
+              ? "Complete Solana Foundations first. A confirmed PASS opens the lab."
+              : "Start with Solana Foundations. The lab is in preview."}
           </p>
         </div>
 
@@ -261,9 +262,9 @@ export function LearningPathView() {
           {LEARNING_PATH_STEP_METADATA.map((meta) => {
             const isStep1 = meta.slug === DEFAULT_COURSE_SLUG;
             const status = isStep1 ? step1Status : step2Status;
-            const isStepLocked = access.kind === "ready" && status === "LOCKED";
-            const isStepPassed = access.kind === "ready" && status === "PASSED";
-            const isStepAvailable = access.kind === "ready" && status === "AVAILABLE";
+            const isStepLocked = status === "LOCKED";
+            const isStepPassed = status === "PASSED";
+            const isStepAvailable = status === "AVAILABLE";
 
             return (
               <li key={meta.slug} className="path-step-row">
@@ -275,7 +276,7 @@ export function LearningPathView() {
                     >
                       Step {meta.stepNumber}
                     </span>
-                    <StepStatusBadge status={status} accessKind={access.kind} />
+                    {access && <StepStatusBadge status={status} accessKind={access.kind} />}
                   </div>
 
                   <h3 className="section-h2">
@@ -312,7 +313,7 @@ export function LearningPathView() {
                 <div className="path-step-aside stack-sm">
                   {isStep1 ? (
                     <div className="action-row">
-                      {access.kind === "ready" && !isCourse2Unlocked ? (
+                      {(!access || access.kind === "ready") && !isCourse2Unlocked ? (
                         <Link href={meta.coursePath} className="btn btn-primary">
                           {scenario.data?.commitment
                             ? "Continue Course 1"

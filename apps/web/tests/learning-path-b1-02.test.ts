@@ -149,3 +149,19 @@ test("B1-02 boundary: public pages and catalog never statically import restricte
     );
   }
 });
+
+test("B1-02 live-mode builds cannot load the mock lab payload", async (t) => {
+  const previous = process.env.NEXT_PUBLIC_LOCKIN_MODE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_LOCKIN_MODE;
+    else process.env.NEXT_PUBLIC_LOCKIN_MODE = previous;
+  });
+  process.env.NEXT_PUBLIC_LOCKIN_MODE = "live";
+
+  const access = deriveLearningPathAccessFromScenario(getScenario("settledPass"));
+  assert.equal(isCourse2Accessible(access), true);
+  const response = await loadRestrictedTransactionLabMock(access);
+  assert.equal(response.ok, false);
+  if (!response.ok) assert.equal(response.status, 503);
+  assert.equal("payload" in response, false);
+});

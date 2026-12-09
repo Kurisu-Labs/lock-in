@@ -33,15 +33,15 @@ export function TransactionLabWorkspace() {
   const [completedExercises, setCompletedExercises] = useState<string[]>([]);
 
   const access = useMemo(
-    () => deriveLearningPathAccessFromScenario(scenario),
-    [scenario],
+    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
+    [mode, scenario],
   );
-  const canLoadRestrictedLab = isCourse2Accessible(access);
+  const canLoadRestrictedLab = access !== null && isCourse2Accessible(access);
 
   useEffect(() => {
     let cancelled = false;
 
-    if (!canLoadRestrictedLab) {
+    if (!access || !canLoadRestrictedLab) {
       setLabState({ status: "idle" });
       return () => {
         cancelled = true;
@@ -96,25 +96,25 @@ export function TransactionLabWorkspace() {
         <div className="stack-sm">
           <div className="path-step-header">
             <span className="path-step-pill">Step 02</span>
-            {access.kind === "unauthenticated" && (
+            {access?.kind === "unauthenticated" && (
               <span className="status-badge status-badge-neutral">
                 <LockIcon width={14} height={14} />
                 <span>Sign in required</span>
               </span>
             )}
-            {access.kind === "unavailable" && (
+            {access?.kind === "unavailable" && (
               <span className="status-badge status-badge-danger">
                 <AlertIcon width={14} height={14} />
                 <span>503 · Check unavailable</span>
               </span>
             )}
-            {access.kind === "ready" && !canLoadRestrictedLab && (
+            {access?.kind === "ready" && !canLoadRestrictedLab && (
               <span className="status-badge status-badge-neutral">
                 <LockIcon width={14} height={14} />
                 <span>Locked</span>
               </span>
             )}
-            {access.kind === "ready" && canLoadRestrictedLab && (
+            {access?.kind === "ready" && canLoadRestrictedLab && (
               <span className="status-badge status-badge-info">
                 <UnlockIcon width={14} height={14} />
                 <span>Available</span>
@@ -177,8 +177,9 @@ export function TransactionLabWorkspace() {
                 What this lab covers
               </h2>
               <p className="prose">
-                This summary is public. Full exercise instructions, RPC scripts, and verification
-                checklists load only after your wallet passes the Step 01 prerequisite check.
+                {access
+                  ? "Full exercises open after your wallet passes Solana Foundations."
+                  : "The lab is in preview. Explore the exercise topics below."}
               </p>
             </div>
 
@@ -221,7 +222,7 @@ export function TransactionLabWorkspace() {
         </div>
       </section>
 
-      {access.kind === "unauthenticated" && (
+      {access?.kind === "unauthenticated" && (
         <section className="panel stack-md" aria-labelledby="lab-gate-signin-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -251,7 +252,7 @@ export function TransactionLabWorkspace() {
         </section>
       )}
 
-      {access.kind === "unavailable" && (
+      {access?.kind === "unavailable" && (
         <section className="panel stack-md" aria-labelledby="lab-gate-error-heading">
           <div className="callout-danger stack-sm" role="alert">
             <div className="feedback-inline-danger">
@@ -282,7 +283,7 @@ export function TransactionLabWorkspace() {
         </section>
       )}
 
-      {access.kind === "ready" && !canLoadRestrictedLab && (
+      {access?.kind === "ready" && !canLoadRestrictedLab && (
         <section className="panel stack-md" aria-labelledby="lab-gate-locked-heading">
           <div className="stack-sm">
             <span className="status-badge status-badge-neutral">
@@ -322,7 +323,7 @@ export function TransactionLabWorkspace() {
         </section>
       )}
 
-      {access.kind === "ready" && canLoadRestrictedLab && (
+      {access?.kind === "ready" && canLoadRestrictedLab && (
         <section className="panel stack-lg" aria-labelledby="lab-exercises-heading">
           <div className="stack-md">
             <div className="brass-seal">
@@ -416,10 +417,6 @@ export function TransactionLabWorkspace() {
                 );
               })}
 
-              <p className="meta-text" style={{ margin: 0 }}>
-                Lab module <span className="mono">{labState.payload.labVersion}</span> loaded after
-                access verification{mode === "mock" ? " (mock dynamic module; B1-04 wires server fetch)" : ""}.
-              </p>
             </div>
           )}
         </section>

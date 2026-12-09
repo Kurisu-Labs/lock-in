@@ -28,10 +28,10 @@ export default function CoursesCatalogPage() {
       : PUBLISHED_COURSES;
 
   const pathAccess = useMemo(
-    () => deriveLearningPathAccessFromScenario(scenario),
-    [scenario],
+    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
+    [mode, scenario],
   );
-  const course2Unlocked = isCourse2Accessible(pathAccess);
+  const course2Unlocked = pathAccess !== null && isCourse2Accessible(pathAccess);
 
   return (
     <>
@@ -126,25 +126,25 @@ export default function CoursesCatalogPage() {
             <div className="stack-sm">
               <div className="path-step-header">
                 <span className="path-step-pill">Step 02</span>
-                {pathAccess.kind === "unauthenticated" && (
+                {pathAccess?.kind === "unauthenticated" && (
                   <span className="status-badge status-badge-neutral">
                     <LockIcon width={14} height={14} />
                     <span>Sign in required</span>
                   </span>
                 )}
-                {pathAccess.kind === "unavailable" && (
+                {pathAccess?.kind === "unavailable" && (
                   <span className="status-badge status-badge-danger">
                     <AlertIcon width={14} height={14} />
                     <span>Status unavailable</span>
                   </span>
                 )}
-                {pathAccess.kind === "ready" && !course2Unlocked && (
+                {pathAccess?.kind === "ready" && !course2Unlocked && (
                   <span className="status-badge status-badge-neutral">
                     <LockIcon width={14} height={14} />
                     <span>Locked</span>
                   </span>
                 )}
-                {pathAccess.kind === "ready" && course2Unlocked && (
+                {pathAccess?.kind === "ready" && course2Unlocked && (
                   <span className="status-badge status-badge-info">
                     <UnlockIcon width={14} height={14} />
                     <span>Available</span>
@@ -178,9 +178,11 @@ export default function CoursesCatalogPage() {
                 <div className="kv-row">
                   <dt>Access</dt>
                   <dd>
-                    {pathAccess.kind === "ready" && course2Unlocked
-                      ? "Unlocked for your wallet"
-                      : "Verified on active wallet"}
+                    {pathAccess
+                      ? course2Unlocked
+                        ? "Unlocked for your wallet"
+                        : "Requires a confirmed PASS"
+                      : "Preview"}
                   </dd>
                 </div>
               </dl>

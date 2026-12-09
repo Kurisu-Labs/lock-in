@@ -281,38 +281,29 @@ export type RestrictedLabLoadResult =
   | { ok: true; payload: RestrictedTransactionLabPayload }
   | { ok: false; status: 401 | 403 | 503; message: string };
 
-// Strictly gate dynamic import behind verified access state.
-// In B1-04, live mode swaps this loader to fetch the server-verified Course 2 content route.
 export async function loadRestrictedTransactionLabMock(
   access: LearningPathAccessState,
 ): Promise<RestrictedLabLoadResult> {
-  if (access.kind === "unauthenticated") {
-    return {
-      ok: false,
-      status: 401,
-      message: access.message,
-    };
+  if (process.env.NEXT_PUBLIC_LOCKIN_MODE !== "live") {
+    if (access.kind === "unauthenticated") {
+      return { ok: false, status: 401, message: access.message };
+    }
+
+    if (access.kind === "unavailable") {
+      return { ok: false, status: 503, message: access.message };
+    }
+
+    if (!isCourse2Accessible(access)) {
+      return {
+        ok: false,
+        status: 403,
+        message: "Solana Foundations PASS is required before restricted lab exercises can be loaded.",
+      };
+    }
+
+    const { RESTRICTED_TRANSACTION_LAB_CONTENT } = await import("./course-2-restricted-lab");
+    return { ok: true, payload: RESTRICTED_TRANSACTION_LAB_CONTENT };
   }
 
-  if (access.kind === "unavailable") {
-    return {
-      ok: false,
-      status: 503,
-      message: access.message,
-    };
-  }
-
-  if (!isCourse2Accessible(access)) {
-    return {
-      ok: false,
-      status: 403,
-      message: "Solana Foundations PASS is required before restricted lab exercises can be loaded.",
-    };
-  }
-
-  const mod = await import("./course-2-restricted-lab");
-  return {
-    ok: true,
-    payload: mod.RESTRICTED_TRANSACTION_LAB_CONTENT,
-  };
+  return { ok: false, status: 503, message: "The lab is in preview." };
 }
