@@ -47,6 +47,32 @@ The fixtures use a 14-day course, a 24-hour extension, and a 48-hour review wind
 2. Show the effective cutoff, extension status, final outcome, and principal disposition in the B2-03 demo. Render one small local view or CLI report from the same state as the fixture.
 3. Review any real program integration separately once the prototype gives both owners a concrete example. A versioned policy or an extension receipt would affect ownership, state, and IDL. Decide the representation and compatibility rules before modifying existing commitment accounts or deployed instructions.
 
+## Sprint 2 execution plan
+
+| Stage | Work | Exit evidence |
+| --- | --- | --- |
+| **B2-01 · Policy** | Confirm the timing examples and document the ownership, cutoff, extension, and refund rules. Keep fixture values separate from future policy defaults. | The policy and its assumptions are recorded in [PR #35](https://github.com/Kurisu-Labs/lock-in/pull/35). |
+| **B2-02 · Start and extension** | Implement a local TypeScript model with an injected UTC clock. Compute the initial cutoff and review deadline when each learner locks. Allow one extension from the existing cutoff when the learner is authorized, active, and still within the window. Return the two effective timestamps and the extension timestamp together. | Tests prove two start times, the first extension, and stable timestamps after a duplicate, a wrong-wallet request, withdrawal, or a request exactly at cutoff. |
+| **B2-02 · Submission and refund** | Apply the effective cutoff to receipt acceptance. Keep the original receipt on replay. Model final PASS and timeout cancellation, with a full principal refund once per learner and a small ledger in atomic token units. | Test the second before cutoff, cutoff itself, receipt replay, review timeout, refund while the other learner is still active, and repeated settlement. |
+| **B2-03 · Demo and handoff** | Add a small CLI report over the same model. Show each learner's effective cutoff, extension status, final outcome, and balance changes. Include the commands and output in one implementation PR. | Learner B receives one refund while A remains active. A can later settle independently. The demo ledger reconciles and the automated checks pass. |
+
+The proposed files are `apps/web/scripts/self-paced-model.ts` for the prototype state transitions, `apps/web/scripts/self-paced-demo.ts` for the two-learner example and report, and `apps/web/tests/self-paced-model.test.ts` for the timing and accounting checks. Use the existing npm workspace and `tsx` setup. Run the demo from the repository root with `node --import tsx apps/web/scripts/self-paced-demo.ts` once the script exists. Run `npm run check` and `npm run test:web` before requesting review.
+
+Rakha owns B2-02 and B2-03 together. The local model and CLI can proceed without a shared API or IDL change. Arya can continue credential or reputation work in parallel and review the demo's learner-facing deadlines when useful.
+
+## Prototype demo
+
+From the repository root:
+
+```sh
+node --import tsx apps/web/scripts/self-paced-demo.ts
+node --import tsx --test apps/web/tests/self-paced-model.test.ts
+```
+
+The demo first shows learner B settled as PASS with 20 synthetic token units returned, while learner A remains active with 20 units in the vault. After A's review timeout, A settles as CANCELLED with a full refund. The final reconciliation is `40.00 locked = 40.00 refunded + 0.00 in vault`.
+
+The model uses one receipt per commitment and handles PASS and timeout cancellation for this demo. Evidence checks, time transitions, and settlement use the same state in both the CLI and tests.
+
 ## Acceptance checks
 
 - Learners starting two hours apart receive cutoffs two hours apart. Enrollment close does not rewrite either clock.
