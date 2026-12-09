@@ -153,6 +153,67 @@ paths:
           $ref: '#/components/responses/PrivateCourseError'
         '503':
           $ref: '#/components/responses/PrivateCourseError'
+  /v1/reputation/challenge:
+    get:
+      tags: [Learner]
+      operationId: getChallengeEligibility
+      summary: Get verified completion history eligibility for the internal reputation challenge.
+      description: >-
+        Evaluates verified FINAL/PASS and SETTLED/PASS commitments for the authenticated
+        session wallet across approved cohort policies, deduplicating by courseId so one
+        course never counts twice. Returns Cache-Control: no-store.
+      security:
+        - walletSession: []
+      responses:
+        '200':
+          description: Reputation challenge eligibility and counted distinct completions.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeEligibilityResponse'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/challenges/{slug}:
+    get:
+      tags: [Learner]
+      operationId: getChallengeContent
+      summary: Get restricted internal challenge tasks for an eligible wallet session.
+      description: >-
+        Enforces the exact same verified distinct-course PASS rule on direct requests.
+        Returns 401 without a valid session, 404 for unknown challenge slugs before RPC,
+        403 CHALLENGE_LOCKED when fewer than requiredDistinctCourses are verified, and
+        503 when Devnet eligibility cannot be evaluated.
+      security:
+        - walletSession: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CourseSlug'
+      responses:
+        '200':
+          description: Restricted challenge tasks after server-side eligibility verification.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChallengeContentResponse'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/course:
     get:
       tags: [Course]
@@ -966,6 +1027,114 @@ components:
           type: boolean
         credential:
           $ref: '#/components/schemas/CompletionCredential'
+    CountedCompletionCourse:
+      type: object
+      required: [courseId, courseTitle, policyAddress, commitmentAddress, finalizedAt]
+      additionalProperties: false
+      properties:
+        courseId:
+          $ref: '#/components/schemas/Id'
+        courseTitle:
+          type: string
+          minLength: 1
+        policyAddress:
+          $ref: '#/components/schemas/PublicKey'
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        finalizedAt:
+          $ref: '#/components/schemas/Timestamp'
+    ChallengeEligibilityResponse:
+      type: object
+      required:
+        - challengeId
+        - slug
+        - title
+        - requiredDistinctCourses
+        - qualifiedCount
+        - remainingRequired
+        - duplicateCompletionsExcluded
+        - eligible
+        - countedCourses
+        - requirementMessage
+      additionalProperties: false
+      properties:
+        challengeId:
+          const: solana-escrow-audit-challenge
+        slug:
+          $ref: '#/components/schemas/CourseSlug'
+        title:
+          type: string
+          minLength: 1
+        requiredDistinctCourses:
+          type: integer
+          minimum: 1
+        qualifiedCount:
+          type: integer
+          minimum: 0
+        remainingRequired:
+          type: integer
+          minimum: 0
+        duplicateCompletionsExcluded:
+          type: integer
+          minimum: 0
+        eligible:
+          type: boolean
+        countedCourses:
+          type: array
+          items:
+            $ref: '#/components/schemas/CountedCompletionCourse'
+        requirementMessage:
+          type: string
+          minLength: 1
+    ChallengeTask:
+      type: object
+      required: [id, number, title, duration, brief, deliverables]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        number:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        duration:
+          type: string
+          minLength: 1
+        brief:
+          type: string
+          minLength: 1
+        deliverables:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+    ChallengeContentResponse:
+      type: object
+      required: [challengeId, slug, title, version, summaryNote, tasks]
+      additionalProperties: false
+      properties:
+        challengeId:
+          const: solana-escrow-audit-challenge
+        slug:
+          $ref: '#/components/schemas/CourseSlug'
+        title:
+          type: string
+          minLength: 1
+        version:
+          type: string
+          minLength: 1
+        summaryNote:
+          type: string
+          minLength: 1
+        tasks:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ChallengeTask'
     Error:
       type: object
       required: [code, message]
@@ -976,6 +1145,8 @@ components:
             - BAD_REQUEST
             - UNAUTHENTICATED
             - CHALLENGE_INVALID
+            - CHALLENGE_LOCKED
+            - CHALLENGE_NOT_FOUND
             - COHORT_NOT_FOUND
             - COMMITMENT_NOT_FOUND
             - COURSE_LOCKED

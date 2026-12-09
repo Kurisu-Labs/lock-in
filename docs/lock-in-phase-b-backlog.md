@@ -123,26 +123,28 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ## Sprint 5 — Reputasi
 
+End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-sprints-2-6-workflow-proposal.md)).
+
 ### B5-01 — Sepakati manfaat dan aturan challenge
 
-**Rakha + Arya · Backlog.** Gunakan PASS yang sudah terverifikasi. SBT dapat menjadi tampilan tambahan.
+**Arya · Done.** [B5-01 reputation challenge rules](lock-in-b5-01-reputation-challenge-rules.md) defines `solana-escrow-audit-challenge`, deduplication by `courseId`, approved policy allowlist rules, and additive OpenAPI endpoints.
 
-- [ ] Pilih satu manfaat konkret. Usulan awal adalah akses ke satu challenge tes untuk wallet yang punya dua kelulusan dari course berbeda.
-- [ ] Tetapkan unit deduplikasi, policy mana yang diakui, dan informasi yang ditampilkan ke learner. Catat kriteria sebagai aturan yang bisa diuji.
+- [x] Pilih satu manfaat konkret. Usulan awal adalah akses ke satu challenge tes untuk wallet yang punya dua kelulusan dari course berbeda.
+- [x] Tetapkan unit deduplikasi, policy mana yang diakui, dan informasi yang ditampilkan ke learner. Catat kriteria sebagai aturan yang bisa diuji.
 
 ### B5-02 — Hitung kelayakan challenge
 
-**Rakha · Backlog.** Menunggu B5-01. Gunakan sumber PASS dari Sprint 1.
+**Arya · Done.** Server eligibility engine (`reputation-service.ts`), server-only challenge content (`escrow-audit-challenge.ts`), private routes (`GET /v1/reputation/challenge`, `GET /v1/challenges/[slug]`), and unit/bundle tests.
 
-- [ ] Gunakan kelulusan yang terverifikasi dan hilangkan penghitungan ganda untuk course yang sama sesuai policy. Ikat hasil ke wallet dari sesi.
-- [ ] Uji kelayakan untuk dua PASS yang berbeda, satu PASS, kelulusan duplikat, dan bukti milik wallet lain.
+- [x] Gunakan kelulusan yang terverifikasi dan hilangkan penghitungan ganda untuk course yang sama sesuai policy. Ikat hasil ke wallet dari sesi.
+- [x] Uji kelayakan untuk dua PASS yang berbeda, satu PASS, kelulusan duplikat, dan bukti milik wallet lain.
 
 ### B5-03 — Tampilkan eligibilitas dan demo challenge
 
-**Arya · Backlog.** Menunggu B5-02 untuk integrasi.
+**Arya · Done.** Eligibility view (`/challenges`), server-gated challenge workspace (`/challenges/solana-escrow-audit-challenge`), qualified vs locked demo flows, and UI/integration tests.
 
-- [ ] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
-- [ ] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
+- [x] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
+- [x] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
 
 ## Sprint 6 — Simulasi paid + cashback dan hybrid
 

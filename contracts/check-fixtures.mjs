@@ -111,6 +111,18 @@ assert.deepEqual(http.issueCredentialReplay.response.body.credential, issuedCred
 assert.equal(issuedCred.level, "PASS");
 assert.equal(issuedCred.nonTransferableVerified, true);
 
+const lockedChallenge = http.challengeEligibilityLocked.response.body;
+const unlockedChallenge = http.challengeEligibilityUnlocked.response.body;
+const challengeContent = http.challengeContentAvailable.response.body;
+assert.equal(lockedChallenge.eligible, false);
+assert.equal(lockedChallenge.qualifiedCount, 1);
+assert.equal(lockedChallenge.remainingRequired, 1);
+assert.equal(unlockedChallenge.eligible, true);
+assert.equal(unlockedChallenge.qualifiedCount, 2);
+assert.equal(unlockedChallenge.remainingRequired, 0);
+assert.equal(unlockedChallenge.challengeId, challengeContent.challengeId);
+assert.equal(unlockedChallenge.slug, challengeContent.slug);
+
 assert.equal(cohort.openingPreview.principal, policy.principal);
 assert.equal(cohort.decimals, policy.decimals);
 assert.equal(cohort.slashBps, policy.slashBps);

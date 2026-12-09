@@ -273,6 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {item.label}
               </Link>
             ))}
+            <Link href="/challenges">Challenges</Link>
           </div>
           <span className="meta-text">Pilot test mode · No real money</span>
         </div>

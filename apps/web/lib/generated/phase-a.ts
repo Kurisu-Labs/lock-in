@@ -84,6 +84,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reputation/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get verified completion history eligibility for the internal reputation challenge.
+         * @description Evaluates verified FINAL/PASS and SETTLED/PASS commitments for the authenticated session wallet across approved cohort policies, deduplicating by courseId so one course never counts twice. Returns Cache-Control: no-store.
+         */
+        get: operations["getChallengeEligibility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/challenges/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get restricted internal challenge tasks for an eligible wallet session.
+         * @description Enforces the exact same verified distinct-course PASS rule on direct requests. Returns 401 without a valid session, 404 for unknown challenge slugs before RPC, 403 CHALLENGE_LOCKED when fewer than requiredDistinctCourses are verified, and 503 when Devnet eligibility cannot be evaluated.
+         */
+        get: operations["getChallengeContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -429,9 +469,46 @@ export interface components {
             alreadyIssued: boolean;
             credential: components["schemas"]["CompletionCredential"];
         };
+        CountedCompletionCourse: {
+            courseId: components["schemas"]["Id"];
+            courseTitle: string;
+            policyAddress: components["schemas"]["PublicKey"];
+            commitmentAddress: components["schemas"]["PublicKey"];
+            finalizedAt: components["schemas"]["Timestamp"];
+        };
+        ChallengeEligibilityResponse: {
+            /** @constant */
+            challengeId: "solana-escrow-audit-challenge";
+            slug: components["schemas"]["CourseSlug"];
+            title: string;
+            requiredDistinctCourses: number;
+            qualifiedCount: number;
+            remainingRequired: number;
+            duplicateCompletionsExcluded: number;
+            eligible: boolean;
+            countedCourses: components["schemas"]["CountedCompletionCourse"][];
+            requirementMessage: string;
+        };
+        ChallengeTask: {
+            id: string;
+            number: string;
+            title: string;
+            duration: string;
+            brief: string;
+            deliverables: string[];
+        };
+        ChallengeContentResponse: {
+            /** @constant */
+            challengeId: "solana-escrow-audit-challenge";
+            slug: components["schemas"]["CourseSlug"];
+            title: string;
+            version: string;
+            summaryNote: string;
+            tasks: components["schemas"]["ChallengeTask"][];
+        };
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -579,6 +656,56 @@ export interface operations {
             403: components["responses"]["PrivateCourseError"];
             404: components["responses"]["PrivateCourseError"];
             409: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getChallengeEligibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reputation challenge eligibility and counted distinct completions. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeEligibilityResponse"];
+                };
+            };
+            401: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getChallengeContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["schemas"]["CourseSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restricted challenge tasks after server-side eligibility verification. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChallengeContentResponse"];
+                };
+            };
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
         };
     };
