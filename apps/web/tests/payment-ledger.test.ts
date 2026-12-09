@@ -9,7 +9,7 @@ const units = (whole: number) => BigInt(whole) * BigInt(1_000_000);
 test("synthetic scenarios conserve the course price, stake, and sponsor balance independently", () => {
   assert.deepEqual(
     paymentScenarios.map(({ outcome }) => outcome),
-    ["PASS", "FAIL", "WITHDRAW", "TIMEOUT"],
+    ["PASS", "PASS", "FAIL", "WITHDRAW", "TIMEOUT"],
   );
 
   for (const scenario of paymentScenarios) {
@@ -24,7 +24,7 @@ test("synthetic scenarios conserve the course price, stake, and sponsor balance 
     }
     assert.equal(result.opening, result.closing, scenario.outcome);
     assert.equal(result.postedBatches, 2);
-    if (scenario.outcome === "PASS") {
+    if (scenario.offer === "paid + cashback") {
       assert.equal(
         result.streams.coursePrice.closingByParty.creator,
         units(30),
@@ -34,22 +34,27 @@ test("synthetic scenarios conserve the course price, stake, and sponsor balance 
         units(5),
       );
       assert.equal(result.streams.stake.closing, zero);
+    } else if (scenario.outcome === "PASS") {
+      assert.equal(result.streams.coursePrice.closingByParty.creator, units(3));
+      assert.equal(result.streams.sponsorCashback.closingByParty.learner, units(1));
+      assert.equal(result.streams.stake.closingByParty.learner, units(20));
     } else if (scenario.outcome === "FAIL") {
-      assert.equal(result.streams.stake.closingByParty.learner, units(18));
-      assert.equal(result.streams.stake.closingByParty.reserve, units(2));
+      assert.equal(result.streams.coursePrice.closingByParty.creator, units(3));
+      assert.equal(result.streams.stake.closingByParty.learner, units(10));
+      assert.equal(result.streams.stake.closingByParty.reserve, units(10));
       assert.equal(
         result.streams.sponsorCashback.closingByParty.sponsor,
-        units(5),
+        units(1),
       );
     } else {
       assert.equal(
         result.streams.coursePrice.closingByParty.learner,
-        units(30),
+        units(3),
       );
       assert.equal(result.streams.stake.closingByParty.learner, units(20));
       assert.equal(
         result.streams.sponsorCashback.closingByParty.sponsor,
-        units(5),
+        units(1),
       );
     }
     assert.equal(ledger.post(scenario.resolve), "REPLAYED");

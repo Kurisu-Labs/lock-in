@@ -702,6 +702,20 @@ components:
               type: integer
               minimum: 1
               description: Time added to the learner's cutoff if the extension is used.
+        hybrid:
+          type: object
+          required: [price, cashback, creator, sponsor]
+          additionalProperties: false
+          description: Test USDC terms for a hybrid devnet cohort. The price is held until settlement and paid to the creator on PASS or FAIL, or returned to the learner on CANCELLED. Cashback is paid to the learner on PASS and returned to the sponsor otherwise.
+          properties:
+            price:
+              $ref: '#/components/schemas/Amount'
+            cashback:
+              $ref: '#/components/schemas/Amount'
+            creator:
+              $ref: '#/components/schemas/PublicKey'
+            sponsor:
+              $ref: '#/components/schemas/PublicKey'
     CohortBonusPoolSummary:
       type: object
       required:
@@ -851,6 +865,15 @@ components:
               description: Whether the active learner may extend before the current cutoff.
             usedAt:
               $ref: '#/components/schemas/NullableTimestamp'
+        payment:
+          type: object
+          required: [settledAt]
+          additionalProperties: false
+          description: Price and cashback settlement for a hybrid commitment, separate from stake settlement.
+          properties:
+            settledAt:
+              $ref: '#/components/schemas/NullableTimestamp'
+              description: Time when payment settled. Null while payment is pending.
       allOf:
         - if:
             properties:

@@ -19,6 +19,9 @@ import {
   deriveBonusPoolPda,
   deriveCommitmentExtensionPda,
   deriveEnrollmentPda,
+  deriveHybridOfferPda,
+  deriveHybridPolicyV2Pda,
+  deriveHybridReceiptPda,
   derivePolicyV2Pda,
   deriveSelfPacedPolicyV2Pda,
   deriveSelfPacedSchedulePda,
@@ -34,7 +37,7 @@ import {
 
 const schedule = { courseDurationSeconds: 1_209_600, extensionSeconds: 86_400 };
 
-test("Solana reads the clock and only reads a schedule for the self-paced v2 policy", async (t) => {
+test("Solana reads canonical v2 policy accounts and their configured schedule or offer", async (t) => {
   const { cohort, config } = createTestV2CohortAndConfig();
   assert(cohort.v2);
   const connection = new Connection(config.rpcUrl);
@@ -43,6 +46,7 @@ test("Solana reads the clock and only reads a schedule for the self-paced v2 pol
   const operator = new PublicKey(cohort.operator);
   const fixedPolicy = derivePolicyV2Pda(programId, operator, cohort.cohortId);
   const selfPacedPolicy = deriveSelfPacedPolicyV2Pda(programId, operator, cohort.cohortId);
+  const hybridPolicy = deriveHybridPolicyV2Pda(programId, operator, cohort.cohortId);
   const scheduleAddress = deriveSelfPacedSchedulePda(programId, selfPacedPolicy);
   const accounts = new Map<string, AccountInfo<Buffer>>();
   const accountInfo = (data: Buffer, owner = programId) => ({
@@ -85,7 +89,7 @@ test("Solana reads the clock and only reads a schedule for the self-paced v2 pol
     count: cohort.enrolledCount,
     paused: false,
   });
-  for (const address of [fixedPolicy, selfPacedPolicy]) {
+  for (const address of [fixedPolicy, selfPacedPolicy, hybridPolicy]) {
     const pool = await program.coder.accounts.encode("cohortBonusPool", {
       policy: address,
       status: { open: {} },
@@ -115,6 +119,7 @@ test("Solana reads the clock and only reads a schedule for the self-paced v2 pol
   const fixed = await chain.getCohort(fixedPolicy.toBase58());
   assert(fixed);
   assert.equal(fixed.selfPaced, undefined);
+  assert.equal(fixed.hybrid, undefined);
   assert.equal(read.mock.callCount(), 3);
 
   const publishedConfig = { ...config, cohortAddress: selfPacedPolicy.toBase58() };
@@ -142,6 +147,44 @@ test("Solana reads the clock and only reads a schedule for the self-paced v2 pol
   assert.deepEqual(published.data.cohort.selfPaced, schedule);
   assert.equal(published.data.cohort.bonusPool?.status, "OPEN");
 
+  const hybridConfig = { ...config, cohortAddress: hybridPolicy.toBase58() };
+  const offerAddress = deriveHybridOfferPda(programId, hybridPolicy).toBase58();
+  assert.equal((await getPublishedCourse(chain, hybridConfig)).status, 503);
+  const offerFields = {
+    creator: operator,
+    sponsor: new PublicKey(cohort.v2.reserve),
+    price: new BN(15_000_000),
+    cashback: new BN(5_000_000),
+    unusedCashbackReclaimed: false,
+  };
+  const offer = await program.coder.accounts.encode("hybridOffer", {
+    ...offerFields,
+    policy: hybridPolicy,
+  });
+  accounts.set(offerAddress, accountInfo(offer, SystemProgram.programId));
+  assert.equal((await getPublishedCourse(chain, hybridConfig)).status, 503);
+  const unrelatedOffer = await program.coder.accounts.encode("hybridOffer", {
+    ...offerFields,
+    policy: fixedPolicy,
+  });
+  accounts.set(offerAddress, accountInfo(unrelatedOffer));
+  assert.equal((await getPublishedCourse(chain, hybridConfig)).status, 503);
+  accounts.set(offerAddress, accountInfo(offer));
+  accounts.set(hybridConfig.cohortAddress, accountInfo(policy, SystemProgram.programId));
+  assert.equal((await getPublishedCourse(chain, hybridConfig)).status, 503);
+  accounts.set(hybridConfig.cohortAddress, accountInfo(policy));
+  const publishedHybrid = await getPublishedCourse(chain, hybridConfig);
+  assert(publishedHybrid.ok);
+  assertMatchesOpenApiSchema("Course", publishedHybrid.data);
+  assert.deepEqual(publishedHybrid.data.cohort.hybrid, {
+    price: "15000000",
+    cashback: "5000000",
+    creator: offerFields.creator.toBase58(),
+    sponsor: offerFields.sponsor.toBase58(),
+  });
+  assert.deepEqual(publishedHybrid.data.cohort.openingPreview, published.data.cohort.openingPreview);
+  assert.equal(publishedHybrid.data.cohort.selfPaced, undefined);
+
   const learner = createTestWallet();
   const commitment = new PublicKey(createActiveCommitment(cohort, learner.address).address);
   const receiptAddress = deriveCommitmentExtensionPda(programId, commitment);
@@ -155,6 +198,29 @@ test("Solana reads the clock and only reads a schedule for the self-paced v2 pol
   await assert.rejects(chain.getCommitmentExtension(commitment.toBase58()), ChainUnavailableError);
   accounts.set(receiptAddress.toBase58(), accountInfo(receipt));
   assert.deepEqual(await chain.getCommitmentExtension(commitment.toBase58()), { usedAt });
+
+  const hybridReceiptAddress = deriveHybridReceiptPda(programId, commitment).toBase58();
+  assert.equal(await chain.getHybridReceipt(commitment.toBase58()), null);
+  const pendingReceipt = await program.coder.accounts.encode("hybridReceipt", {
+    commitment,
+    settledAt: null,
+  });
+  accounts.set(hybridReceiptAddress, accountInfo(pendingReceipt, SystemProgram.programId));
+  await assert.rejects(chain.getHybridReceipt(commitment.toBase58()), ChainUnavailableError);
+  const unrelatedReceipt = await program.coder.accounts.encode("hybridReceipt", {
+    commitment: learner.publicKey,
+    settledAt: null,
+  });
+  accounts.set(hybridReceiptAddress, accountInfo(unrelatedReceipt));
+  await assert.rejects(chain.getHybridReceipt(commitment.toBase58()), ChainUnavailableError);
+  accounts.set(hybridReceiptAddress, accountInfo(pendingReceipt));
+  assert.deepEqual(await chain.getHybridReceipt(commitment.toBase58()), { settledAt: null });
+  const settledReceipt = await program.coder.accounts.encode("hybridReceipt", {
+    commitment,
+    settledAt: new BN(usedAt),
+  });
+  accounts.set(hybridReceiptAddress, accountInfo(settledReceipt));
+  assert.deepEqual(await chain.getHybridReceipt(commitment.toBase58()), { settledAt: usedAt });
 
   await assert.rejects(chain.getChainUnixTime(true), ChainUnavailableError);
   const clockData = Buffer.alloc(40);

@@ -8,6 +8,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import anchor from "@anchor-lang/core";
 import { verifyBonusPoolV2 } from "./bonus-pool.mjs";
+import { verifyHybridV2 } from "./hybrid.mjs";
 import { verifySelfPacedV2 } from "./self-paced.mjs";
 import {
 	closeAccount,
@@ -68,6 +69,11 @@ test("Legacy and v2 escrow work on the same local validator", async (t) => {
 		commitment: "confirmed",
 	});
 	const program = new Program(idl, provider);
+	assert.equal(
+		typeof program.methods.initializeHybridCohortV2,
+		"function",
+		"The program must expose hybrid cohort initialization",
+	);
 	assert.equal(
 		typeof program.methods.initializeCohort,
 		"function",
@@ -663,6 +669,19 @@ test("Legacy and v2 escrow work on the same local validator", async (t) => {
 		"Self-paced funding uses chain time and allows one extension before settlement",
 		() =>
 			verifySelfPacedV2({
+				connection,
+				provider,
+				program,
+				payer,
+				mint,
+				verifier,
+				reviewer,
+			}),
+	);
+	await t.test(
+		"Hybrid settles price and sponsored cashback alongside the existing stake lifecycle",
+		() =>
+			verifyHybridV2({
 				connection,
 				provider,
 				program,

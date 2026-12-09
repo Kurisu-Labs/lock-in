@@ -43,6 +43,7 @@ export default function DashboardPage() {
     extendSelfPacedDeadline,
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
+    settleHybridPayment,
     simulateFinalizeBonusPool,
     simulateClaimBonus,
     simulateTimeoutRefund,
@@ -530,8 +531,9 @@ export default function DashboardPage() {
                         </div>
                       )}
                       <p className="prose">
-                        Refunds are sent automatically. You can also claim yours right now directly
-                        from here.
+                        {cohort.hybrid
+                          ? "Your stake and course payment can now be settled."
+                          : "Refunds are sent automatically. You can also claim yours right now directly from here."}
                       </p>
                       <div className="action-row">
                         <button
@@ -540,7 +542,7 @@ export default function DashboardPage() {
                           onClick={simulateClaimSettlement}
                           disabled={isBusy}
                         >
-                          {isBusy ? (txPhase ?? "Sending refund...") : "Claim your refund"}
+                          {isBusy ? (txPhase ?? "Sending refund...") : cohort.hybrid ? "Settle stake and course payment" : "Claim your refund"}
                         </button>
                         {finalized.outcome === "PASS" && (
                           <Link href={`/verify/${finalized.address}`} className="btn btn-secondary">
@@ -744,6 +746,16 @@ export default function DashboardPage() {
                       )}
 
                       <div className="action-row">
+                        {cohort.hybrid && commitment.payment?.settledAt === null && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={settleHybridPayment}
+                            disabled={isBusy}
+                          >
+                            {isBusy ? (txPhase ?? "Settling payment…") : "Settle course payment"}
+                          </button>
+                        )}
                         {isSettledPass && (
                           <Link href={`/verify/${finalized.address}`} className="btn btn-primary">
                             View pass proof
@@ -781,6 +793,28 @@ export default function DashboardPage() {
                   </div>
 
                   <dl className="kv-list">
+                    {cohort.hybrid && (
+                      <>
+                        <div className="kv-row">
+                          <dt>Course price</dt>
+                          <dd>
+                            <span className="money">{formatUsdcAmount(cohort.hybrid.price, cohort.decimals)}</span>
+                            {" "}Test USDC · {commitment.payment?.settledAt
+                              ? finalized?.outcome === "CANCELLED" ? "Returned" : "Paid to creator"
+                              : "Held"}
+                          </dd>
+                        </div>
+                        <div className="kv-row">
+                          <dt>Sponsor cashback</dt>
+                          <dd>
+                            <span className="money">{formatUsdcAmount(cohort.hybrid.cashback, cohort.decimals)}</span>
+                            {" "}Test USDC · {commitment.payment?.settledAt
+                              ? finalized?.outcome === "PASS" ? "Paid to you" : "Returned to sponsor"
+                              : "Reserved"}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                     <div className="kv-row">
                       <dt>Your deposit</dt>
                       <dd className="money">

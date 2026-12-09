@@ -150,25 +150,28 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 - [x] Tampilkan mana yang sudah dihitung, apa yang masih dibutuhkan, dan langkah masuk challenge bagi wallet yang memenuhi syarat.
 - [x] Demo satu wallet yang memenuhi syarat dan satu yang belum memenuhi. Verifikasi akses langsung ke challenge memakai aturan server yang sama.
 
-## Sprint 6 — Simulasi paid + cashback dan hybrid
+## Sprint 6 — Paid + cashback and Hybrid
 
-### B6-01 — Sepakati alur dana per mode
+The approved Hybrid Devnet scope for B6-01 through B6-03 is implemented. See the
+[runbook and finalized results](lock-in-hybrid-devnet.md) and the
+[local reconciliation examples](lock-in-sprint-6-payment-ledger.md). PB-01
+remains on hold for the broader product payment policy.
 
-**Rakha + Arya · Backlog.** Menunggu putusan terkait dana dari PB-01.
+### B6-01 — Define payment flows
 
-- [ ] Tulis tabel arus dana untuk PASS, FAIL final, mundur, banding, dan timeout. Bedakan harga course untuk creator, saldo sponsor untuk cashback, stake learner, refund pembelian, dan reserve.
-- [ ] Sepakati sumber dan tujuan setiap perpindahan, siapa yang menanggung biaya, serta apa yang terjadi jika sponsor batal atau anggaran tidak cukup. Pilih satu angka simulasi dan hasil yang diharapkan per skenario.
+**Rakha · Implemented for Hybrid Devnet.** The Test USDC rules define the
+creator payment, sponsor prefund, stake, refund, and cancellation. Hybrid uses
+the v2 withdrawal, appeal, and reserve rules. Paid + cashback without stake
+remains a synthetic comparison until PB-01.
 
-### B6-02 — Simulator saldo dan rekonsiliasi
+### B6-02 — Reconcile balances
 
-**Rakha · Backlog.** Menunggu B6-01 disetujui.
+**Rakha · Implemented.** The local ledger reconciles each funding stream and
+tests replay. The validator covers PASS, final FAIL, and timeout cancellation.
+The Devnet run reconciles PASS and timeout cancellation with two wallets.
 
-- [ ] Buat fixture dan simulator lokal untuk paid + cashback. Tambahkan kasus hybrid menggunakan stake terpisah setelah model pertama seimbang.
-- [ ] Uji konservasi saldo per sumber dana, retry tanpa pembayaran ganda, serta hasil PASS, FAIL, mundur, dan timeout sesuai keputusan B6-01.
+### B6-03 — Show checkout and settlement terms
 
-### B6-03 — Pratinjau aturan dan rekomendasi mode
-
-**Arya · Backlog.** Mock mulai setelah B6-01. Demo menunggu hasil B6-02.
-
-- [ ] Sajikan harga, deposit, kondisi refund, dan cashback dengan contoh saldo. Cocokkan angka yang tampil dengan fixture rekonsiliasi.
-- [ ] Catat satu mode yang layak dibahas lebih lanjut, asumsi biaya yang belum diuji, dan bukti tambahan yang dibutuhkan. Jika aturan dana tetap terbuka, tandai keputusan mode tertunda.
+**Rakha · Implemented for Hybrid Devnet.** Checkout shows the price, stake,
+cashback, and refund terms. My Progress shows how the course price and
+cashback settled. The broader choice of payment mode and costs follows PB-01.

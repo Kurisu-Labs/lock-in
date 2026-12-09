@@ -352,6 +352,13 @@ export interface components {
                 /** @description Time added to the learner's cutoff if the extension is used. */
                 extensionSeconds: number;
             };
+            /** @description Test USDC terms for a hybrid devnet cohort. The price is held until settlement and paid to the creator on PASS or FAIL, or returned to the learner on CANCELLED. Cashback is paid to the learner on PASS and returned to the sponsor otherwise. */
+            hybrid?: {
+                price: components["schemas"]["Amount"];
+                cashback: components["schemas"]["Amount"];
+                creator: components["schemas"]["PublicKey"];
+                sponsor: components["schemas"]["PublicKey"];
+            };
         };
         CohortBonusPoolSummary: {
             poolAddress: components["schemas"]["PublicKey"];
@@ -421,6 +428,11 @@ export interface components {
                 /** @description Whether the active learner may extend before the current cutoff. */
                 canExtend: boolean;
                 usedAt: components["schemas"]["NullableTimestamp"];
+            };
+            /** @description Price and cashback settlement for a hybrid commitment, separate from stake settlement. */
+            payment?: {
+                /** @description Time when payment settled. Null while payment is pending. */
+                settledAt: components["schemas"]["NullableTimestamp"];
             };
         } & (unknown & unknown & unknown & unknown);
         NullableTimestamp: components["schemas"]["Timestamp"] | null;

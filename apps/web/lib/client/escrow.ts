@@ -123,20 +123,33 @@ export async function buildOpenCommitmentTransaction(
 ): Promise<Transaction> {
   const learner = new PublicKey(learnerAddress);
   const pdas = deriveClientPdas(cohort, learner);
-  const principal = BigInt(cohort.openingPreview.principal);
+  const total = BigInt(cohort.openingPreview.principal) + BigInt(cohort.hybrid?.price ?? "0");
 
   const balanceRes = await connection
     .getTokenAccountBalance(pdas.learnerToken, "confirmed")
     .catch(() => null);
   const available = balanceRes ? BigInt(balanceRes.value.amount) : BigInt(0);
-  if (available < principal) {
-    const needed = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
+  if (available < total) {
+    const needed = formatUsdcAmount(total.toString(), cohort.decimals);
     throw new Error(
       `Your Devnet wallet needs at least ${needed} Test USDC before locking this deposit.`,
     );
   }
 
   const schedule = cohort.selfPaced ? deriveSelfPacedSchedule(pdas.programId, pdas.policy) : null;
+  const hybrid = cohort.hybrid ? deriveHybridClientAccounts(pdas.programId, pdas.policy, pdas.commitment) : null;
+  if (schedule && hybrid) throw new Error("Choose a single class mode.");
+  const modeAccounts = hybrid
+    ? [
+        { pubkey: hybrid.offer, isSigner: false, isWritable: false },
+        { pubkey: hybrid.purchaseVault, isSigner: false, isWritable: true },
+        { pubkey: hybrid.receipt, isSigner: false, isWritable: true },
+      ]
+    : schedule ? [{ pubkey: schedule, isSigner: false, isWritable: false }] : [];
+  let instructionName = isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment";
+  if (schedule) instructionName = "open_self_paced_commitment_v2";
+  if (hybrid) instructionName = "open_hybrid_commitment_v2";
+
   const instruction = new TransactionInstruction({
     programId: pdas.programId,
     keys: [
@@ -150,13 +163,9 @@ export async function buildOpenCommitmentTransaction(
       { pubkey: pdas.vault, isSigner: false, isWritable: true },
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      ...(schedule ? [{ pubkey: schedule, isSigner: false, isWritable: false }] : []),
+      ...modeAccounts,
     ],
-    data: Buffer.from(
-      getIdlDiscriminator(
-        schedule ? "open_self_paced_commitment_v2" : isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment",
-      ),
-    ),
+    data: Buffer.from(getIdlDiscriminator(instructionName)),
   });
 
   return new Transaction().add(instruction);
@@ -278,6 +287,77 @@ export function buildCancelTimedOutTransaction(
   return new Transaction().add(instruction);
 }
 
+function deriveHybridClientAccounts(programId: PublicKey, policy: PublicKey, commitment: PublicKey) {
+  const derive = (seed: string, parent: PublicKey) =>
+    PublicKey.findProgramAddressSync([seedBytes(seed), parent.toBytes()], programId)[0];
+  const offer = derive("hybrid_offer", policy);
+  return {
+    offer,
+    purchaseVault: derive("hybrid_purchase_vault", offer),
+    cashbackVault: derive("hybrid_cashback_vault", offer),
+    receipt: derive("hybrid_receipt", commitment),
+  };
+}
+
+export function buildHybridPaymentSettlementTransaction(
+  cohort: Pick<Cohort, "programId" | "testMint" | "cohortAddress"> & {
+    hybrid?: Pick<NonNullable<Cohort["hybrid"]>, "creator" | "sponsor">;
+  },
+  learnerAddress: string,
+  payerAddress: string,
+  ensureLearnerToken = true,
+): Transaction {
+  if (!cohort.hybrid) throw new Error("This class does not use a Hybrid payment.");
+  const programId = new PublicKey(cohort.programId);
+  const policy = new PublicKey(cohort.cohortAddress);
+  const mint = new PublicKey(cohort.testMint);
+  const learner = new PublicKey(learnerAddress);
+  const payer = new PublicKey(payerAddress);
+  const creator = new PublicKey(cohort.hybrid.creator);
+  const sponsor = new PublicKey(cohort.hybrid.sponsor);
+  const commitment = PublicKey.findProgramAddressSync(
+    [seedBytes("commitment"), policy.toBytes(), learner.toBytes()],
+    programId,
+  )[0];
+  const hybrid = deriveHybridClientAccounts(programId, policy, commitment);
+  const learnerToken = getAssociatedTokenAddressSync(mint, learner);
+  const creatorToken = getAssociatedTokenAddressSync(mint, creator, true);
+  const sponsorToken = getAssociatedTokenAddressSync(mint, sponsor, true);
+  const destinations = new Map([
+    [creatorToken.toBase58(), { owner: creator, ata: creatorToken }],
+    [sponsorToken.toBase58(), { owner: sponsor, ata: sponsorToken }],
+  ]);
+  if (ensureLearnerToken) {
+    destinations.set(learnerToken.toBase58(), { owner: learner, ata: learnerToken });
+  } else {
+    destinations.delete(learnerToken.toBase58());
+  }
+  const tx = new Transaction();
+  for (const { owner, ata } of destinations.values()) {
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, ata, owner, mint));
+  }
+  return tx.add(
+    new TransactionInstruction({
+      programId,
+      keys: [
+        { pubkey: policy, isSigner: false, isWritable: false },
+        { pubkey: commitment, isSigner: false, isWritable: false },
+        { pubkey: hybrid.offer, isSigner: false, isWritable: false },
+        { pubkey: hybrid.receipt, isSigner: false, isWritable: true },
+        { pubkey: mint, isSigner: false, isWritable: false },
+        { pubkey: hybrid.purchaseVault, isSigner: false, isWritable: true },
+        { pubkey: hybrid.cashbackVault, isSigner: false, isWritable: true },
+        { pubkey: learner, isSigner: false, isWritable: false },
+        { pubkey: learnerToken, isSigner: false, isWritable: true },
+        { pubkey: creatorToken, isSigner: false, isWritable: true },
+        { pubkey: sponsorToken, isSigner: false, isWritable: true },
+        { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      ],
+      data: Buffer.from(getIdlDiscriminator("settle_hybrid_payment_v2")),
+    }),
+  );
+}
+
 export function buildSettleCommitmentTransaction(
   cohort: Cohort,
   learnerAddress: string,
@@ -319,6 +399,9 @@ export function buildSettleCommitmentTransaction(
         data: Buffer.from(getIdlDiscriminator("settle_commitment_v2")),
       }),
     );
+    if (cohort.hybrid) {
+      tx.add(...buildHybridPaymentSettlementTransaction(cohort, learnerAddress, payerAddress, false).instructions);
+    }
     return tx;
   }
 
