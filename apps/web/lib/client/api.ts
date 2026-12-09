@@ -133,6 +133,50 @@ export async function apiGetMyCommitment(): Promise<
   }
 }
 
+export async function apiGetLearningPath(): Promise<
+  ApiResponse<components["schemas"]["LearningPathResponse"]>
+> {
+  try {
+    const res = await fetch("/v1/learning-path", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    return parseJsonResponse<components["schemas"]["LearningPathResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Course progress is temporarily unavailable.",
+      },
+    };
+  }
+}
+
+export async function apiGetCourseLab(
+  slug: string,
+): Promise<ApiResponse<components["schemas"]["CourseLabResponse"]>> {
+  try {
+    const res = await fetch(`/v1/courses/${encodeURIComponent(slug)}/lab`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    return parseJsonResponse<components["schemas"]["CourseLabResponse"]>(res);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: {
+        code: "TEMPORARILY_UNAVAILABLE",
+        message: "Lab access is temporarily unavailable.",
+      },
+    };
+  }
+}
+
 export async function apiSubmitWork(
   idempotencyKey: string,
   body: components["schemas"]["SubmissionRequest"],

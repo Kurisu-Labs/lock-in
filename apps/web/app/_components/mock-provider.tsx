@@ -2,12 +2,13 @@
 
 import { PublicKey } from "@solana/web3.js";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiCreateChallenge,
   apiCreateSession,
   apiDeleteSession,
   apiGetCourse,
+  apiGetLearningPath,
   apiGetMyCommitment,
   apiSubmitWork,
 } from "../../lib/client/api";
@@ -27,7 +28,13 @@ import {
   extractWalletErrorMessage,
   sendAndConfirmWithPhantom,
   signUtf8MessageWithPhantom,
+  subscribePhantomAccountChange,
 } from "../../lib/client/phantom";
+import {
+  type LearningPathAccessState,
+  deriveLearningPathAccessFromScenario,
+  mapLearningPathApiResponse,
+} from "../../lib/learning-path";
 import {
   COURSE_DATA,
   MOCK_WALLET_ADDRESS,
@@ -55,6 +62,9 @@ interface MockContextValue {
   course: Course;
   scenarioId: ScenarioId;
   scenario: ScenarioDefinition;
+  learningPathAccess: LearningPathAccessState;
+  learningPathLoading: boolean;
+  sessionRevision: number;
   submissionMockMode: SubmissionMockMode;
   isLoading: boolean;
   isBusy: boolean;
@@ -88,6 +98,7 @@ interface MockContextValue {
   simulateClaimBonus: () => void;
   simulateTimeoutRefund: () => void;
   simulateRetrySync: () => void;
+  refreshLearningPath: () => void;
   setLastReceipt: (receipt: SubmissionReceipt | null) => void;
   submitWork: (params: {
     idempotencyKey: string;
@@ -109,6 +120,12 @@ const LIVE_UNAUTHENTICATED_SCENARIO: ScenarioDefinition = {
   error: { code: "UNAUTHENTICATED", message: "Sign in with your wallet." },
 };
 
+const LIVE_UNAUTHENTICATED_PATH: LearningPathAccessState = {
+  kind: "unauthenticated",
+  status: 401,
+  message: "Sign in with your wallet.",
+};
+
 export function MockProvider({ children }: { children: ReactNode }) {
   const [course, setCourse] = useState<Course>(COURSE_DATA);
   const [scenarioId, setScenarioIdState] = useState<ScenarioId>(
@@ -117,6 +134,11 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const [liveScenario, setLiveScenario] = useState<ScenarioDefinition>(
     LIVE_UNAUTHENTICATED_SCENARIO,
   );
+  const [liveLearningPath, setLiveLearningPath] = useState<LearningPathAccessState>(
+    LIVE_UNAUTHENTICATED_PATH,
+  );
+  const [learningPathLoading, setLearningPathLoading] = useState(APP_MODE === "live");
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [submissionMockMode, setSubmissionMockMode] = useState<SubmissionMockMode>("accepted");
   const [isLoading, setIsLoading] = useState(APP_MODE === "live");
   const [isBusy, setIsBusy] = useState(false);
@@ -132,6 +154,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const [lastTxSignature, setLastTxSignature] = useState<string | null>(null);
 
   const timersRef = useRef<number[]>([]);
+  const liveRequestIdRef = useRef(0);
+  const activeLiveWalletRef = useRef<string | null>(null);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -150,12 +174,17 @@ export function MockProvider({ children }: { children: ReactNode }) {
 
   const refreshLiveState = useCallback(async () => {
     if (APP_MODE !== "live") return;
+    const requestId = ++liveRequestIdRef.current;
     setIsLoading(true);
+    setLearningPathLoading(true);
     try {
-      const [courseRes, commitmentRes] = await Promise.all([
+      const [courseRes, commitmentRes, learningPathRes] = await Promise.all([
         apiGetCourse(),
         apiGetMyCommitment(),
+        apiGetLearningPath(),
       ]);
+
+      if (requestId !== liveRequestIdRef.current) return;
 
       if (courseRes.ok) {
         setCourse(courseRes.data);
@@ -163,6 +192,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       }
 
       if (commitmentRes.ok) {
+        activeLiveWalletRef.current = commitmentRes.data.wallet;
         setLiveScenario({
           id: commitmentRes.data.commitment ? "active" : "eligible",
           label: "Live Devnet",
@@ -171,6 +201,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
           data: commitmentRes.data,
         });
       } else if (commitmentRes.status === 401) {
+        activeLiveWalletRef.current = null;
         setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
       } else {
         setLiveScenario({
@@ -181,8 +212,14 @@ export function MockProvider({ children }: { children: ReactNode }) {
           error: commitmentRes.error,
         });
       }
+
+      setLiveLearningPath(mapLearningPathApiResponse(learningPathRes));
+      setSessionRevision((prev) => prev + 1);
     } finally {
-      setIsLoading(false);
+      if (requestId === liveRequestIdRef.current) {
+        setIsLoading(false);
+        setLearningPathLoading(false);
+      }
     }
   }, []);
 
@@ -191,6 +228,34 @@ export function MockProvider({ children }: { children: ReactNode }) {
     setTheme(current === "dark" ? "dark" : "light");
     if (APP_MODE === "live") {
       void refreshLiveState();
+      const unsubscribePhantom = subscribePhantomAccountChange((nextWallet) => {
+        const currentWallet = activeLiveWalletRef.current;
+        if (!currentWallet || nextWallet === currentWallet) return;
+
+        liveRequestIdRef.current += 1;
+        activeLiveWalletRef.current = null;
+        setIsLoading(false);
+        setLearningPathLoading(false);
+        setLockedJustNow(false);
+        setWrongNetwork(false);
+        setCompletedModules([]);
+        setLastReceipt(null);
+        setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
+        setLiveLearningPath({
+          kind: "unauthenticated",
+          status: 401,
+          message: nextWallet
+            ? "Active wallet changed in Phantom. Sign in with the new wallet to verify access."
+            : "Wallet disconnected. Sign in with your wallet to verify access.",
+        });
+        setSessionRevision((prev) => prev + 1);
+        void apiDeleteSession();
+      });
+
+      return () => {
+        unsubscribePhantom();
+        clearTimers();
+      };
     }
     return () => clearTimers();
   }, [clearTimers, refreshLiveState]);
@@ -243,6 +308,13 @@ export function MockProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const scenario = APP_MODE === "live" ? liveScenario : getScenario(scenarioId);
+  const learningPathAccess = useMemo(
+    () =>
+      APP_MODE === "live"
+        ? liveLearningPath
+        : deriveLearningPathAccessFromScenario(scenario),
+    [liveLearningPath, scenario],
+  );
 
   const simulateSignIn = useCallback(() => {
     setActionError(null);
@@ -268,6 +340,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
             throw new Error(sessionRes.error.message);
           }
 
+          activeLiveWalletRef.current = sessionRes.data.wallet;
           setWrongNetwork(false);
           setActiveModal(null);
           await refreshLiveState();
@@ -295,13 +368,20 @@ export function MockProvider({ children }: { children: ReactNode }) {
     setActionError(null);
     if (APP_MODE === "live") {
       void (async () => {
+        liveRequestIdRef.current += 1;
         setIsBusy(true);
         try {
           await apiDeleteSession();
+          activeLiveWalletRef.current = null;
+          setIsLoading(false);
+          setLearningPathLoading(false);
           setLockedJustNow(false);
           setWrongNetwork(false);
+          setCompletedModules([]);
           setLastReceipt(null);
           setLiveScenario(LIVE_UNAUTHENTICATED_SCENARIO);
+          setLiveLearningPath(LIVE_UNAUTHENTICATED_PATH);
+          setSessionRevision((prev) => prev + 1);
         } finally {
           setIsBusy(false);
         }
@@ -516,8 +596,13 @@ export function MockProvider({ children }: { children: ReactNode }) {
     schedule(() => {
       setIsLoading(false);
       setScenarioIdState((prev) => (prev === "chainUnavailable" ? "active" : prev));
+      setSessionRevision((prev) => prev + 1);
     }, 380);
   }, [clearTimers, refreshLiveState, schedule]);
+
+  const refreshLearningPath = useCallback(() => {
+    simulateRetrySync();
+  }, [simulateRetrySync]);
 
   const submitWork = useCallback(
     async (params: {
@@ -576,6 +661,9 @@ export function MockProvider({ children }: { children: ReactNode }) {
         course,
         scenarioId,
         scenario,
+        learningPathAccess,
+        learningPathLoading: APP_MODE === "live" ? learningPathLoading : isLoading,
+        sessionRevision,
         submissionMockMode,
         isLoading,
         isBusy,
@@ -609,6 +697,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
         simulateClaimBonus,
         simulateTimeoutRefund,
         simulateRetrySync,
+        refreshLearningPath,
         setLastReceipt,
         submitWork,
       }}

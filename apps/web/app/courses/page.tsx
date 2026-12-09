@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { formatUsdcAmount } from "../../lib/format";
 import {
   COURSE_2_PUBLIC_SUMMARY,
   LEARNING_PATH_DESCRIPTION,
   LEARNING_PATH_TITLE,
   LEARNING_PATH_URL,
-  deriveLearningPathAccessFromScenario,
   isCourse2Accessible,
 } from "../../lib/learning-path";
 import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES } from "../../lib/policy";
@@ -18,7 +16,14 @@ import { useMockApp } from "../_components/mock-provider";
 import { DeadlineValue } from "../_components/ui-primitives";
 
 export default function CoursesCatalogPage() {
-  const { mode, course: liveCourse, scenario, enrollmentPaused } = useMockApp();
+  const {
+    mode,
+    course: liveCourse,
+    scenario,
+    learningPathAccess: pathAccess,
+    learningPathLoading,
+    enrollmentPaused,
+  } = useMockApp();
   const activeCommitment = scenario.data?.commitment ?? null;
   const catalogItems =
     mode === "live"
@@ -27,11 +32,7 @@ export default function CoursesCatalogPage() {
         )
       : PUBLISHED_COURSES;
 
-  const pathAccess = useMemo(
-    () => (mode === "mock" ? deriveLearningPathAccessFromScenario(scenario) : null),
-    [mode, scenario],
-  );
-  const course2Unlocked = pathAccess !== null && isCourse2Accessible(pathAccess);
+  const course2Unlocked = !learningPathLoading && isCourse2Accessible(pathAccess);
 
   return (
     <>
@@ -126,25 +127,25 @@ export default function CoursesCatalogPage() {
             <div className="stack-sm">
               <div className="path-step-header">
                 <span className="path-step-pill">Step 02</span>
-                {pathAccess?.kind === "unauthenticated" && (
+                {!learningPathLoading && pathAccess.kind === "unauthenticated" && (
                   <span className="status-badge status-badge-neutral">
                     <LockIcon width={14} height={14} />
                     <span>Sign in required</span>
                   </span>
                 )}
-                {pathAccess?.kind === "unavailable" && (
+                {!learningPathLoading && pathAccess.kind === "unavailable" && (
                   <span className="status-badge status-badge-danger">
                     <AlertIcon width={14} height={14} />
                     <span>Status unavailable</span>
                   </span>
                 )}
-                {pathAccess?.kind === "ready" && !course2Unlocked && (
+                {!learningPathLoading && pathAccess.kind === "ready" && !course2Unlocked && (
                   <span className="status-badge status-badge-neutral">
                     <LockIcon width={14} height={14} />
                     <span>Locked</span>
                   </span>
                 )}
-                {pathAccess?.kind === "ready" && course2Unlocked && (
+                {!learningPathLoading && pathAccess.kind === "ready" && course2Unlocked && (
                   <span className="status-badge status-badge-info">
                     <UnlockIcon width={14} height={14} />
                     <span>Available</span>
@@ -178,11 +179,15 @@ export default function CoursesCatalogPage() {
                 <div className="kv-row">
                   <dt>Access</dt>
                   <dd>
-                    {pathAccess
-                      ? course2Unlocked
-                        ? "Unlocked for your wallet"
-                        : "Requires a confirmed PASS"
-                      : "Preview"}
+                    {learningPathLoading
+                      ? "Checking status..."
+                      : pathAccess.kind === "unauthenticated"
+                        ? "Sign in to check"
+                        : pathAccess.kind === "unavailable"
+                          ? "Check unavailable"
+                          : course2Unlocked
+                            ? "Unlocked for your wallet"
+                            : "Requires a confirmed PASS"}
                   </dd>
                 </div>
               </dl>

@@ -1,19 +1,12 @@
+import { type ApiResponse, apiGetCourseLab } from "./client/api";
+import type { components } from "./generated/phase-a";
 import { COURSE_DATA, DEFAULT_COURSE_SLUG, type ScenarioDefinition, isFinalOrSettled } from "./policy";
 
-// Proposed Sprint 1 contract types (to be aligned with B1-01 OpenAPI types in B1-04).
-export type LearningPathStepStatus = "AVAILABLE" | "LOCKED" | "PASSED";
-
-export interface LearningPathStep {
-  courseId: string;
-  slug: string;
-  title: string;
-  status: LearningPathStepStatus;
-}
-
-export interface LearningPathResponse {
-  pathId: string;
-  steps: readonly LearningPathStep[];
-}
+export type LearningPathStep = components["schemas"]["LearningPathStep"];
+export type LearningPathStepStatus = LearningPathStep["status"];
+export type LearningPathResponse = components["schemas"]["LearningPathResponse"];
+export type RestrictedLabExercise = components["schemas"]["CourseLabExercise"];
+export type RestrictedTransactionLabPayload = components["schemas"]["CourseLabResponse"];
 
 export type LearningPathAccessState =
   | {
@@ -31,25 +24,6 @@ export type LearningPathAccessState =
       status: 200;
       path: LearningPathResponse;
     };
-
-export interface RestrictedLabExercise {
-  id: string;
-  number: string;
-  title: string;
-  duration: string;
-  objective: string;
-  steps: readonly string[];
-  commandSnippet: string;
-  verificationChecklist: readonly string[];
-}
-
-export interface RestrictedTransactionLabPayload {
-  courseId: string;
-  slug: string;
-  labVersion: string;
-  summaryNote: string;
-  exercises: readonly RestrictedLabExercise[];
-}
 
 export interface Course2PublicOutlineItem {
   number: string;
@@ -81,7 +55,6 @@ export const LEARNING_PATH_DESCRIPTION =
 export const LEARNING_PATH_URL = `/paths/${LEARNING_PATH_ID}`;
 
 export const COURSE_2_SLUG = "solana-transaction-lab";
-// Provisional stable UUID for mock/fixture alignment until B1-01 freezes the OpenAPI registry.
 export const COURSE_2_ID = "8f4b2b10-5c73-4f16-9d42-3a8e1b02c102";
 
 export const COURSE_2_PUBLIC_SUMMARY: GatedCoursePublicSummary = {
@@ -236,6 +209,32 @@ export function deriveLearningPathAccessFromScenario(
   };
 }
 
+export function mapLearningPathApiResponse(
+  response: ApiResponse<LearningPathResponse>,
+): LearningPathAccessState {
+  if (response.ok) {
+    return {
+      kind: "ready",
+      status: 200,
+      path: response.data,
+    };
+  }
+
+  if (response.status === 401) {
+    return {
+      kind: "unauthenticated",
+      status: 401,
+      message: response.error.message || "Sign in with your wallet.",
+    };
+  }
+
+  return {
+    kind: "unavailable",
+    status: 503,
+    message: response.error.message || "Course progress is temporarily unavailable.",
+  };
+}
+
 export function getCourse2Step(
   access: LearningPathAccessState,
 ): LearningPathStep | null {
@@ -279,7 +278,48 @@ export function describeLockedReason(scenario: ScenarioDefinition): string {
 
 export type RestrictedLabLoadResult =
   | { ok: true; payload: RestrictedTransactionLabPayload }
-  | { ok: false; status: 401 | 403 | 503; message: string };
+  | { ok: false; status: 401 | 403 | 404 | 503; message: string };
+
+export function mapCourseLabApiResponse(
+  response: ApiResponse<RestrictedTransactionLabPayload>,
+): RestrictedLabLoadResult {
+  if (response.ok) {
+    return {
+      ok: true,
+      payload: response.data,
+    };
+  }
+
+  if (response.status === 401) {
+    return {
+      ok: false,
+      status: 401,
+      message: response.error.message || "Sign in with your wallet.",
+    };
+  }
+
+  if (response.status === 403) {
+    return {
+      ok: false,
+      status: 403,
+      message: response.error.message || "An approved Solana Foundations PASS is required.",
+    };
+  }
+
+  if (response.status === 404) {
+    return {
+      ok: false,
+      status: 404,
+      message: response.error.message || "Lab not found.",
+    };
+  }
+
+  return {
+    ok: false,
+    status: 503,
+    message: response.error.message || "Lab access is temporarily unavailable.",
+  };
+}
 
 export async function loadRestrictedTransactionLabMock(
   access: LearningPathAccessState,
@@ -306,4 +346,18 @@ export async function loadRestrictedTransactionLabMock(
   }
 
   return { ok: false, status: 503, message: "The lab is in preview." };
+}
+
+export async function loadRestrictedTransactionLab(
+  mode: "mock" | "live",
+  slug: string,
+  access: LearningPathAccessState,
+  fetchLab: (targetSlug: string) => Promise<ApiResponse<RestrictedTransactionLabPayload>> = apiGetCourseLab,
+): Promise<RestrictedLabLoadResult> {
+  if (mode === "live") {
+    const response = await fetchLab(slug);
+    return mapCourseLabApiResponse(response);
+  }
+
+  return loadRestrictedTransactionLabMock(access);
 }

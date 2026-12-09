@@ -5,6 +5,18 @@ export interface PhantomSolanaProvider {
   publicKey?: { toBase58(): string } | null;
   connect(options?: { onlyIfTrusted?: boolean }): Promise<{ publicKey: { toBase58(): string } }>;
   disconnect(): Promise<void>;
+  on?: (
+    event: "accountChanged" | "disconnect",
+    listener: (publicKey?: { toBase58(): string } | null) => void,
+  ) => void;
+  off?: (
+    event: "accountChanged" | "disconnect",
+    listener: (publicKey?: { toBase58(): string } | null) => void,
+  ) => void;
+  removeListener?: (
+    event: "accountChanged" | "disconnect",
+    listener: (publicKey?: { toBase58(): string } | null) => void,
+  ) => void;
   signMessage(
     message: Uint8Array,
     display?: "utf8" | "hex",
@@ -27,6 +39,34 @@ export function getPhantomProvider(): PhantomSolanaProvider | null {
   const candidate = window.phantom?.solana ?? window.solana;
   if (candidate?.isPhantom) return candidate;
   return null;
+}
+
+export function subscribePhantomAccountChange(
+  onAccountChange: (nextWallet: string | null) => void,
+): () => void {
+  const provider = getPhantomProvider();
+  if (!provider?.on) {
+    return () => {};
+  }
+
+  const handleAccountChanged = (publicKey?: { toBase58(): string } | null) => {
+    const nextWallet = publicKey && typeof publicKey.toBase58 === "function" ? publicKey.toBase58() : null;
+    onAccountChange(nextWallet);
+  };
+  const handleDisconnect = () => {
+    onAccountChange(null);
+  };
+
+  provider.on("accountChanged", handleAccountChanged);
+  provider.on("disconnect", handleDisconnect);
+
+  return () => {
+    const unsubscribe = provider.off ?? provider.removeListener;
+    if (unsubscribe) {
+      unsubscribe.call(provider, "accountChanged", handleAccountChanged);
+      unsubscribe.call(provider, "disconnect", handleDisconnect);
+    }
+  };
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
