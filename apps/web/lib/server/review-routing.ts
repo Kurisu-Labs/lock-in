@@ -269,7 +269,8 @@ export function classifyCommitmentReviewRoute(
   }
 
   const gradingConfig =
-    input.gradingConfig ?? getCourseGradingConfig(input.courseId, cohort.rubricVersion);
+    input.gradingConfig ??
+    getCourseGradingConfig(input.courseId, cohort.rubricVersion, cohort.cohortAddress);
   if (
     !gradingConfig ||
     gradingConfig.courseId !== input.courseId ||

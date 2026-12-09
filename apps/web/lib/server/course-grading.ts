@@ -79,10 +79,27 @@ const COURSE_GRADING_REGISTRY: readonly CourseGradingConfig[] = [
   },
 ];
 
+const BATCH5_QUIZ_ONLY_CONFIG: CourseGradingConfig = {
+  ...SOLANA_FOUNDATIONS_GRADING_CONFIG,
+  rubricVersion: "batch5-quiz-only-v1",
+  requiresArtifact: false,
+  milestones: [{ key: "graded-quiz", kind: "QUIZ", required: true }],
+};
+
 export function getCourseGradingConfig(
   courseId: string,
   rubricVersion: string,
+  cohortAddress: string,
 ): CourseGradingConfig | undefined {
+  if (
+    cohortAddress &&
+    cohortAddress === process.env.LOCKIN_BATCH5_QUIZ_ONLY_COHORT_ADDRESS?.trim() &&
+    courseId === BATCH5_QUIZ_ONLY_CONFIG.courseId &&
+    rubricVersion === BATCH5_QUIZ_ONLY_CONFIG.rubricVersion
+  ) {
+    return BATCH5_QUIZ_ONLY_CONFIG;
+  }
+
   return COURSE_GRADING_REGISTRY.find(
     (config) => config.courseId === courseId && config.rubricVersion === rubricVersion,
   );
