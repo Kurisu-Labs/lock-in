@@ -1012,5 +1012,150 @@
         "message": "Credential issuance is already in progress for this commitment."
       }
     }
+  },
+  "challengeEligibilityLocked": {
+    "operationId": "getChallengeEligibility",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "challengeId": "solana-escrow-audit-challenge",
+        "slug": "solana-escrow-audit-challenge",
+        "title": "Solana Escrow Audit Challenge",
+        "requiredDistinctCourses": 2,
+        "qualifiedCount": 1,
+        "remainingRequired": 1,
+        "duplicateCompletionsExcluded": 1,
+        "eligible": false,
+        "countedCourses": [
+          {
+            "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+            "courseTitle": "Solana Foundations",
+            "policyAddress": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+            "finalizedAt": "2027-01-17T10:00:00Z"
+          }
+        ],
+        "requirementMessage": "Pass 1 more distinct approved course to unlock this internal challenge."
+      }
+    }
+  },
+  "challengeEligibilityUnlocked": {
+    "operationId": "getChallengeEligibility",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "challengeId": "solana-escrow-audit-challenge",
+        "slug": "solana-escrow-audit-challenge",
+        "title": "Solana Escrow Audit Challenge",
+        "requiredDistinctCourses": 2,
+        "qualifiedCount": 2,
+        "remainingRequired": 0,
+        "duplicateCompletionsExcluded": 0,
+        "eligible": true,
+        "countedCourses": [
+          {
+            "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+            "courseTitle": "Solana Foundations",
+            "policyAddress": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+            "finalizedAt": "2027-01-17T10:00:00Z"
+          },
+          {
+            "courseId": "8f4b2b10-5c73-4f16-9d42-3a8e1b02c102",
+            "courseTitle": "Solana Transaction Lab",
+            "policyAddress": "4J5K6L7M8N9P1Q2R3S4T5U6V7W8X9Y1Z2A3B4C5D6E7F",
+            "commitmentAddress": "5K6L7M8N9P1Q2R3S4T5U6V7W8X9Y1Z2A3B4C5D6E7F8G",
+            "finalizedAt": "2027-01-20T12:00:00Z"
+          }
+        ],
+        "requirementMessage": "Your wallet meets the 2 distinct course PASS requirement."
+      }
+    }
+  },
+  "challengeEligibilityUnauthenticated": {
+    "operationId": "getChallengeEligibility",
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Sign in with your wallet."
+      }
+    }
+  },
+  "challengeContentAvailable": {
+    "operationId": "getChallengeContent",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "challengeId": "solana-escrow-audit-challenge",
+        "slug": "solana-escrow-audit-challenge",
+        "title": "Solana Escrow Audit Challenge",
+        "version": "fixture-v1",
+        "summaryNote": "Synthetic challenge fixture used for contract validation.",
+        "tasks": [
+          {
+            "id": "fixture-task-01",
+            "number": "01",
+            "title": "Fixture audit task",
+            "duration": "10 min",
+            "brief": "Validate the challenge payload.",
+            "deliverables": [
+              "Confirm the task displays as plain text."
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "challengeContentLocked": {
+    "operationId": "getChallengeContent",
+    "response": {
+      "status": 403,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "CHALLENGE_LOCKED",
+        "message": "Two distinct approved course PASS outcomes are required to open this challenge."
+      }
+    }
+  },
+  "challengeContentNotFound": {
+    "operationId": "getChallengeContent",
+    "response": {
+      "status": 404,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "CHALLENGE_NOT_FOUND",
+        "message": "Challenge not found."
+      }
+    }
+  },
+  "challengeContentUnavailable": {
+    "operationId": "getChallengeContent",
+    "response": {
+      "status": 503,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "TEMPORARILY_UNAVAILABLE",
+        "message": "Challenge eligibility is temporarily unavailable."
+      }
+    }
   }
 }
