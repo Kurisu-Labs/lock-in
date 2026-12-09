@@ -71,16 +71,18 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 ## Sprint 3 — Credential SBT
 
+End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-sprints-2-6-workflow-proposal.md)). Rakha reviews issuer authority, on-chain data visibility, duplicate prevention, and additive HTTP contract.
+
 ### B3-01 — Rancang credential, issuer, dan privasi
 
-**Rakha · Backlog.** Arya review pengalaman opt-in. Sumber PASS dari v1.2 atau B1-03.
+**Arya · Review.** [B3-01 completion credential design](lock-in-b3-01-completion-credential-design.md) proposes the Token-2022 non-transferable mechanism, issuer/authority model, deterministic duplicate prevention, minimum metadata, and additive API contract for Rakha's review.
 
 - [ ] Tetapkan issuer, wallet penerima, ID credential, relasi dengan proof PASS, dan skema metadata minimum. Pilih mekanisme yang dapat memverifikasi sifat non-transferable di Devnet.
 - [ ] Tulis keputusan mengenai penerbitan ulang, opt-in, dan tier. Gunakan satu credential kelulusan sebagai baseline jika tier belum disepakati.
 
 ### B3-02 — Terbitkan dan verifikasi credential tes
 
-**Rakha · Backlog.** Menunggu B3-01 disepakati.
+**Arya · Backlog.** Menunggu B3-01 disepakati.
 
 - [ ] Bangun jalur penerbitan yang memeriksa PASS dan wallet penerima. Buat identitas yang stabil agar pengulangan permintaan tidak menghasilkan credential ganda.
 - [ ] Uji PASS yang sah, bukti dari wallet lain, referensi salah, penerbitan ulang, dan aturan non-transferable. Simpan alamat dan signature credential tes bila diterbitkan di Devnet.
