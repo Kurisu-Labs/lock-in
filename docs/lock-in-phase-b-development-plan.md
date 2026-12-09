@@ -6,7 +6,7 @@ Gunakan dokumen ini sebagai handoff produk dan teknis. [Backlog Phase B](lock-in
 
 ## Titik mulai dan batas
 
-- Gunakan program v2, grading server, worker, dan halaman bukti lulus dari v1.2. [Rencana v1.2](lock-in-plan-v1.2.md) · [Bukti Devnet v1.2](https://github.com/Kurisu-Labs/lock-in/blob/c1cf0414cd7f7fe89af342a5e67ae20325f683af/docs/lock-in-v1.2-batch5-devnet-evidence.md)
+- Gunakan program v2, grading server, worker, dan halaman bukti lulus dari v1.2. [Rencana v1.2](lock-in-plan-v1.2.md) · [Bukti Devnet v1.2](lock-in-v1.2-batch5-devnet-evidence.md)
 - Development dan demo memakai validator lokal atau Solana Devnet dengan wallet dan token tes. Pilot A6 serta login email dan embedded wallet ditunda.
 - Uji internal memberi bukti teknis. Syarat kelulusan bisnis Tahap B adalah permintaan yang bisa ditindaklanjuti dan biaya operasi yang terukur. Integrasi mitra eksternal mengikuti Tahap C. Aktivasi dana nyata mengikuti Tahap D dan gate tambahan untuk pooled reward. [Final Plan §11–13](lock-in-final-plan-v1.1.md#11-integrasi-b2b)
 - Sprint 1 memberi dasar untuk beberapa course. Sprint 3 dan 4 bisa memakai bukti kelulusan dan verifier yang sudah tersedia. Sprint 5 memakai riwayat PASS terverifikasi, sehingga demo bisa berjalan sebelum penerbitan SBT siap. Sprint 6 menunggu aturan dana disepakati.
