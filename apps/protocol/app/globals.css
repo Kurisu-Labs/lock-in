@@ -1898,6 +1898,14 @@ a:hover {
   border-radius: var(--radius-large);
 }
 
+.start-card {
+  grid-template-rows: auto auto auto 1fr auto;
+}
+
+.start-cta {
+  margin-top: 8px;
+}
+
 .start-card .icon-chip {
   background: var(--surface);
 }

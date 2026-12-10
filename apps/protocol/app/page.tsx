@@ -69,7 +69,7 @@ const FLOW = [
 
 const STEPS = [
   { title: "Request access", href: "/console/sign-up" },
-  { title: "Register your signing key", href: "/console/setup" },
+  { title: "Register your signing key", href: "/console/sign-in?next=%2Fconsole%2Fsetup" },
   { title: "Send signed results", href: "/docs#send" },
 ] as const;
 

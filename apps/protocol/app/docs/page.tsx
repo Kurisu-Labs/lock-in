@@ -78,8 +78,8 @@ const START = [
     tint: "tint-butter",
     title: "Add keys and a policy",
     line: "Signing key, API key, and the Devnet policy you send for.",
-    href: "/console/setup",
-    cta: "Open setup",
+    href: "/console/sign-in?next=%2Fconsole%2Fsetup",
+    cta: "Sign in to set up",
   },
   {
     icon: <SendIcon />,
@@ -288,9 +288,15 @@ export default function DocsPage() {
                   <span className="mono meta">Step {index + 1}</span>
                   <h3 className="h3">{step.title}</h3>
                   <p className="meta">{step.line}</p>
-                  <Link href={step.href} className="btn btn-secondary btn-small">
-                    {step.cta}
-                  </Link>
+                  {step.href.startsWith("#") ? (
+                    <a href={step.href} className="btn btn-secondary btn-small start-cta">
+                      {step.cta}
+                    </a>
+                  ) : (
+                    <Link href={step.href} className="btn btn-secondary btn-small start-cta">
+                      {step.cta}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ol>
