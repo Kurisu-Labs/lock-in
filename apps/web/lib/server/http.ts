@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import type { components } from "../generated/phase-a";
 import type { Queryable } from "./db";
@@ -99,11 +100,9 @@ export function verifyBrowserOrigin(
 }
 
 export function getClientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
-  }
-  return headers.get("x-real-ip")?.trim() || "local";
+  if (process.env.VERCEL !== "1") return "local";
+  const ip = headers.get("x-vercel-forwarded-for")?.trim() ?? "";
+  return isIP(ip) ? ip : "unknown";
 }
 
 export interface RateLimitStore {

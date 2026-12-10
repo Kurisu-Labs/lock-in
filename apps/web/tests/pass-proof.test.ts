@@ -425,6 +425,10 @@ test("SolanaPassProofChainReader enforces program owner, official PDAs, exact co
     [Buffer.from("cohort_sp_v2"), operator.toBuffer(), Buffer.from(cohortIdBytes)],
     programId,
   );
+  const [hybridPolicyPda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort_hybrid_v2"), operator.toBuffer(), Buffer.from(cohortIdBytes)],
+    programId,
+  );
   const [bonusPoolPda] = PublicKey.findProgramAddressSync(
     [Buffer.from("bonus_pool"), policyV2Pda.toBuffer()],
     programId,
@@ -522,6 +526,10 @@ test("SolanaPassProofChainReader enforces program owner, official PDAs, exact co
     ],
     [
       selfPacedPolicyPda.toBase58(),
+      { data: policyV2Data, executable: false, lamports: 1, owner: programId },
+    ],
+    [
+      hybridPolicyPda.toBase58(),
       { data: policyV2Data, executable: false, lamports: 1, owner: programId },
     ],
   ]);
@@ -645,6 +653,7 @@ test("SolanaPassProofChainReader enforces program owner, official PDAs, exact co
   const metaV2 = await reader.getPolicyMeta(policyV2Pda.toBase58());
   assert.deepEqual(metaV2, { cohortId: cohortIdUuid, rubricVersion: "solana-foundations-v2" });
   assert.deepEqual(await reader.getPolicyMeta(selfPacedPolicyPda.toBase58()), metaV2);
+  assert.deepEqual(await reader.getPolicyMeta(hybridPolicyPda.toBase58()), metaV2);
   fakeAccounts.set(policyV1Pda.toBase58(), {
     data: policyV1Data,
     executable: false,

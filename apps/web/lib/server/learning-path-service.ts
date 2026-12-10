@@ -14,6 +14,9 @@ import {
 import { getDbPool } from "./db";
 import { apiError, apiJson } from "./http";
 import {
+  type ApprovedCohortCourseMapping,
+  buildApprovedCohortMappings,
+  findApprovedCourseForCohort,
   type PassProofChainReader,
   SolanaPassProofChainReader,
 } from "./pass-proof";
@@ -30,6 +33,7 @@ type LearningPathReader = Pick<
 
 interface LearningPathDependencies {
   config: ServerConfig;
+  approvedCohorts?: readonly ApprovedCohortCourseMapping[];
   getAuthStore(): AuthStore;
   getChainReader(): LearningPathReader;
 }
@@ -38,6 +42,7 @@ function currentDependencies(): LearningPathDependencies {
   const config = getServerConfig();
   return {
     config,
+    approvedCohorts: buildApprovedCohortMappings(config),
     getAuthStore: () => new PostgresAuthStore(getDbPool()),
     getChainReader: () =>
       new SolanaPassProofChainReader(config.rpcUrl, config.programId),
@@ -49,35 +54,41 @@ async function hasCourseOnePass(
   dependencies: LearningPathDependencies,
 ) {
   const { config } = dependencies;
-  if (
-    !config.cohortAddress ||
-    config.course.courseId !== DEFAULT_COURSE_META.courseId
-  ) {
+  const approved = (dependencies.approvedCohorts ?? buildApprovedCohortMappings(config, ""))
+    .filter(({ courseId }) => courseId === DEFAULT_COURSE_META.courseId);
+  const policies = new Set(approved.map(({ policyAddress }) => policyAddress));
+  if (policies.size === 0) {
     throw new Error("Missing Solana Foundations prerequisite policy.");
   }
 
-  const policy = new PublicKey(config.cohortAddress);
-  const commitmentAddress = deriveCommitmentPda(
-    new PublicKey(config.programId),
-    policy,
-    new PublicKey(wallet),
-  ).toBase58();
+  const program = new PublicKey(config.programId);
+  const learner = new PublicKey(wallet);
   const reader = dependencies.getChainReader();
-  const [policyMeta, commitment] = await Promise.all([
-    reader.getPolicyMeta(policy.toBase58()),
-    reader.getCommitmentByAddress(commitmentAddress),
-  ]);
-  if (!policyMeta) {
-    throw new Error("Solana Foundations prerequisite policy is unavailable.");
-  }
+  const checks = await Promise.allSettled([...policies].map(async (policyAddress) => {
+    const policy = new PublicKey(policyAddress);
+    const commitmentAddress = deriveCommitmentPda(program, policy, learner).toBase58();
+    const [policyMeta, commitment] = await Promise.all([
+      reader.getPolicyMeta(policyAddress),
+      reader.getCommitmentByAddress(commitmentAddress),
+    ]);
+    if (!policyMeta) {
+      throw new Error("Solana Foundations prerequisite policy is unavailable.");
+    }
 
-  return (
-    commitment?.address === commitmentAddress &&
-    commitment.policyAddress === policy.toBase58() &&
-    commitment.learner === wallet &&
-    (commitment.state === "FINAL" || commitment.state === "SETTLED") &&
-    commitment.outcome === "PASS"
-  );
+    return (
+      findApprovedCourseForCohort(approved, policyAddress, policyMeta.cohortId) !== null &&
+      commitment?.address === commitmentAddress &&
+      commitment.policyAddress === policyAddress &&
+      commitment.learner === wallet &&
+      (commitment.state === "FINAL" || commitment.state === "SETTLED") &&
+      commitment.outcome === "PASS"
+    );
+  }));
+  if (checks.some((check) => check.status === "fulfilled" && check.value)) return true;
+  if (checks.some((check) => check.status === "rejected")) {
+    throw new Error("An approved Solana Foundations policy could not be verified.");
+  }
+  return false;
 }
 
 async function withLearningPathSession(

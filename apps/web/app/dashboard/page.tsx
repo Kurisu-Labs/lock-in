@@ -15,6 +15,7 @@ import {
   isFinalOrSettled,
 } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
+import { CoursePolicyStatus } from "../_components/course-policy-status";
 import { LockIcon, RefreshIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
 import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../_components/ui-primitives";
@@ -43,18 +44,14 @@ export default function DashboardPage() {
     extendSelfPacedDeadline,
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
+    settleHybridPayment,
     simulateFinalizeBonusPool,
     simulateClaimBonus,
     simulateTimeoutRefund,
     simulateRetrySync,
   } = useMockApp();
 
-  const defaultCourseItem =
-    mode === "live"
-      ? { ...PUBLISHED_COURSES[0], course: liveCourse }
-      : PUBLISHED_COURSES[0];
-  const defaultCohort = defaultCourseItem.course.cohort;
-  const updatesLiveClock = mode === "live" && Boolean(defaultCohort.selfPaced);
+  const updatesLiveClock = mode === "live" && Boolean(liveCourse?.cohort.selfPaced);
   const [nowMs, setNowMs] = useState<number | null>(() =>
     mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : null,
   );
@@ -66,6 +63,12 @@ export default function DashboardPage() {
       return () => window.clearInterval(timer);
     }
   }, [mode, updatesLiveClock]);
+  if (!liveCourse) return <CoursePolicyStatus title="My Progress" />;
+  const defaultCourseItem =
+    mode === "live"
+      ? { ...PUBLISHED_COURSES[0], course: liveCourse }
+      : PUBLISHED_COURSES[0];
+  const defaultCohort = defaultCourseItem.course.cohort;
   const defaultPrincipal = formatUsdcAmount(
     defaultCohort.openingPreview.principal,
     defaultCohort.decimals,
@@ -530,8 +533,9 @@ export default function DashboardPage() {
                         </div>
                       )}
                       <p className="prose">
-                        Refunds are sent automatically. You can also claim yours right now directly
-                        from here.
+                        {cohort.hybrid
+                          ? "Your stake and course payment can now be settled."
+                          : "Refunds are sent automatically. You can also claim yours right now directly from here."}
                       </p>
                       <div className="action-row">
                         <button
@@ -540,7 +544,7 @@ export default function DashboardPage() {
                           onClick={simulateClaimSettlement}
                           disabled={isBusy}
                         >
-                          {isBusy ? (txPhase ?? "Sending refund...") : "Claim your refund"}
+                          {isBusy ? (txPhase ?? "Sending refund...") : cohort.hybrid ? "Settle stake and course payment" : "Claim your refund"}
                         </button>
                         {finalized.outcome === "PASS" && (
                           <Link href={`/verify/${finalized.address}`} className="btn btn-secondary">
@@ -744,6 +748,16 @@ export default function DashboardPage() {
                       )}
 
                       <div className="action-row">
+                        {cohort.hybrid && commitment.payment?.settledAt === null && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={settleHybridPayment}
+                            disabled={isBusy}
+                          >
+                            {isBusy ? (txPhase ?? "Settling payment…") : "Settle course payment"}
+                          </button>
+                        )}
                         {isSettledPass && (
                           <Link href={`/verify/${finalized.address}`} className="btn btn-primary">
                             View pass proof
@@ -781,6 +795,28 @@ export default function DashboardPage() {
                   </div>
 
                   <dl className="kv-list">
+                    {cohort.hybrid && (
+                      <>
+                        <div className="kv-row">
+                          <dt>Course price</dt>
+                          <dd>
+                            <span className="money">{formatUsdcAmount(cohort.hybrid.price, cohort.decimals)}</span>
+                            {" "}Test USDC · {commitment.payment?.settledAt
+                              ? finalized?.outcome === "CANCELLED" ? "Returned" : "Paid to creator"
+                              : "Held"}
+                          </dd>
+                        </div>
+                        <div className="kv-row">
+                          <dt>Sponsor cashback</dt>
+                          <dd>
+                            <span className="money">{formatUsdcAmount(cohort.hybrid.cashback, cohort.decimals)}</span>
+                            {" "}Test USDC · {commitment.payment?.settledAt
+                              ? finalized?.outcome === "PASS" ? "Paid to you" : "Returned to sponsor"
+                              : "Reserved"}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                     <div className="kv-row">
                       <dt>Your deposit</dt>
                       <dd className="money">

@@ -1604,5 +1604,168 @@
         }
       }
     }
+  },
+  "courseHybrid": {
+    "operationId": "getCourse",
+    "response": {
+      "status": 200,
+      "body": {
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "title": "Solana Foundations",
+        "description": "Practice reading Solana accounts and tracing a transaction.",
+        "rubricVersion": "solana-foundations-v1",
+        "courseUrl": "/courses/solana-foundations",
+        "cohort": {
+          "cohortId": "50f698de-bdf1-4a79-9228-a3360c2214c0",
+          "cluster": "devnet",
+          "programId": "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM",
+          "cohortAddress": "GbRiG8zYkHspsqNYTJaVUK3MvRKcCpSw3BGwayuF96rv",
+          "testMint": "2qs6HjDex23LnHNu3p6nzEwLiRffGKteaLvUedyGtFDC",
+          "decimals": 6,
+          "slashDestination": "CE939AwaFPMgDBjpxcxGRrpq2itA5YNqsWQcCJdnRcKT",
+          "enrollmentOpensAt": "2027-01-01T00:00:00Z",
+          "enrollmentClosesAt": "2027-01-02T00:00:00Z",
+          "courseDeadlineAt": "2027-01-15T00:00:00Z",
+          "reviewSeconds": 172800,
+          "appealSeconds": 259200,
+          "appealReviewSeconds": 259200,
+          "enrollmentPaused": false,
+          "openingPreview": {
+            "principal": "20000000",
+            "passRefund": "20000000",
+            "failRefund": "10000000",
+            "failSlash": "10000000"
+          },
+          "slashBps": 5000,
+          "maxAttempts": 2,
+          "policyVersion": "v2",
+          "bonusPool": {
+            "poolAddress": "CE939AwaFPMgDBjpxcxGRrpq2itA5YNqsWQcCJdnRcKT",
+            "vaultAddress": "52V9rmScttqajaNs4yfXirgqJVR2c41T8yTDPtmcA99K",
+            "status": "OPEN",
+            "bonusCapBps": 2000,
+            "protocolFeeBps": 0,
+            "maxSlashBps": 5000,
+            "reserveDestination": "CifFUbVaRkRpuQehDX2j7CdDEenG3pTgzEkkDDh5ChuA",
+            "feeDestination": null,
+            "poolFinalizeDeadlineAt": "2027-01-26T00:00:00Z",
+            "claimDurationSeconds": 604800,
+            "enrolledCount": 1,
+            "settledCount": 1,
+            "passingStakeTotal": "20000000",
+            "slashRecorded": "0",
+            "feeAmount": "0",
+            "bonusBudget": "0",
+            "bonusPaid": "0",
+            "snapshotAt": null,
+            "claimDeadlineAt": null
+          },
+          "hybrid": {
+            "price": "15000000",
+            "cashback": "5000000",
+            "creator": "CifFUbVaRkRpuQehDX2j7CdDEenG3pTgzEkkDDh5ChuA",
+            "sponsor": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"
+          }
+        }
+      }
+    }
+  },
+  "pendingHybridPayment": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "2WroUJJmCnNgNPikAqeoAN9tS1z1NPSoS9e8ZJr7MDV5",
+          "cohortId": "50f698de-bdf1-4a79-9228-a3360c2214c0",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-15T12:00:00Z",
+          "settledAt": "2027-01-15T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "Quiz score 3/3 and verified artifact.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "bonus": {
+            "poolStatus": "OPEN",
+            "claimStatus": "PENDING_POOL_FINALIZATION",
+            "eligible": true,
+            "claimableAmount": null,
+            "claimedAmount": null,
+            "claimedAt": null,
+            "claimAddress": "3H5SQbZGHnC2LD1qU6J74LpLqoX3bnULfr4ugfeuChR9",
+            "claimDeadlineAt": null,
+            "canClaimNow": false,
+            "requirementMessage": "Waiting for enrollment to close and all cohort commitments to settle before bonus amounts are finalized."
+          },
+          "payment": {
+            "settledAt": null
+          }
+        }
+      }
+    }
+  },
+  "settledHybridPass": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "2WroUJJmCnNgNPikAqeoAN9tS1z1NPSoS9e8ZJr7MDV5",
+          "cohortId": "50f698de-bdf1-4a79-9228-a3360c2214c0",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T00:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-15T12:00:00Z",
+          "settledAt": "2027-01-15T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": "Quiz score 3/3 and verified artifact.",
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "bonus": {
+            "poolStatus": "OPEN",
+            "claimStatus": "PENDING_POOL_FINALIZATION",
+            "eligible": true,
+            "claimableAmount": null,
+            "claimedAmount": null,
+            "claimedAt": null,
+            "claimAddress": "3H5SQbZGHnC2LD1qU6J74LpLqoX3bnULfr4ugfeuChR9",
+            "claimDeadlineAt": null,
+            "canClaimNow": false,
+            "requirementMessage": "Waiting for enrollment to close and all cohort commitments to settle before bonus amounts are finalized."
+          },
+          "payment": {
+            "settledAt": "2027-01-15T12:10:00Z"
+          }
+        }
+      }
+    }
   }
 }

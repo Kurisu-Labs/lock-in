@@ -12,6 +12,7 @@ import {
   type OnChainCommitmentState,
   type OnChainOutcome,
   deriveCommitmentPda,
+  deriveHybridPolicyV2Pda,
   derivePolicyPda,
   derivePolicyV2Pda,
   deriveSelfPacedPolicyV2Pda,
@@ -376,7 +377,10 @@ export class SolanaPassProofChainReader implements PassProofChainReader {
           decoded.operator,
           cohortId,
         );
-        if (!expectedPda.equals(pubkey) && !selfPacedPda.equals(pubkey)) return null;
+        const hybridPda = deriveHybridPolicyV2Pda(this.programId, decoded.operator, cohortId);
+        if (!expectedPda.equals(pubkey) && !selfPacedPda.equals(pubkey) && !hybridPda.equals(pubkey)) {
+          return null;
+        }
         return {
           cohortId,
           rubricVersion: decoded.config.rubricVersion,

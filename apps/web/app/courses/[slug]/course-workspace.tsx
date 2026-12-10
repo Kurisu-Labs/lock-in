@@ -16,6 +16,7 @@ import {
 } from "../../../lib/policy";
 import { TopNavBar } from "../../_components/app-shell";
 import { AlertIcon, CheckCircleIcon, LockIcon, UnlockIcon } from "../../_components/icons";
+import { CoursePolicyStatus } from "../../_components/course-policy-status";
 import { useMockApp } from "../../_components/mock-provider";
 import { CopyButton, DeadlineValue } from "../../_components/ui-primitives";
 
@@ -60,6 +61,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
   );
 
   const course = mode === "live" ? liveCourse : courseItem.course;
+  if (!course) return <CoursePolicyStatus title={courseItem.course.title} />;
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const commitment = scenario.data?.commitment ?? null;

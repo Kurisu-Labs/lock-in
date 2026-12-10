@@ -11,6 +11,7 @@ import {
 } from "../../../../lib/format";
 import type { CourseCatalogItem } from "../../../../lib/policy";
 import { TopNavBar } from "../../../_components/app-shell";
+import { CoursePolicyStatus } from "../../../_components/course-policy-status";
 import { LockIcon } from "../../../_components/icons";
 import { useMockApp } from "../../../_components/mock-provider";
 import { Modal } from "../../../_components/modal";
@@ -38,11 +39,18 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const course = mode === "live" ? liveCourse : courseItem.course;
+  if (!course) return <CoursePolicyStatus title={`Rules & deposit for ${courseItem.course.title}`} />;
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
+  const hybrid = cohort.hybrid;
+  const checkoutTotal = formatUsdcAmount(
+    (BigInt(cohort.openingPreview.principal) + BigInt(hybrid?.price ?? "0")).toString(),
+    cohort.decimals,
+  );
   const passRefund = formatUsdcAmount(cohort.openingPreview.passRefund, cohort.decimals);
   const failRefund = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
   const failSlash = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
+  const showPooledBonus = cohort.bonusPool && (!hybrid || cohort.bonusPool.bonusCapBps > 0);
 
   const isSignedIn = scenario.status !== 401;
   const isUnavailable = scenario.status === 503;
@@ -136,7 +144,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </tbody>
           </table>
 
-          {cohort.bonusPool ? (
+          {showPooledBonus && cohort.bonusPool ? (
             <p className="meta-text" style={{ margin: 0 }}>
               Principal refunds and cohort bonuses settle in separate transactions. Passing learners
               may claim a pro-rata share of slashed funds up to{" "}
@@ -148,8 +156,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </p>
           ) : (
             <p className="meta-text" style={{ margin: 0 }}>
-              No platform fee and no pooled bonus. Refunds are sent automatically, and you can also
-              claim manually anytime.
+              {hybrid
+                ? "This class has no pooled bonus. After a final outcome, you can settle your stake and course payment from My Progress."
+                : "No platform fee and no pooled bonus. Refunds are sent automatically, and you can also claim manually anytime."}
             </p>
           )}
         </div>
@@ -207,6 +216,27 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
         </div>
 
         <hr className="section-rule" />
+
+        {hybrid && (
+          <div className="stack-md">
+            <h2 className="section-h2">Course payment &amp; cashback</h2>
+            <dl className="kv-list">
+              <div className="kv-row">
+                <dt>Course price</dt>
+                <dd className="money">{formatUsdcAmount(hybrid.price, cohort.decimals)} Test USDC</dd>
+              </div>
+              <div className="kv-row">
+                <dt>Cashback for passing</dt>
+                <dd className="money">{formatUsdcAmount(hybrid.cashback, cohort.decimals)} Test USDC</dd>
+              </div>
+            </dl>
+            <p className="prose">
+              The creator receives the course price after a final pass or fail. If the commitment is
+              cancelled, the course price returns to your wallet. The sponsor pays cashback only
+              after a final pass.
+            </p>
+          </div>
+        )}
 
         <div className="stack-md">
           <h2 className="section-h2">Leaving early, AI tools &amp; privacy</h2>
@@ -280,7 +310,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
         ) : !isSignedIn ? (
           <div className="stack-md">
             <p className="prose">
-              Sign in to check whether your account is invited and put down your deposit.
+              {hybrid
+                ? "Sign in to check your invitation before checkout."
+                : "Sign in to check whether your account is invited and put down your deposit."}
             </p>
             <button
               type="button"
@@ -335,7 +367,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
         ) : (
           <div className="stack-md">
             <p className="meta-text" style={{ margin: 0 }}>
-              Your account is invited. Confirm the three points below to lock your deposit.
+              {hybrid
+                ? "Your account is invited. Confirm the three points below to continue to checkout."
+                : "Your account is invited. Confirm the three points below to lock your deposit."}
             </p>
 
             <div className="stack-sm">
@@ -357,7 +391,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   I understand the deadline, the{" "}
                   <span className="money">{formatSlashPercent(cohort.slashBps)}</span> deduction if
                   I do not pass, and the {formatDurationFriendly(cohort.appealSeconds)} appeal
-                  window.
+                  window.{hybrid && " I also understand when the course price and cashback are paid."}
                 </span>
               </label>
               <label className="check-row">
@@ -376,7 +410,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
               disabled={!allChecked || isBusy}
               onClick={() => setConfirmOpen(true)}
             >
-              Lock {principal} Test USDC
+              {hybrid ? "Review" : "Lock"} {checkoutTotal} Test USDC
             </button>
 
             <Link href={courseItem.coursePath} className="btn btn-tertiary">
@@ -388,7 +422,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
 
       <Modal
         open={confirmOpen}
-        title={`Confirm ${principal} Test USDC deposit`}
+        title={`Confirm ${checkoutTotal} Test USDC ${hybrid ? "checkout" : "deposit"}`}
         onClose={() => setConfirmOpen(false)}
       >
         <div className="stack-md">
@@ -401,6 +435,18 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
               <dt>Your deposit</dt>
               <dd className="money">{principal} Test USDC</dd>
             </div>
+            {hybrid && (
+              <>
+                <div className="kv-row">
+                  <dt>Course price held</dt>
+                  <dd className="money">{formatUsdcAmount(hybrid.price, cohort.decimals)} Test USDC</dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Cashback for passing</dt>
+                  <dd className="money">{formatUsdcAmount(hybrid.cashback, cohort.decimals)} Test USDC</dd>
+                </div>
+              </>
+            )}
             <div className="kv-row">
               <dt>If you pass</dt>
               <dd className="money">{passRefund} refunded</dd>
@@ -439,7 +485,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                 simulateLock(() => setConfirmOpen(false));
               }}
             >
-              {isBusy ? (txPhase ?? "Confirming...") : "Confirm & lock deposit"}
+              {isBusy
+                ? (txPhase ?? "Confirming...")
+                : hybrid ? "Confirm stake and course payment" : "Confirm & lock deposit"}
             </button>
             <button
               type="button"

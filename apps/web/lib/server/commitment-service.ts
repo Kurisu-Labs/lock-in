@@ -136,7 +136,7 @@ export async function getMyCommitmentProjection(
       throw new ChainUnavailableError("Commitment extension state is unavailable.");
     }
 
-    const [submissions, latestReason, bonusClaim, extensionReceipt] = await Promise.all([
+    const [submissions, latestReason, bonusClaim, extensionReceipt, hybridReceipt] = await Promise.all([
       learningReader.getSubmissions(commitment.address),
       commitment.state === "ACTIVE"
         ? Promise.resolve(null)
@@ -147,7 +147,14 @@ export async function getMyCommitmentProjection(
       cohort.selfPaced && chain.getCommitmentExtension
         ? chain.getCommitmentExtension(commitment.address)
         : Promise.resolve(null),
+      cohort.hybrid && chain.getHybridReceipt
+        ? chain.getHybridReceipt(commitment.address)
+        : Promise.resolve(null),
     ]);
+
+    if (cohort.hybrid && !hybridReceipt) {
+      throw new ChainUnavailableError("Hybrid payment receipt is unavailable.");
+    }
 
     const attemptsUsed = Math.min(2, submissions.length);
     const firstAttempt = submissions.find((item) => item.attempt === 1) ?? null;
@@ -253,6 +260,14 @@ export async function getMyCommitmentProjection(
       },
       ...(bonus !== null ? { bonus } : {}),
       ...(extension ? { extension } : {}),
+      ...(hybridReceipt
+        ? {
+            payment: {
+              settledAt:
+                hybridReceipt.settledAt === null ? null : toRfc3339Seconds(hybridReceipt.settledAt),
+            },
+          }
+        : {}),
     };
 
     return {

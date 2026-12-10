@@ -91,6 +91,12 @@ export interface OnChainCohortState {
     courseDurationSeconds: number;
     extensionSeconds: number;
   };
+  hybrid?: {
+    price: bigint;
+    cashback: bigint;
+    creator: string;
+    sponsor: string;
+  };
 }
 
 export interface OnChainCommitment {
@@ -122,6 +128,7 @@ export interface ChainClient {
     commitmentAddress: string,
   ): Promise<OnChainBonusClaim | null>;
   getCommitmentExtension?(commitmentAddress: string): Promise<{ usedAt: number } | null>;
+  getHybridReceipt?(commitmentAddress: string): Promise<{ settledAt: number | null } | null>;
   getChainUnixTime(useClockSysvar?: boolean): Promise<number>;
 }
 
@@ -161,6 +168,50 @@ export function deriveSelfPacedPolicyV2Pda(
 ): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("cohort_sp_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveHybridPolicyV2Pda(
+  programId: PublicKey,
+  operator: PublicKey,
+  cohortIdUuid: string,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort_hybrid_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveHybridOfferPda(programId: PublicKey, policy: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("hybrid_offer"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveHybridReceiptPda(programId: PublicKey, commitment: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("hybrid_receipt"), commitment.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveHybridPurchaseVaultPda(programId: PublicKey, offer: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("hybrid_purchase_vault"), offer.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveHybridCashbackVaultPda(programId: PublicKey, offer: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("hybrid_cashback_vault"), offer.toBuffer()],
     programId,
   );
   return pda;
@@ -368,15 +419,26 @@ export class SolanaChainClient implements ChainClient {
           policy.operator,
           cohortId,
         ).equals(policyPubkey);
-        if (isSelfPaced && !policyInfo.owner.equals(this.programId)) {
-          throw new ChainUnavailableError("Self-paced cohort policy has an invalid owner.");
+        const isHybrid = deriveHybridPolicyV2Pda(this.programId, policy.operator, cohortId).equals(
+          policyPubkey,
+        );
+        if (
+          !isSelfPaced &&
+          !isHybrid &&
+          !derivePolicyV2Pda(this.programId, policy.operator, cohortId).equals(policyPubkey)
+        ) {
+          return null;
+        }
+        if (!policyInfo.owner.equals(this.programId)) {
+          throw new ChainUnavailableError("V2 cohort policy has an invalid owner.");
         }
         const bonusPoolPubkey = deriveBonusPoolPda(this.programId, policyPubkey);
-        const [rawPool, selfPaced] = await Promise.all([
+        const [rawPool, selfPaced, hybrid] = await Promise.all([
           this.program.account.cohortBonusPool.fetchNullable(bonusPoolPubkey, "confirmed"),
           isSelfPaced
             ? this.getSelfPacedSchedule(policyPubkey)
             : Promise.resolve(undefined),
+          isHybrid ? this.getHybridOffer(policyPubkey) : Promise.resolve(undefined),
         ]);
         if (!rawPool) {
           return null;
@@ -416,6 +478,7 @@ export class SolanaChainClient implements ChainClient {
           enrollmentPaused: enrollment.paused,
           policyVersion: "v2",
           ...(selfPaced ? { selfPaced } : {}),
+          ...(hybrid ? { hybrid } : {}),
           v2: {
             maxSlashBps: policy.maxSlashBps,
             reserve: cfg.reserve.toBase58(),
@@ -445,6 +508,49 @@ export class SolanaChainClient implements ChainClient {
       return null;
     } catch (error) {
       throw new ChainUnavailableError("Failed to fetch cohort policy from Solana RPC.", error);
+    }
+  }
+
+  private async getHybridOffer(
+    policyPubkey: PublicKey,
+  ): Promise<NonNullable<OnChainCohortState["hybrid"]>> {
+    const offerPubkey = deriveHybridOfferPda(this.programId, policyPubkey);
+    const info = await this.connection.getAccountInfo(offerPubkey, "confirmed");
+    if (!info?.owner.equals(this.programId)) {
+      throw new ChainUnavailableError("Hybrid offer is unavailable.");
+    }
+    const offer = this.program.coder.accounts.decode("hybridOffer", info.data) as Awaited<
+      ReturnType<typeof this.program.account.hybridOffer.fetch>
+    >;
+    if (!offer.policy.equals(policyPubkey)) {
+      throw new ChainUnavailableError("Hybrid offer does not match the cohort policy.");
+    }
+    return {
+      price: bnToBigInt(offer.price),
+      cashback: bnToBigInt(offer.cashback),
+      creator: offer.creator.toBase58(),
+      sponsor: offer.sponsor.toBase58(),
+    };
+  }
+
+  async getHybridReceipt(commitmentAddress: string): Promise<{ settledAt: number | null } | null> {
+    try {
+      const commitmentPubkey = new PublicKey(commitmentAddress);
+      const receiptPubkey = deriveHybridReceiptPda(this.programId, commitmentPubkey);
+      const info = await this.connection.getAccountInfo(receiptPubkey, "confirmed");
+      if (!info) return null;
+      if (!info.owner.equals(this.programId)) {
+        throw new ChainUnavailableError("Hybrid receipt has an invalid owner.");
+      }
+      const receipt = this.program.coder.accounts.decode("hybridReceipt", info.data) as Awaited<
+        ReturnType<typeof this.program.account.hybridReceipt.fetch>
+      >;
+      if (!receipt.commitment.equals(commitmentPubkey)) {
+        throw new ChainUnavailableError("Hybrid receipt does not match the commitment.");
+      }
+      return { settledAt: receipt.settledAt === null ? null : bnToNumber(receipt.settledAt) };
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to fetch hybrid receipt from Solana RPC.", error);
     }
   }
 

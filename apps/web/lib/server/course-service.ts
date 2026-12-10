@@ -83,6 +83,16 @@ export function mapCohortToCourse(
       policyVersion: isV2 ? "v2" : "v1",
       bonusPool,
       ...(cohort.selfPaced ? { selfPaced: cohort.selfPaced } : {}),
+      ...(cohort.hybrid
+        ? {
+            hybrid: {
+              price: cohort.hybrid.price.toString(),
+              cashback: cohort.hybrid.cashback.toString(),
+              creator: cohort.hybrid.creator,
+              sponsor: cohort.hybrid.sponsor,
+            },
+          }
+        : {}),
     },
   };
 }

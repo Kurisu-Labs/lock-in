@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Verify a signed B2B completion attestation and forward it to the verifier pipeline.
-         * @description Internal B2B verifier prototype endpoint. Validates a signed Ed25519 attestation against the registered issuer key and scope, verifies expiration and replay state, checks on-chain commitment and policy bindings, and records at most one decision through Lock-In's existing verifier workflow.
+         * @description The deployed app returns 503 until verifier worker integration is available. The internal SDK demo validates signed Ed25519 attestations, issuer scope, expiration, replay state, and simulated on-chain commitment bindings before forwarding a decision to its test executor.
          */
         post: operations["submitB2bAttestation"];
         delete?: never;
@@ -352,6 +352,13 @@ export interface components {
                 /** @description Time added to the learner's cutoff if the extension is used. */
                 extensionSeconds: number;
             };
+            /** @description Test USDC terms for a hybrid devnet cohort. The price is held until settlement and paid to the creator on PASS or FAIL, or returned to the learner on CANCELLED. Cashback is paid to the learner on PASS and returned to the sponsor otherwise. */
+            hybrid?: {
+                price: components["schemas"]["Amount"];
+                cashback: components["schemas"]["Amount"];
+                creator: components["schemas"]["PublicKey"];
+                sponsor: components["schemas"]["PublicKey"];
+            };
         };
         CohortBonusPoolSummary: {
             poolAddress: components["schemas"]["PublicKey"];
@@ -421,6 +428,11 @@ export interface components {
                 /** @description Whether the active learner may extend before the current cutoff. */
                 canExtend: boolean;
                 usedAt: components["schemas"]["NullableTimestamp"];
+            };
+            /** @description Price and cashback settlement for a hybrid commitment, separate from stake settlement. */
+            payment?: {
+                /** @description Time when payment settled. Null while payment is pending. */
+                settledAt: components["schemas"]["NullableTimestamp"];
             };
         } & (unknown & unknown & unknown & unknown);
         NullableTimestamp: components["schemas"]["Timestamp"] | null;
@@ -736,6 +748,7 @@ export interface operations {
             403: components["responses"]["PrivateCourseError"];
             404: components["responses"]["PrivateCourseError"];
             409: components["responses"]["PrivateCourseError"];
+            429: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
         };
     };

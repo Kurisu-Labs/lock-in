@@ -4,11 +4,13 @@ use anchor_spl::token::{self, Mint, TokenAccount, TransferChecked};
 
 mod contexts;
 mod contexts_v2;
+mod hybrid;
 mod pool;
 mod state;
 
 pub use contexts::*;
 pub use contexts_v2::*;
+pub use hybrid::*;
 pub use pool::*;
 pub use state::*;
 
@@ -293,6 +295,54 @@ pub mod lock_in {
         Ok(())
     }
 
+    pub fn initialize_hybrid_cohort_v2(
+        ctx: Context<InitializeHybridCohortV2>,
+        config: CohortConfigV2,
+        price: u64,
+        cashback: u64,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let creator = accounts.creator.key();
+        require!(
+            creator != Pubkey::default() && creator != accounts.offer.key(),
+            LockInError::InvalidPolicy
+        );
+        require!(
+            price > 0 && cashback > 0 && config.principal.checked_add(price).is_some(),
+            LockInError::InvalidHybridAmounts
+        );
+        let prefund = cashback
+            .checked_mul(u64::from(config.enrollment_cap))
+            .ok_or(LockInError::InvalidHybridAmounts)?;
+        initialize_policy_v2(
+            accounts.operator.key(),
+            &accounts.mint,
+            &accounts.protocol_config,
+            &mut accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.bonus_pool,
+            config,
+        )?;
+        transfer_v2(
+            accounts.token_program.key(),
+            &accounts.mint,
+            accounts.sponsor_token.to_account_info(),
+            accounts.cashback_vault.to_account_info(),
+            accounts.sponsor.to_account_info(),
+            prefund,
+            &[],
+        )?;
+        accounts.offer.set_inner(HybridOffer {
+            policy: accounts.policy.key(),
+            creator,
+            sponsor: accounts.sponsor.key(),
+            price,
+            cashback,
+            unused_cashback_reclaimed: false,
+        });
+        Ok(())
+    }
+
     pub fn grant_permit_v2(ctx: Context<GrantPermitV2>, learner: Pubkey) -> Result<()> {
         ctx.accounts.permit.set_inner(EnrollmentPermit {
             policy: ctx.accounts.policy.key(),
@@ -344,6 +394,40 @@ pub mod lock_in {
             now,
             cutoff_at,
         )
+    }
+
+    pub fn open_hybrid_commitment_v2(ctx: Context<OpenHybridCommitmentV2>) -> Result<()> {
+        let accounts = ctx.accounts;
+        let now = Clock::get()?.unix_timestamp;
+        let cutoff_at = accounts.policy.config.course_deadline_at;
+        fund_commitment_v2(
+            &accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.commitment,
+            CommitmentFunding {
+                learner: accounts.learner.to_account_info(),
+                mint: &accounts.mint,
+                learner_token: accounts.learner_token.to_account_info(),
+                vault: accounts.vault.to_account_info(),
+                token_program: accounts.token_program.key(),
+            },
+            now,
+            cutoff_at,
+        )?;
+        transfer_v2(
+            accounts.token_program.key(),
+            &accounts.mint,
+            accounts.learner_token.to_account_info(),
+            accounts.purchase_vault.to_account_info(),
+            accounts.learner.to_account_info(),
+            accounts.offer.price,
+            &[],
+        )?;
+        accounts.receipt.set_inner(HybridReceipt {
+            commitment: accounts.commitment.key(),
+            settled_at: None,
+        });
+        Ok(())
     }
 
     pub fn extend_self_paced_commitment_v2(
@@ -481,6 +565,93 @@ pub mod lock_in {
         }
         accounts.commitment.state = CommitmentState::Settled;
         accounts.commitment.settled_at = Some(Clock::get()?.unix_timestamp);
+        Ok(())
+    }
+
+    pub fn settle_hybrid_payment_v2(ctx: Context<SettleHybridPaymentV2>) -> Result<()> {
+        let accounts = ctx.accounts;
+        require!(
+            accounts.receipt.settled_at.is_none(),
+            LockInError::HybridPaymentAlreadySettled
+        );
+        require!(
+            accounts.commitment.state == CommitmentState::Settled,
+            LockInError::PrincipalNotSettled
+        );
+        let outcome = accounts
+            .commitment
+            .outcome
+            .ok_or(LockInError::WrongCommitmentState)?;
+        let price_recipient = match outcome {
+            Outcome::Pass | Outcome::Fail => accounts.creator_token.to_account_info(),
+            Outcome::Cancelled => accounts.learner_token.to_account_info(),
+        };
+        let cashback_recipient = match outcome {
+            Outcome::Pass => accounts.learner_token.to_account_info(),
+            Outcome::Fail | Outcome::Cancelled => accounts.sponsor_token.to_account_info(),
+        };
+        let policy = accounts.policy.key();
+        let seeds: &[&[u8]] = &[b"hybrid_offer", policy.as_ref(), &[ctx.bumps.offer]];
+        for (from, to, amount) in [
+            (
+                accounts.purchase_vault.to_account_info(),
+                price_recipient,
+                accounts.offer.price,
+            ),
+            (
+                accounts.cashback_vault.to_account_info(),
+                cashback_recipient,
+                accounts.offer.cashback,
+            ),
+        ] {
+            transfer_v2(
+                accounts.token_program.key(),
+                &accounts.mint,
+                from,
+                to,
+                accounts.offer.to_account_info(),
+                amount,
+                &[seeds],
+            )?;
+        }
+        accounts.receipt.settled_at = Some(Clock::get()?.unix_timestamp);
+        Ok(())
+    }
+
+    pub fn reclaim_unused_hybrid_cashback_v2(
+        ctx: Context<ReclaimUnusedHybridCashbackV2>,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let config = &accounts.policy.config;
+        require!(
+            Clock::get()?.unix_timestamp >= config.enrollment_closes_at,
+            LockInError::WindowStillOpen
+        );
+        require!(
+            !accounts.offer.unused_cashback_reclaimed,
+            LockInError::UnusedHybridCashbackAlreadyReclaimed
+        );
+        let unused_seats = config
+            .enrollment_cap
+            .checked_sub(accounts.enrollment.count)
+            .ok_or(LockInError::InvalidHybridAmounts)?;
+        let reclaimable = accounts
+            .offer
+            .cashback
+            .checked_mul(u64::from(unused_seats))
+            .ok_or(LockInError::InvalidHybridAmounts)?;
+        let policy = accounts.policy.key();
+        let seeds: &[&[u8]] = &[b"hybrid_offer", policy.as_ref(), &[ctx.bumps.offer]];
+        transfer_v2(
+            accounts.token_program.key(),
+            &accounts.mint,
+            accounts.cashback_vault.to_account_info(),
+            accounts.sponsor_token.to_account_info(),
+            accounts.offer.to_account_info(),
+            reclaimable,
+            &[seeds],
+        )?;
+        accounts.offer.unused_cashback_reclaimed = true;
         Ok(())
     }
 
@@ -803,6 +974,14 @@ pub enum LockInError {
     WrongCohortMode,
     #[msg("The commitment can no longer be extended.")]
     ExtensionClosed,
+    #[msg("The hybrid price, cashback, or reserve is outside its allowed bounds.")]
+    InvalidHybridAmounts,
+    #[msg("Settle the commitment principal before settling its hybrid payment.")]
+    PrincipalNotSettled,
+    #[msg("The hybrid payment has already been settled.")]
+    HybridPaymentAlreadySettled,
+    #[msg("Unused hybrid cashback has already been reclaimed.")]
+    UnusedHybridCashbackAlreadyReclaimed,
 }
 
 #[cfg(test)]

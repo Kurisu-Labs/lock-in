@@ -11,11 +11,9 @@ import {
   parseRfc3339Seconds,
   verifyB2bAttestationSignature,
 } from "../b2b/attestation";
-import { getServerConfig } from "./config";
 import { toRfc3339Seconds } from "./crypto";
-import { getDbPool } from "./db";
 import { type ApiErrorCode, apiError, apiJson } from "./http";
-import { type ChainClient, ChainUnavailableError, SolanaChainClient } from "./solana";
+import { type ChainClient, ChainUnavailableError } from "./solana";
 
 if (typeof window !== "undefined") {
   throw new Error(
@@ -981,76 +979,15 @@ export async function verifyAndRecordB2bAttestation(
   }
 }
 
-function buildDefaultLiveDeps(): B2bVerifierDeps | null {
-  const config = getServerConfig();
-  if (!config.databaseUrl || !config.cohortAddress) {
-    return null;
-  }
-  const issuerRegistry = parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON);
-  const verifierWallet = (process.env.LOCKIN_B2B_VERIFIER_WALLET ?? "").trim();
-  if (!verifierWallet) {
-    return null;
-  }
-  const pool = getDbPool();
-  const chainClient = new SolanaChainClient(config.rpcUrl, config.programId);
-  const store = new PostgresB2bAttestationStore(pool);
-
-  return {
-    cluster: config.cluster,
-    issuerRegistry,
-    chainClient,
-    store,
-    executor: {
-      verifierWallet,
-      async executeDecision() {
-        // Live route records the verified decision as PENDING in review_decisions so
-        // the offline/worker verifier signer executes the on-chain tx without exposing
-        // verifier signing keys inside the web app runtime.
-        return { txStatus: "PENDING", txSignature: null };
-      },
-    },
-    resolveApprovedCourseIdForCohort(cohortAddress: string) {
-      return cohortAddress === config.cohortAddress ? config.course.courseId : null;
-    },
-  };
-}
-
 export async function respondToB2bAttestation(
   request: NextRequest,
-  injectedDeps?: B2bVerifierDeps,
+  deps: B2bVerifierDeps,
 ): Promise<NextResponse> {
-  const expectedInternalKey = (process.env.LOCKIN_B2B_INTERNAL_API_KEY ?? "").trim();
-  if (!injectedDeps && expectedInternalKey.length > 0) {
-    const provided = request.headers.get("x-lockin-internal-key")?.trim() ?? "";
-    if (provided !== expectedInternalKey) {
-      return apiError(401, "UNAUTHENTICATED", "Valid internal B2B API key required.");
-    }
-  }
-
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return apiError(400, "BAD_REQUEST", "Request body must be valid JSON.");
-  }
-
-  let deps: B2bVerifierDeps | null;
-  try {
-    deps = injectedDeps ?? buildDefaultLiveDeps();
-  } catch {
-    return apiError(
-      503,
-      "TEMPORARILY_UNAVAILABLE",
-      "B2B verifier configuration is unavailable.",
-    );
-  }
-
-  if (!deps) {
-    return apiError(
-      503,
-      "TEMPORARILY_UNAVAILABLE",
-      "Internal B2B verifier is not configured in this environment.",
-    );
   }
 
   const result = await verifyAndRecordB2bAttestation(body, deps);

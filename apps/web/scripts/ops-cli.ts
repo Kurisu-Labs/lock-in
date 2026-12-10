@@ -10,6 +10,7 @@ import {
   reconcileCohortCommitments,
   sendCloseBonusPoolV2Transaction,
   sendFinalizeBonusPoolV2Transaction,
+  sendReclaimHybridCashback,
 } from "../lib/server/ops-core";
 import {
   type MentorQueueItem,
@@ -72,6 +73,7 @@ Commands:
   pause --paused true|false
   finalize-pool
   close-pool
+  reclaim-hybrid-cashback
   reconcile`);
     return;
   }
@@ -571,6 +573,20 @@ Commands:
       );
       const txSig = await sendCloseBonusPoolV2Transaction(program, provider, cohort);
       console.log(`Closed v2 bonus pool for cohort ${cohort.cohortId}. Signature: ${txSig}`);
+      return;
+    }
+
+    if (command === "reclaim-hybrid-cashback") {
+      const signer = process.env.LOCKIN_RELAYER_KEYPAIR
+        ? await loadKeypairFromEnv("LOCKIN_RELAYER_KEYPAIR")
+        : await loadKeypairFromEnv("LOCKIN_OPERATOR_KEYPAIR");
+      const { program, provider } = createSignedAnchorProgram(
+        config.rpcUrl,
+        signer,
+        cohort.programId,
+      );
+      const signature = await sendReclaimHybridCashback(program, provider, cohort);
+      console.log(`Returned unused sponsor cashback for ${cohort.cohortId}. Signature: ${signature}`);
       return;
     }
 

@@ -10,6 +10,7 @@ import {
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
 import type { LockIn } from "../../../../contracts/anchor/lock_in";
+import { buildHybridPaymentSettlementTransaction } from "../client/escrow";
 import {
   type OnChainCohortState,
   type OnChainCommitment,
@@ -17,6 +18,8 @@ import {
   deriveBonusPoolPda,
   deriveCommitmentPda,
   deriveEnrollmentPda,
+  deriveHybridCashbackVaultPda,
+  deriveHybridOfferPda,
   deriveVaultPda,
 } from "./solana";
 
@@ -124,6 +127,16 @@ export async function sendSettleTransactionWithAtas(
       })
       .instruction();
     tx.add(settleV2Ix);
+    if (cohort.hybrid) {
+      tx.add(
+        ...buildHybridPaymentSettlementTransaction(
+          cohort,
+          commitment.learner,
+          payer.toBase58(),
+          false,
+        ).instructions,
+      );
+    }
     return provider.sendAndConfirm(tx);
   }
 
@@ -166,6 +179,32 @@ export async function sendSettleTransactionWithAtas(
   tx.add(settleIx);
 
   return provider.sendAndConfirm(tx);
+}
+
+export async function sendReclaimHybridCashback(
+  program: Program<LockIn>,
+  provider: AnchorProvider,
+  cohort: OnChainCohortState,
+): Promise<string> {
+  if (!cohort.hybrid) throw new Error("Cohort does not use Hybrid payments.");
+  const policy = new PublicKey(cohort.cohortAddress);
+  const mint = new PublicKey(cohort.testMint);
+  const sponsor = new PublicKey(cohort.hybrid.sponsor);
+  const offer = deriveHybridOfferPda(program.programId, policy);
+  const sponsorToken = getAssociatedTokenAddressSync(mint, sponsor, true);
+  const reclaim = await program.methods.reclaimUnusedHybridCashbackV2().accountsStrict({
+    policy,
+    enrollment: deriveEnrollmentPda(program.programId, policy),
+    offer,
+    mint,
+    cashbackVault: deriveHybridCashbackVaultPda(program.programId, offer),
+    sponsorToken,
+    tokenProgram: TOKEN_PROGRAM_ID,
+  }).instruction();
+  return provider.sendAndConfirm(new Transaction().add(
+    createAssociatedTokenAccountIdempotentInstruction(provider.wallet.publicKey, sponsorToken, sponsor, mint),
+    reclaim,
+  ));
 }
 
 export async function sendFinalizeBonusPoolV2Transaction(

@@ -234,10 +234,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isSignedIn = scenario.status !== 401;
   const walletAddress = scenario.data?.wallet ?? MOCK_WALLET_ADDRESS;
-  const { cohort } = course;
-  const principalDisplay = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
-  const failRefundDisplay = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
-  const failSlashDisplay = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
+  const cohort = course?.cohort;
 
   useEffect(() => {
     if (!devDrawerOpen) return;
@@ -378,84 +375,88 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </Modal>
 
-      <Modal
-        open={activeModal === "withdraw"}
-        title="Leave class early"
-        onClose={closeModal}
-      >
-        <div className="stack-md">
-          <div className="callout-tint stack-sm">
-            <div className="action-row" style={{ gap: 8 }}>
-              <AlertIcon width={18} height={18} />
-              <strong>Your deadline moves to right now.</strong>
+      {cohort && (
+        <>
+          <Modal
+            open={activeModal === "withdraw"}
+            title="Leave class early"
+            onClose={closeModal}
+          >
+            <div className="stack-md">
+              <div className="callout-tint stack-sm">
+                <div className="action-row" style={{ gap: 8 }}>
+                  <AlertIcon width={18} height={18} />
+                  <strong>Your deadline moves to right now.</strong>
+                </div>
+                <p className="hero-meta-text" style={{ margin: 0 }}>
+                  You will not be able to submit new work. Anything you already sent will still be
+                  reviewed. If it does not pass,{" "}
+                  <span className="money">{formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals)}</span> is refunded and{" "}
+                  <span className="money">{formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals)}</span> (
+                  {formatSlashPercent(cohort.slashBps)}) is deducted.
+                </p>
+              </div>
+              {actionError && (
+                <div className="callout-danger" role="alert">
+                  <p style={{ margin: 0 }}>{actionError}</p>
+                </div>
+              )}
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-danger-fill"
+                  onClick={simulateWithdraw}
+                  disabled={isBusy}
+                >
+                  {isBusy ? (txPhase ?? "Leaving class...") : "Confirm & leave"}
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={closeModal}>
+                  Keep learning
+                </button>
+              </div>
             </div>
-            <p className="hero-meta-text" style={{ margin: 0 }}>
-              You will not be able to submit new work. Anything you already sent will still be
-              reviewed. If it does not pass,{" "}
-              <span className="money">{failRefundDisplay}</span> is refunded and{" "}
-              <span className="money">{failSlashDisplay}</span> (
-              {formatSlashPercent(cohort.slashBps)}) is deducted.
-            </p>
-          </div>
-          {actionError && (
-            <div className="callout-danger" role="alert">
-              <p style={{ margin: 0 }}>{actionError}</p>
-            </div>
-          )}
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-danger-fill"
-              onClick={simulateWithdraw}
-              disabled={isBusy}
-            >
-              {isBusy ? (txPhase ?? "Leaving class...") : "Confirm & leave"}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
-              Keep learning
-            </button>
-          </div>
-        </div>
-      </Modal>
+          </Modal>
 
-      <Modal
-        open={activeModal === "appeal"}
-        title="Request a review appeal"
-        onClose={closeModal}
-      >
-        <div className="stack-md">
-          <p className="prose">
-            Your full <span className="money">{principalDisplay} Test USDC</span> deposit stays
-            held while a different reviewer rechecks your work within{" "}
-            <strong>{formatDurationFriendly(cohort.appealReviewSeconds)}</strong>. If the review is
-            late, you get a full refund.
-          </p>
-          {scenario.data?.commitment?.reason && (
-            <div className="callout-tint stack-sm">
-              <span className="section-kicker">Feedback from first review</span>
-              <p style={{ margin: 0 }}>{scenario.data.commitment.reason}</p>
+          <Modal
+            open={activeModal === "appeal"}
+            title="Request a review appeal"
+            onClose={closeModal}
+          >
+            <div className="stack-md">
+              <p className="prose">
+                Your full <span className="money">{formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals)} Test USDC</span> deposit stays
+                held while a different reviewer rechecks your work within{" "}
+                <strong>{formatDurationFriendly(cohort.appealReviewSeconds)}</strong>. If the review is
+                late, you get a full refund.
+              </p>
+              {scenario.data?.commitment?.reason && (
+                <div className="callout-tint stack-sm">
+                  <span className="section-kicker">Feedback from first review</span>
+                  <p style={{ margin: 0 }}>{scenario.data.commitment.reason}</p>
+                </div>
+              )}
+              {actionError && (
+                <div className="callout-danger" role="alert">
+                  <p style={{ margin: 0 }}>{actionError}</p>
+                </div>
+              )}
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={simulateAppeal}
+                  disabled={isBusy}
+                >
+                  {isBusy ? (txPhase ?? "Submitting appeal...") : "Submit appeal"}
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={closeModal}>
+                  Cancel
+                </button>
+              </div>
             </div>
-          )}
-          {actionError && (
-            <div className="callout-danger" role="alert">
-              <p style={{ margin: 0 }}>{actionError}</p>
-            </div>
-          )}
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={simulateAppeal}
-              disabled={isBusy}
-            >
-              {isBusy ? (txPhase ?? "Submitting appeal...") : "Submit appeal"}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={closeModal}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      </Modal>
+          </Modal>
+        </>
+      )}
 
       {mode === "mock" && (
         <div className="dev-drawer-anchor">

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { formatUsdcAmount } from "../../lib/format";
+import { formatDurationFriendly, formatUsdcAmount } from "../../lib/format";
 import {
   COURSE_2_PUBLIC_SUMMARY,
   LEARNING_PATH_DESCRIPTION,
@@ -11,6 +11,7 @@ import {
 } from "../../lib/learning-path";
 import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
+import { CoursePolicyStatus } from "../_components/course-policy-status";
 import { AlertIcon, LockIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
 import { CourseSubmissionDeadline } from "../_components/ui-primitives";
@@ -24,6 +25,7 @@ export default function CoursesCatalogPage() {
     learningPathLoading,
     enrollmentPaused,
   } = useMockApp();
+  if (!liveCourse) return <CoursePolicyStatus title="Courses" />;
   const activeCommitment = scenario.data?.commitment ?? null;
   const catalogItems =
     mode === "live"
@@ -62,6 +64,9 @@ export default function CoursesCatalogPage() {
             const { course } = item;
             const { cohort } = course;
             const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
+            const duration = mode === "mock"
+              ? item.durationLabel
+              : cohort.selfPaced ? formatDurationFriendly(cohort.selfPaced.courseDurationSeconds) : null;
             const isEnrolled = Boolean(activeCommitment);
 
             return (
@@ -81,8 +86,7 @@ export default function CoursesCatalogPage() {
                   <p className="prose">{course.description}</p>
 
                   <p className="meta-text" style={{ margin: 0 }}>
-                    {item.lessonsCount} lessons · {item.durationLabel} · {cohort.maxAttempts} tries
-                    allowed
+                    {item.lessonsCount} lessons{duration && ` · ${duration}`} · {cohort.maxAttempts} tries allowed
                     {enrollmentPaused && !isEnrolled ? " · Sign-ups paused" : ""}
                   </p>
                 </div>
