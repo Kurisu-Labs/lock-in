@@ -24,7 +24,7 @@ export async function POST(
   }
 
   try {
-    const result = await applyIssuerAdminAction(getDbPool(), issuerId, admin.wallet, action);
+    const result = await applyIssuerAdminAction(getDbPool(), issuerId, admin.id, action);
     if (result === "NOT_FOUND") return apiError(404, "ISSUER_NOT_REGISTERED", "No application was found for this issuer.");
     if (result === "CONFLICT") return apiError(409, "ISSUER_STATUS_CONFLICT", "The issuer status has changed. Refresh and try again.");
     return apiJson({ status: "APPLIED" });

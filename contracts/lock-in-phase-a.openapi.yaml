@@ -14,11 +14,11 @@ tags:
   - name: Partner
   - name: Admin
 paths:
-  /v1/admin/auth/challenge:
+  /v1/admin/auth/session:
     post:
       tags: [Admin]
-      operationId: createAdminChallenge
-      summary: Request a sign-in challenge for an authorized internal wallet.
+      operationId: createAdminSession
+      summary: Start an internal admin session using team credentials.
       requestBody:
         required: true
         content:
@@ -26,36 +26,16 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [wallet]
+              required: [email, password]
               properties:
-                wallet:
-                  $ref: '#/components/schemas/PublicKey'
-      responses:
-        '201':
-          description: Short-lived admin sign-in challenge.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WalletChallenge'
-        '400':
-          $ref: '#/components/responses/PrivateCourseError'
-        '403':
-          $ref: '#/components/responses/PrivateCourseError'
-        '429':
-          $ref: '#/components/responses/PrivateCourseError'
-        '503':
-          $ref: '#/components/responses/PrivateCourseError'
-  /v1/admin/auth/session:
-    post:
-      tags: [Admin]
-      operationId: createAdminSession
-      summary: Start an internal admin session using a signed challenge.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/WalletSessionRequest'
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 12
+                  maxLength: 128
       responses:
         '200':
           description: Administrator identity and permitted sections.
@@ -999,10 +979,14 @@ components:
     AdminIdentity:
       type: object
       additionalProperties: false
-      required: [wallet, roles]
+      required: [id, email, roles]
       properties:
-        wallet:
-          $ref: '#/components/schemas/PublicKey'
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
         roles:
           type: array
           minItems: 1

@@ -11,7 +11,7 @@ export default function AdminSignInPage() {
     <section className="panel" aria-labelledby="admin-sign-in">
       <div className="narrow stack-md">
         <h1 id="admin-sign-in" className="page-title">Admin sign-in</h1>
-        <p className="lead">Sign in with your registered admin wallet to manage Learn or monitor Protocol.</p>
+        <p className="lead">Sign in with your Lock-In team account.</p>
         <AdminSignIn />
       </div>
     </section>

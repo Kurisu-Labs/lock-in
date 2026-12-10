@@ -1,18 +1,9 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { type AuthStore, PostgresAuthStore, type ServiceResult } from "./auth";
 import { getServerConfig } from "./config";
+import { generateSessionToken } from "./crypto";
+import { type Queryable, getDbPool } from "./db";
 import {
-  generateSessionToken,
-  isValidSignatureBase64,
-  isValidSolanaPublicKey,
-  isValidUuid,
-  toRfc3339Seconds,
-  verifySolanaEd25519Signature,
-} from "./crypto";
-import { getDbPool } from "./db";
-import {
-  type ApiErrorCode,
   PostgresRateLimitStore,
   type RateLimitStore,
   apiError,
@@ -20,52 +11,76 @@ import {
   getClientIp,
   verifyBrowserOrigin,
 } from "./http";
-import { getProtocolOrigin } from "./partner-console";
+import { getProtocolOrigin, hashPartnerPassword, normalizePartnerEmail, verifyPartnerPassword } from "./partner-console";
 
-const ADMIN_COOKIE_NAME = "lockin_admin_session";
-const ADMIN_DOMAIN = "lock-in.admin.console.v1";
+const ADMIN_COOKIE = "lockin_admin_session";
+const ADMIN_DOMAIN = "lock-in.admin.console.email.v1";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const DUMMY_PASSWORD_HASH = hashPartnerPassword("lock-in-admin-dummy-password");
 
 export type AdminRole = "learn" | "protocol";
 
 export interface AdminIdentity {
-  wallet: string;
+  id: string;
+  email: string;
   roles: AdminRole[];
 }
 
+interface AdminAccount extends AdminIdentity {
+  password_hash: string;
+  credential_version: number;
+}
+
+export interface AdminStore {
+  findEnabledAccount(email: string): Promise<AdminAccount | null>;
+  createSession(hash: string, account: AdminAccount, expiresAt: Date): Promise<boolean>;
+  findActiveSession(hash: string, now: Date): Promise<AdminIdentity | null>;
+  revokeSession(hash: string): Promise<void>;
+}
+
+class PostgresAdminStore implements AdminStore {
+  constructor(private readonly db: Queryable) {}
+
+  async findEnabledAccount(email: string) {
+    const result = await this.db.query<AdminAccount>(`
+      SELECT id, email, roles, password_hash, credential_version
+      FROM public.admin_users WHERE email = $1 AND enabled
+    `, [email]);
+    return result.rows[0] ?? null;
+  }
+
+  async createSession(hash: string, account: AdminAccount, expiresAt: Date) {
+    const result = await this.db.query(`
+      INSERT INTO public.admin_sessions (token_hash, user_id, credential_version, expires_at)
+      SELECT $1, id, credential_version, $4
+      FROM public.admin_users WHERE id = $2 AND credential_version = $3 AND enabled
+    `, [hash, account.id, account.credential_version, expiresAt]);
+    return result.rowCount === 1;
+  }
+
+  async findActiveSession(hash: string, now: Date) {
+    const result = await this.db.query<AdminIdentity>(`
+      SELECT u.id, u.email, u.roles
+      FROM public.admin_sessions AS s
+      JOIN public.admin_users AS u ON u.id = s.user_id AND u.credential_version = s.credential_version
+      WHERE s.token_hash = $1 AND s.expires_at > $2 AND s.revoked_at IS NULL AND u.enabled
+    `, [hash, now]);
+    return result.rows[0] ?? null;
+  }
+
+  async revokeSession(hash: string) {
+    await this.db.query(`
+      UPDATE public.admin_sessions SET revoked_at = NOW()
+      WHERE token_hash = $1 AND revoked_at IS NULL
+    `, [hash]);
+  }
+}
+
 export interface AdminRouteDeps {
-  store: AuthStore;
+  store: AdminStore;
   rateLimiter: RateLimitStore;
   protocolOrigin: string;
-  cluster: "devnet";
   sessionSecret: string;
-  challengeTtlSeconds: number;
-  wallets: ReadonlyMap<string, readonly AdminRole[]>;
-}
-
-export function parseAdminWallets(raw: string | undefined): Map<string, readonly AdminRole[]> {
-  const wallets = new Map<string, readonly AdminRole[]>();
-  if (!raw) return wallets;
-
-  let input: unknown;
-  try {
-    input = JSON.parse(raw);
-  } catch {
-    return wallets;
-  }
-  if (!input || typeof input !== "object" || Array.isArray(input)) return wallets;
-
-  for (const [wallet, roles] of Object.entries(input)) {
-    if (!isValidSolanaPublicKey(wallet) || !Array.isArray(roles) || !roles.every(isAdminRole)) {
-      return new Map();
-    }
-    if (roles.length > 0) wallets.set(wallet, [...new Set(roles)]);
-  }
-  return wallets;
-}
-
-function isAdminRole(value: unknown): value is AdminRole {
-  return value === "learn" || value === "protocol";
 }
 
 function loadDeps(injected?: AdminRouteDeps): AdminRouteDeps | null {
@@ -75,13 +90,10 @@ function loadDeps(injected?: AdminRouteDeps): AdminRouteDeps | null {
     if (!config.databaseUrl || !config.sessionSecret) return null;
     const pool = getDbPool();
     return {
-      store: new PostgresAuthStore(pool),
+      store: new PostgresAdminStore(pool),
       rateLimiter: new PostgresRateLimitStore(pool),
       protocolOrigin: getProtocolOrigin(),
-      cluster: config.cluster,
       sessionSecret: config.sessionSecret,
-      challengeTtlSeconds: config.challengeTtlSeconds,
-      wallets: parseAdminWallets(process.env.LOCKIN_ADMIN_WALLETS_JSON),
     };
   } catch {
     return null;
@@ -92,19 +104,24 @@ function unavailable() {
   return apiError(503, "TEMPORARILY_UNAVAILABLE", "Admin authentication is temporarily unavailable.");
 }
 
-function fail(status: number, code: ApiErrorCode, message: string) {
-  return { ok: false as const, status, code, message };
+function invalidSignIn() {
+  return apiError(401, "UNAUTHENTICATED", "Invalid email or password.");
 }
 
-function sessionHash(token: string, deps: AdminRouteDeps): string {
+function hashValue(value: string, kind: "session" | "email", deps: AdminRouteDeps): string {
   return createHmac("sha256", deps.sessionSecret)
-    .update(JSON.stringify([ADMIN_DOMAIN, deps.protocolOrigin, token]), "utf8")
+    .update(JSON.stringify([ADMIN_DOMAIN, deps.protocolOrigin, kind, value]), "utf8")
     .digest("hex");
+}
+
+function sessionHash(request: NextRequest, deps: AdminRouteDeps): string | null {
+  const token = request.cookies.get(ADMIN_COOKIE)?.value;
+  return token ? hashValue(token, "session", deps) : null;
 }
 
 function sessionCookie(token: string, maxAge: number, origin: string): string {
   const parts = [
-    `${ADMIN_COOKIE_NAME}=${token}`,
+    `${ADMIN_COOKIE}=${token}`,
     "HttpOnly",
     "SameSite=Lax",
     "Path=/",
@@ -114,143 +131,44 @@ function sessionCookie(token: string, maxAge: number, origin: string): string {
   return parts.join("; ");
 }
 
-async function issueChallenge(
-  deps: AdminRouteDeps,
-  body: Record<string, unknown>,
-  origin: string,
-): Promise<ServiceResult<{ challengeId: string; message: string; expiresAt: string }>> {
-  const { wallet } = body;
-  if (Object.keys(body).length !== 1 || !isValidSolanaPublicKey(wallet)) {
-    return fail(400, "BAD_REQUEST", "Provide a valid Solana wallet public key.");
-  }
-  if (!deps.wallets.get(wallet)?.length) {
-    return fail(403, "UNAUTHENTICATED", "This wallet does not have admin access.");
-  }
-
-  const challengeId = randomUUID();
-  const expiresAt = new Date(Date.now() + deps.challengeTtlSeconds * 1000);
-  const message = [
-    "Lock-In Admin Sign-In",
-    `Domain: ${ADMIN_DOMAIN}`,
-    `Origin: ${origin}`,
-    `Cluster: ${deps.cluster}`,
-    `Wallet: ${wallet}`,
-    `Challenge: ${challengeId}`,
-    `Expires: ${toRfc3339Seconds(expiresAt)}`,
-  ].join("\n");
-
-  await deps.store.insertChallenge({
-    id: challengeId,
-    wallet,
-    origin,
-    cluster: `admin:${deps.cluster}`,
-    message,
-    expiresAt,
-  });
-  return {
-    ok: true,
-    status: 201,
-    data: { challengeId, message, expiresAt: toRfc3339Seconds(expiresAt) },
-  };
-}
-
-async function createSession(
-  deps: AdminRouteDeps,
-  body: Record<string, unknown>,
-  origin: string,
-): Promise<ServiceResult<AdminIdentity>> {
-  const { challengeId, signature } = body;
-  if (Object.keys(body).length !== 2 || !isValidUuid(challengeId) || !isValidSignatureBase64(signature)) {
-    return fail(400, "BAD_REQUEST", "Provide a valid challenge ID and wallet signature.");
-  }
-
-  const now = new Date();
-  const challenge = await deps.store.consumeChallenge(challengeId, now);
-  if (!challenge || challenge.origin !== origin || challenge.cluster !== `admin:${deps.cluster}`) {
-    return fail(401, "CHALLENGE_INVALID", "The sign-in challenge is invalid, expired, or already used.");
-  }
-  const roles = deps.wallets.get(challenge.wallet);
-  if (!roles?.length || !verifySolanaEd25519Signature(challenge.wallet, challenge.message, signature)) {
-    return fail(401, "CHALLENGE_INVALID", "Admin wallet verification failed.");
-  }
-
-  const token = generateSessionToken();
-  await deps.store.insertSession({
-    id: randomUUID(),
-    tokenHash: sessionHash(token, deps),
-    wallet: challenge.wallet,
-    expiresAt: new Date(now.getTime() + SESSION_TTL_SECONDS * 1000),
-  });
-  return {
-    ok: true,
-    status: 200,
-    data: { wallet: challenge.wallet, roles: [...roles] },
-    headers: { "Set-Cookie": sessionCookie(token, SESSION_TTL_SECONDS, origin) },
-  };
-}
-
-async function respondToAuthPost(
-  request: NextRequest,
-  operation: "challenge" | "session",
-  injected?: AdminRouteDeps,
-): Promise<NextResponse> {
+export async function respondToAdminSessionCreate(request: NextRequest, injected?: AdminRouteDeps) {
   const deps = loadDeps(injected);
   if (!deps) return unavailable();
   const origin = verifyBrowserOrigin(request.headers, deps.protocolOrigin);
   if (!origin.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
 
+  const body: unknown = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Object.keys(body).length !== 2 || !("email" in body) || !("password" in body)) {
+    return apiError(400, "BAD_REQUEST", "Provide an email address and password.");
+  }
+  const email = normalizePartnerEmail(body.email);
+  const password = body.password;
+  if (!email || typeof password !== "string" || password.length < 12 || password.length > 128) {
+    return apiError(400, "BAD_REQUEST", "Provide a valid email address and password.");
+  }
+
   try {
-    const ip = getClientIp(request.headers);
-    const allowed = await deps.rateLimiter.hit(`admin:${operation}:ip:${ip}`, 20, 60);
-    if (!allowed) return apiError(429, "RATE_LIMITED", "Too many sign-in attempts. Wait a minute and try again.");
+    const ipAllowed = await deps.rateLimiter.hit(`admin:login:ip:${getClientIp(request.headers)}`, 20, 60);
+    const accountAllowed = ipAllowed && await deps.rateLimiter.hit(`admin:login:email:${hashValue(email, "email", deps)}`, 8, 60);
+    if (!accountAllowed) return apiError(429, "RATE_LIMITED", "Too many sign-in attempts. Wait a minute and try again.");
+
+    const account = await deps.store.findEnabledAccount(email);
+    const valid = verifyPartnerPassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);
+    if (!account || !valid) return invalidSignIn();
+
+    const token = generateSessionToken();
+    const oldSession = sessionHash(request, deps);
+    if (oldSession) await deps.store.revokeSession(oldSession);
+    const created = await deps.store.createSession(
+      hashValue(token, "session", deps), account, new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
+    );
+    if (!created) return invalidSignIn();
+
+    const identity: AdminIdentity = { id: account.id, email: account.email, roles: account.roles };
+    return apiJson(identity, 200, { "Set-Cookie": sessionCookie(token, SESSION_TTL_SECONDS, origin.origin) });
   } catch {
     return unavailable();
   }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "BAD_REQUEST", "Invalid JSON request body.");
-  }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return apiError(400, "BAD_REQUEST", "Request body must be an object.");
-  }
-
-  try {
-    const input = body as Record<string, unknown>;
-    const result = operation === "challenge"
-      ? await issueChallenge(deps, input, origin.origin)
-      : await createSession(deps, input, origin.origin);
-    return result.ok
-      ? apiJson(result.data, result.status, result.headers)
-      : apiError(result.status, result.code, result.message);
-  } catch {
-    return unavailable();
-  }
-}
-
-export function respondToAdminChallenge(request: NextRequest, injected?: AdminRouteDeps) {
-  return respondToAuthPost(request, "challenge", injected);
-}
-
-export function respondToAdminSessionCreate(request: NextRequest, injected?: AdminRouteDeps) {
-  return respondToAuthPost(request, "session", injected);
-}
-
-async function resolveSession(request: NextRequest, deps: AdminRouteDeps) {
-  const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-  if (!token) return null;
-  const hash = sessionHash(token, deps);
-  const now = new Date();
-  const session = await deps.store.findActiveSessionByHash(hash, now);
-  if (!session) return null;
-  const roles = deps.wallets.get(session.wallet);
-  if (!roles?.length) {
-    await deps.store.revokeSessionByHash(hash, now);
-    return null;
-  }
-  return { wallet: session.wallet, roles: [...roles], hash };
 }
 
 export async function requireAdmin(
@@ -265,12 +183,13 @@ export async function requireAdmin(
   }
 
   try {
-    const session = await resolveSession(request, deps);
-    if (!session) return apiError(401, "UNAUTHENTICATED", "Sign in to the admin console to continue.");
-    if (role && !session.roles.includes(role)) {
-      return apiError(403, "UNAUTHENTICATED", "This wallet does not have access to this admin area.");
+    const hash = sessionHash(request, deps);
+    const identity = hash ? await deps.store.findActiveSession(hash, new Date()) : null;
+    if (!identity) return apiError(401, "UNAUTHENTICATED", "Sign in to the admin console to continue.");
+    if (role && !identity.roles.includes(role)) {
+      return apiError(403, "UNAUTHENTICATED", "This account does not have access to this admin area.");
     }
-    return { wallet: session.wallet, roles: session.roles };
+    return identity;
   } catch {
     return unavailable();
   }
@@ -283,8 +202,8 @@ export async function respondToAdminSessionDelete(request: NextRequest, injected
   if (!origin.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
 
   try {
-    const session = await resolveSession(request, deps);
-    if (session) await deps.store.revokeSessionByHash(session.hash, new Date());
+    const hash = sessionHash(request, deps);
+    if (hash) await deps.store.revokeSession(hash);
     return new NextResponse(null, {
       status: 204,
       headers: { "Cache-Control": "no-store", "Set-Cookie": sessionCookie("", 0, origin.origin) },
