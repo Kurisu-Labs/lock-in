@@ -184,6 +184,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to the Protocol console with partner email and password.
+         * @description Verifies a registered partner team member's email and password, resolves their issuer organization on the server, and starts an 8-hour HttpOnly console session.
+         */
+        post: operations["createPartnerEmailSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/partner/auth/session": {
         parameters: {
             query?: never;
@@ -749,9 +769,21 @@ export interface components {
         PartnerSession: {
             issuerId: string;
         };
+        PartnerEmailLoginRequest: {
+            /** Format: email */
+            email: string;
+            password: string;
+        };
+        PartnerEmailSession: {
+            issuerId: string;
+            /** Format: email */
+            email: string;
+        };
         PartnerMe: {
             issuerId: string;
             label: string;
+            /** Format: email */
+            email?: string | null;
             /** @enum {unknown} */
             status: "ACTIVE" | "REVOKED";
             /** @constant */
@@ -1140,6 +1172,38 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createPartnerEmailSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerEmailLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Console session established for the partner account's issuer. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerEmailSession"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];

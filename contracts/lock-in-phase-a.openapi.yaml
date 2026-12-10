@@ -338,6 +338,45 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /v1/partner/auth/login:
+    post:
+      tags: [Partner]
+      operationId: createPartnerEmailSession
+      summary: Sign in to the Protocol console with partner email and password.
+      description: >-
+        Verifies a registered partner team member's email and password, resolves their
+        issuer organization on the server, and starts an 8-hour HttpOnly console session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerEmailLoginRequest'
+      responses:
+        '200':
+          description: Console session established for the partner account's issuer.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerEmailSession'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /v1/partner/auth/session:
     post:
       tags: [Partner]
@@ -1669,6 +1708,31 @@ components:
         issuerId:
           type: string
           pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+    PartnerEmailLoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    PartnerEmailSession:
+      type: object
+      required: [issuerId, email]
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        email:
+          type: string
+          format: email
     PartnerMe:
       type: object
       required: [issuerId, label, status, cluster, cohortAddresses, courseIds]
@@ -1679,6 +1743,9 @@ components:
           pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
         label:
           type: string
+        email:
+          type: [string, 'null']
+          format: email
         status:
           enum: [ACTIVE, REVOKED]
         cluster:

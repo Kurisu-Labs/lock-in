@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import type { Pool } from "pg";
@@ -47,6 +47,7 @@ export const PARTNER_LIST_MAX_LIMIT = 100;
 
 type Schemas = components["schemas"];
 export type PartnerChallengeResponse = Schemas["PartnerChallenge"];
+export type PartnerEmailSessionResponse = Schemas["PartnerEmailSession"];
 export type PartnerMeResponse = Schemas["PartnerMe"];
 export type PartnerAttestationListResponse = Schemas["PartnerAttestationList"];
 export type PartnerAttestationListItem = Schemas["PartnerAttestationListItem"];
@@ -63,9 +64,20 @@ export interface StoredPartnerChallenge {
   expiresAt: Date;
 }
 
+export interface PartnerUserRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  issuerId: string;
+  displayName: string | null;
+  status: "ACTIVE" | "DISABLED";
+}
+
 export interface StoredPartnerSession {
   issuerId: string;
-  publicKey: string;
+  publicKey: string | null;
+  userId?: string | null;
+  email?: string | null;
   expiresAt: Date;
 }
 
@@ -85,13 +97,70 @@ export interface PartnerListPage {
 export interface PartnerConsoleStore {
   insertChallenge(challenge: StoredPartnerChallenge): Promise<void>;
   consumeChallenge(challengeId: string, now: Date): Promise<StoredPartnerChallenge | null>;
+  findUserByEmail(email: string): Promise<PartnerUserRecord | null>;
+  findUserById(userId: string): Promise<PartnerUserRecord | null>;
   insertSession(session: StoredPartnerSession & { id: string; tokenHash: string }): Promise<void>;
   findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null>;
   revokeSession(tokenHash: string, now: Date): Promise<void>;
-  recordSignIn(entry: { issuerId: string; publicKey: string; ipHash: string; at: Date }): Promise<void>;
+  recordSignIn(entry: {
+    issuerId: string;
+    publicKey: string | null;
+    userId?: string | null;
+    email?: string | null;
+    ipHash: string;
+    at: Date;
+  }): Promise<void>;
   listAttestations(issuerId: string, query: PartnerListQuery): Promise<PartnerListPage>;
   getAttestation(issuerId: string, decisionId: string): Promise<B2bAttestationStatusResponse | null>;
 }
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SCRYPT_N = 16_384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
+
+export function normalizePartnerEmail(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized.length < 3 || normalized.length > 254 || !EMAIL_PATTERN.test(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
+export function hashPartnerPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const derived = scryptSync(password, salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+  }).toString("hex");
+  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt}$${derived}`;
+}
+
+export function verifyPartnerPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split("$");
+  if (parts.length !== 6 || parts[0] !== "scrypt") return false;
+  const n = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  const salt = parts[4];
+  const expectedHex = parts[5];
+  if (!Number.isInteger(n) || !Number.isInteger(r) || !Number.isInteger(p) || !salt || !expectedHex) {
+    return false;
+  }
+  try {
+    const expected = Buffer.from(expectedHex, "hex");
+    if (expected.length === 0) return false;
+    const derived = scryptSync(password, salt, expected.length, { N: n, r, p });
+    return derived.length === expected.length && timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+const DUMMY_PASSWORD_HASH = hashPartnerPassword("lock-in-dummy-password-timing-pad");
 
 const CURSOR_TS_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 
@@ -181,19 +250,79 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
     };
   }
 
+  async findUserByEmail(email: string): Promise<PartnerUserRecord | null> {
+    const result = await this.pool.query<{
+      id: string;
+      email: string;
+      password_hash: string;
+      issuer_id: string;
+      display_name: string | null;
+      status: "ACTIVE" | "DISABLED";
+    }>(
+      `
+      SELECT id, email, password_hash, issuer_id, display_name, status
+      FROM partner_users
+      WHERE email = $1
+      LIMIT 1
+      `,
+      [email],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      email: row.email,
+      passwordHash: row.password_hash,
+      issuerId: row.issuer_id,
+      displayName: row.display_name,
+      status: row.status,
+    };
+  }
+
+  async findUserById(userId: string): Promise<PartnerUserRecord | null> {
+    const result = await this.pool.query<{
+      id: string;
+      email: string;
+      password_hash: string;
+      issuer_id: string;
+      display_name: string | null;
+      status: "ACTIVE" | "DISABLED";
+    }>(
+      `
+      SELECT id, email, password_hash, issuer_id, display_name, status
+      FROM partner_users
+      WHERE id = $1
+      LIMIT 1
+      `,
+      [userId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      email: row.email,
+      passwordHash: row.password_hash,
+      issuerId: row.issuer_id,
+      displayName: row.display_name,
+      status: row.status,
+    };
+  }
+
   async insertSession(
     session: StoredPartnerSession & { id: string; tokenHash: string },
   ): Promise<void> {
     await this.pool.query(
       `
-      INSERT INTO partner_sessions (id, token_hash, issuer_id, public_key, expires_at)
-      VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO partner_sessions (id, token_hash, issuer_id, public_key, user_id, email, expires_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       `,
       [
         session.id,
         session.tokenHash,
         session.issuerId,
         session.publicKey,
+        session.userId ?? null,
+        session.email ?? null,
         session.expiresAt.toISOString(),
       ],
     );
@@ -202,11 +331,13 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
   async findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null> {
     const result = await this.pool.query<{
       issuer_id: string;
-      public_key: string;
+      public_key: string | null;
+      user_id: string | null;
+      email: string | null;
       expires_at: Date | string;
     }>(
       `
-      SELECT issuer_id, public_key, expires_at
+      SELECT issuer_id, public_key, user_id, email, expires_at
       FROM partner_sessions
       WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $2
       LIMIT 1
@@ -218,6 +349,8 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
     return {
       issuerId: row.issuer_id,
       publicKey: row.public_key,
+      userId: row.user_id,
+      email: row.email,
       expiresAt: new Date(row.expires_at),
     };
   }
@@ -231,16 +364,26 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
 
   async recordSignIn(entry: {
     issuerId: string;
-    publicKey: string;
+    publicKey: string | null;
+    userId?: string | null;
+    email?: string | null;
     ipHash: string;
     at: Date;
   }): Promise<void> {
     await this.pool.query(
       `
-      INSERT INTO partner_sign_ins (id, issuer_id, public_key, ip_hash, signed_in_at)
-      VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO partner_sign_ins (id, issuer_id, public_key, user_id, email, ip_hash, signed_in_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       `,
-      [randomUUID(), entry.issuerId, entry.publicKey, entry.ipHash, entry.at.toISOString()],
+      [
+        randomUUID(),
+        entry.issuerId,
+        entry.publicKey,
+        entry.userId ?? null,
+        entry.email ?? null,
+        entry.ipHash,
+        entry.at.toISOString(),
+      ],
     );
   }
 
@@ -345,10 +488,34 @@ function tallyCounts(entries: { status: TxStatus; n: number }[]): PartnerListPag
 }
 
 export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
+  readonly users = new Map<string, PartnerUserRecord>();
   readonly challenges = new Map<string, StoredPartnerChallenge & { consumedAt: Date | null }>();
   readonly sessions = new Map<string, StoredPartnerSession & { revokedAt: Date | null }>();
-  readonly signIns: { issuerId: string; publicKey: string; ipHash: string; at: Date }[] = [];
+  readonly signIns: {
+    issuerId: string;
+    publicKey: string | null;
+    userId?: string | null;
+    email?: string | null;
+    ipHash: string;
+    at: Date;
+  }[] = [];
   readonly attestations: B2bAttestationStatusResponse[] = [];
+
+  seedUser(user: PartnerUserRecord): void {
+    this.users.set(user.email.toLowerCase(), { ...user, email: user.email.toLowerCase() });
+  }
+
+  async findUserByEmail(email: string): Promise<PartnerUserRecord | null> {
+    const user = this.users.get(email.toLowerCase());
+    return user ? { ...user } : null;
+  }
+
+  async findUserById(userId: string): Promise<PartnerUserRecord | null> {
+    for (const user of this.users.values()) {
+      if (user.id === userId) return { ...user };
+    }
+    return null;
+  }
 
   async insertChallenge(challenge: StoredPartnerChallenge): Promise<void> {
     this.challenges.set(challenge.id, { ...challenge, consumedAt: null });
@@ -370,6 +537,8 @@ export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
     this.sessions.set(session.tokenHash, {
       issuerId: session.issuerId,
       publicKey: session.publicKey,
+      userId: session.userId ?? null,
+      email: session.email ?? null,
       expiresAt: session.expiresAt,
       revokedAt: null,
     });
@@ -380,7 +549,13 @@ export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
     if (!existing || existing.revokedAt || existing.expiresAt.getTime() <= now.getTime()) {
       return null;
     }
-    return { issuerId: existing.issuerId, publicKey: existing.publicKey, expiresAt: existing.expiresAt };
+    return {
+      issuerId: existing.issuerId,
+      publicKey: existing.publicKey,
+      userId: existing.userId ?? null,
+      email: existing.email ?? null,
+      expiresAt: existing.expiresAt,
+    };
   }
 
   async revokeSession(tokenHash: string, now: Date): Promise<void> {
@@ -392,7 +567,9 @@ export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
 
   async recordSignIn(entry: {
     issuerId: string;
-    publicKey: string;
+    publicKey: string | null;
+    userId?: string | null;
+    email?: string | null;
     ipHash: string;
     at: Date;
   }): Promise<void> {
@@ -657,6 +834,111 @@ export async function createPartnerSession(
   };
 }
 
+export async function createPartnerEmailSession(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  input: unknown,
+  options: PartnerConsoleOptions & { clientIp: string },
+): Promise<PartnerResult<PartnerEmailSessionResponse>> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail(400, "BAD_REQUEST", "Request body must be an object.");
+  }
+  const keys = Object.keys(input).sort();
+  if (keys.length !== 2 || keys[0] !== "email" || keys[1] !== "password") {
+    return fail(400, "BAD_REQUEST", "Request body must contain only email and password.");
+  }
+  const { email: rawEmail, password } = input as { email: unknown; password: unknown };
+  const email = normalizePartnerEmail(rawEmail);
+  if (!email) {
+    return fail(400, "BAD_REQUEST", "Enter a valid email address.");
+  }
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    return fail(400, "BAD_REQUEST", "Password must be between 8 and 128 characters.");
+  }
+
+  const user = await store.findUserByEmail(email);
+  const passwordValid = verifyPartnerPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+  if (user?.status !== "ACTIVE" || !passwordValid) {
+    return fail(401, "UNAUTHENTICATED", "Invalid email or password.");
+  }
+
+  const issuer = registry.getIssuer(user.issuerId);
+  if (!issuer) {
+    return fail(401, "UNAUTHENTICATED", "Invalid email or password.");
+  }
+  if (issuer.status !== "ACTIVE") {
+    return fail(403, "ISSUER_REVOKED", "This issuer has been revoked.");
+  }
+
+  const now = options.now ?? new Date();
+  const token = generateSessionToken();
+  await store.insertSession({
+    id: randomUUID(),
+    tokenHash: hashSessionToken(token, options.sessionSecret),
+    issuerId: user.issuerId,
+    publicKey: null,
+    userId: user.id,
+    email: user.email,
+    expiresAt: new Date(now.getTime() + PARTNER_SESSION_TTL_SECONDS * 1000),
+  });
+  await store.recordSignIn({
+    issuerId: user.issuerId,
+    publicKey: null,
+    userId: user.id,
+    email: user.email,
+    ipHash: createHash("sha256")
+      .update(`${options.sessionSecret}:ip:${options.clientIp}`, "utf8")
+      .digest("hex"),
+    at: now,
+  });
+
+  return {
+    ok: true,
+    status: 200,
+    data: { issuerId: user.issuerId, email: user.email },
+    headers: {
+      "Set-Cookie": buildPartnerSessionCookie(
+        token,
+        PARTNER_SESSION_TTL_SECONDS,
+        options.origin.startsWith("https://"),
+      ),
+    },
+  };
+}
+
+/** Resolves the session to its issuer + optional email, rejecting revoked issuers, disabled users, and removed keys. */
+export async function resolvePartnerSessionContext(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  cookieHeader: string | null,
+  sessionSecret: string,
+  now: Date = new Date(),
+): Promise<{ issuer: B2bIssuerRecord; email: string | null } | null> {
+  const token = extractPartnerSessionToken(cookieHeader);
+  if (!token) return null;
+  const tokenHash = hashSessionToken(token, sessionSecret);
+  const session = await store.findActiveSession(tokenHash, now);
+  if (!session) return null;
+  const issuer = registry.getIssuer(session.issuerId);
+  if (issuer?.status !== "ACTIVE") {
+    await store.revokeSession(tokenHash, now);
+    return null;
+  }
+  if (session.userId) {
+    const user = await store.findUserById(session.userId);
+    if (user?.status !== "ACTIVE" || user.issuerId !== session.issuerId) {
+      await store.revokeSession(tokenHash, now);
+      return null;
+    }
+    return { issuer, email: user.email };
+  }
+  if (!session.publicKey || !isSignInAllowed(issuer, session.publicKey)) {
+    await store.revokeSession(tokenHash, now);
+    return null;
+  }
+  return { issuer, email: null };
+}
+
 /** Resolves the session to its issuer, rejecting revoked issuers and removed console keys. */
 export async function resolvePartnerSession(
   store: PartnerConsoleStore,
@@ -665,23 +947,19 @@ export async function resolvePartnerSession(
   sessionSecret: string,
   now: Date = new Date(),
 ): Promise<B2bIssuerRecord | null> {
-  const token = extractPartnerSessionToken(cookieHeader);
-  if (!token) return null;
-  const tokenHash = hashSessionToken(token, sessionSecret);
-  const session = await store.findActiveSession(tokenHash, now);
-  if (!session) return null;
-  const issuer = registry.getIssuer(session.issuerId);
-  if (!issuer || !isSignInAllowed(issuer, session.publicKey)) {
-    await store.revokeSession(tokenHash, now);
-    return null;
-  }
-  return issuer;
+  const resolved = await resolvePartnerSessionContext(store, registry, cookieHeader, sessionSecret, now);
+  return resolved ? resolved.issuer : null;
 }
 
-export function buildPartnerMe(issuer: B2bIssuerRecord, cluster: "devnet"): PartnerMeResponse {
+export function buildPartnerMe(
+  issuer: B2bIssuerRecord,
+  cluster: "devnet",
+  email: string | null = null,
+): PartnerMeResponse {
   return {
     issuerId: issuer.issuerId,
     label: issuer.label,
+    ...(email ? { email } : {}),
     status: issuer.status,
     cluster,
     cohortAddresses: [...issuer.allowedCohortAddresses],
@@ -853,23 +1131,71 @@ async function readJson(request: NextRequest): Promise<{ ok: true; body: unknown
   }
 }
 
-async function requireIssuer(
+async function requireSessionContext(
   request: NextRequest,
   deps: PartnerRouteDeps,
-): Promise<B2bIssuerRecord | NextResponse> {
+): Promise<{ issuer: B2bIssuerRecord; email: string | null } | NextResponse> {
   const originCheck = checkOrigin(request, deps);
   if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
-  const issuer = await resolvePartnerSession(
+  const resolved = await resolvePartnerSessionContext(
     deps.store,
     deps.registry,
     request.headers.get("cookie"),
     deps.sessionSecret,
     deps.now?.() ?? new Date(),
   );
-  if (!issuer) {
+  if (!resolved) {
     return apiError(401, "UNAUTHENTICATED", "Sign in to the console to continue.");
   }
-  return issuer;
+  return resolved;
+}
+
+async function requireIssuer(
+  request: NextRequest,
+  deps: PartnerRouteDeps,
+): Promise<B2bIssuerRecord | NextResponse> {
+  const resolved = await requireSessionContext(request, deps);
+  return resolved instanceof NextResponse ? resolved : resolved.issuer;
+}
+
+export async function respondToPartnerEmailLogin(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  const originCheck = checkOrigin(request, deps);
+  if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
+  const parsed = await readJson(request);
+  if (!parsed.ok) return apiError(400, "BAD_REQUEST", "Invalid JSON request body.");
+
+  try {
+    const ip = getClientIp(request.headers);
+    const rawEmail =
+      parsed.body && typeof parsed.body === "object" && "email" in parsed.body
+        ? normalizePartnerEmail((parsed.body as { email: unknown }).email)
+        : null;
+    const emailHash = createHash("sha256")
+      .update(`${deps.sessionSecret}:email:${rawEmail ?? "invalid"}`, "utf8")
+      .digest("hex")
+      .slice(0, 32);
+    const ipAllowed = await deps.rateLimiter.hit(`partner:login:ip:${ip}`, 20, 60);
+    const emailAllowed = await deps.rateLimiter.hit(`partner:login:email:${emailHash}`, 10, 60);
+    if (!ipAllowed || !emailAllowed) {
+      return apiError(429, "RATE_LIMITED", "Too many sign-in attempts. Wait a minute and try again.");
+    }
+    const result = await createPartnerEmailSession(deps.store, deps.registry, parsed.body, {
+      origin: originCheck.origin,
+      cluster: deps.cluster,
+      sessionSecret: deps.sessionSecret,
+      clientIp: ip,
+      now: deps.now?.(),
+    });
+    if (!result.ok) return apiError(result.status, result.code, result.message);
+    return apiJson(result.data, result.status, result.headers);
+  } catch {
+    return unavailable();
+  }
 }
 
 export async function respondToPartnerChallenge(
@@ -973,9 +1299,9 @@ export async function respondToPartnerMe(
   const deps = loadDeps(injected);
   if (!deps) return unavailable();
   try {
-    const issuer = await requireIssuer(request, deps);
-    if (issuer instanceof NextResponse) return issuer;
-    return apiJson(buildPartnerMe(issuer, deps.cluster), 200);
+    const resolved = await requireSessionContext(request, deps);
+    if (resolved instanceof NextResponse) return resolved;
+    return apiJson(buildPartnerMe(resolved.issuer, deps.cluster, resolved.email), 200);
   } catch {
     return unavailable();
   }

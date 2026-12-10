@@ -2253,5 +2253,63 @@
         "message": "No result with this decision ID was found."
       }
     }
+  },
+  "partnerEmailLoginOk": {
+    "operationId": "createPartnerEmailSession",
+    "request": {
+      "body": {
+        "email": "ops@solanaguild.dev",
+        "password": "demo-password-2026"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store",
+        "Set-Cookie": "lockin_partner_session=example-token; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "email": "ops@solanaguild.dev"
+      }
+    }
+  },
+  "partnerEmailLoginInvalid": {
+    "operationId": "createPartnerEmailSession",
+    "request": {
+      "body": {
+        "email": "ops@solanaguild.dev",
+        "password": "wrong-password-123"
+      }
+    },
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Invalid email or password."
+      }
+    }
+  },
+  "partnerEmailLoginRevoked": {
+    "operationId": "createPartnerEmailSession",
+    "request": {
+      "body": {
+        "email": "ops@revoked-partner.dev",
+        "password": "demo-password-2026"
+      }
+    },
+    "response": {
+      "status": 403,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "ISSUER_REVOKED",
+        "message": "This issuer has been revoked."
+      }
+    }
   }
 }
