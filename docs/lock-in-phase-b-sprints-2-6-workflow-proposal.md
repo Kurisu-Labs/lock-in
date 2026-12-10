@@ -36,7 +36,7 @@ Existing IDs can stay in the backlog. Group their implementation, fixtures, and 
 - **Arya starts Sprint 3.** Design the opt-in credential using Sprint 1 proof data. If issuer decisions need more time, start Sprint 5 using the same verified PASS data.
 - **After those starts**, Arya owns the B2B API and SDK prototype, including its internal verifier integration and demo. Rakha can review verifier authority and decision scope. Arya can pick Sprint 4 or Sprint 5 based on which continuation is ready.
 - **Rakha can explore the Sprint 6 ledger** with synthetic inputs while payment policy decisions are on hold.
-- **PB-01 stays on hold.** Work that changes pooled rewards or commits to payment and refund rules waits for that decision. The Sprint 2 principal-only prototype and synthetic ledger exploration can proceed independently.
+- **PB-01 defines the open self-paced Devnet reward.** The [recorded decision](lock-in-protocol-site-handoff.md#pb-01-decision-for-open-self-paced-learn) covers the fixed 10% bonus and its funding. Broader payment and refund rules still need their own decisions.
 
 ## Example of a blocking review note
 

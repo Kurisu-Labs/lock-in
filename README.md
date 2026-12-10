@@ -48,6 +48,8 @@ The local validator test provisions a six-decimal SPL test mint and checks pass,
 
 ## Product and backlog
 
+- [Protocol site handoff and open self-paced Devnet reward decision](docs/lock-in-protocol-site-handoff.md)
+- [Phase B backlog](docs/lock-in-phase-b-backlog.md)
 - [Development plan v1.2 and batch backlog](docs/lock-in-plan-v1.2.md)
 - [Phase A PRD](docs/prd.md)
 - [Final Plan v1.1](docs/lock-in-final-plan-v1.1.md)
