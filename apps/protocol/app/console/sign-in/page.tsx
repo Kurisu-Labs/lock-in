@@ -4,7 +4,7 @@ import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = {
   title: "Console sign-in",
-  description: "Sign in to the Lock-In Protocol console with a registered console key.",
+  description: "Sign in to the Lock-In Protocol console with your partner email and password.",
   robots: { index: false },
 };
 
@@ -18,8 +18,7 @@ export default function ConsoleSignInPage() {
           </h1>
           <p className="lead">
             See every result your platform sent to Lock-In and what happened on Devnet. Sign in with
-            a console key registered for your issuer. A console key can view results but cannot
-            send them.
+            your partner email and password.
           </p>
         </div>
         <Suspense fallback={<p className="meta">Loading the sign-in form…</p>}>

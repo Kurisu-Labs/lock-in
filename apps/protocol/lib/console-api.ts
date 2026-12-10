@@ -11,6 +11,7 @@ export type ExecutionErrorCode =
 export interface PartnerMe {
   issuerId: string;
   label: string;
+  email?: string | null;
   status: "ACTIVE" | "REVOKED";
   cluster: "devnet";
   cohortAddresses: string[];
@@ -118,6 +119,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<ApiOutcome<T>>
 }
 
 export const consoleApi = {
+  loginWithEmail(email: string, password: string) {
+    return call<{ issuerId: string; email: string }>("/v1/partner/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    });
+  },
   challenge(issuerId: string, publicKey: string) {
     return call<{ challengeId: string; message: string; expiresAt: string }>(
       "/v1/partner/auth/challenge",

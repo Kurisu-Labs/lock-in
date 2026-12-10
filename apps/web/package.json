@@ -9,6 +9,7 @@
     "db:migrate": "tsx db/migrate.ts",
     "ops": "tsx scripts/ops-cli.ts",
     "worker": "tsx scripts/worker.ts",
+    "partner:user": "tsx scripts/partner-user.ts",
     "demo:b2b": "tsx scripts/b2b-integrator-demo.ts",
     "test": "tsx --test tests/*.test.ts"
   },

@@ -88,11 +88,11 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
       <section className="console-bar" aria-label="Signed-in issuer">
         <div className="console-bar-inner">
           <div className="console-who">
-            <span className="label">Issuer</span>
-            <span className="mono console-issuer">{partner.issuerId}</span>
-            {partner.label && partner.label !== partner.issuerId ? (
-              <span className="meta">{partner.label}</span>
-            ) : null}
+            <span className="label">Organization</span>
+            <span className="console-issuer">
+              {partner.label && partner.label !== partner.issuerId ? partner.label : partner.issuerId}
+            </span>
+            {partner.email ? <span className="meta">{partner.email}</span> : null}
             <span className="tag tag-devnet">Devnet</span>
           </div>
           <div className="console-bar-actions">
