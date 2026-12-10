@@ -1,43 +1,47 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { adminApi } from "../../../lib/admin-api";
-import { connectPhantom, signWithPhantom, walletErrorMessage } from "../../../lib/phantom";
 
 export function AdminSignIn() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function openSession() {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
-    try {
-      const wallet = await connectPhantom();
-      const challenge = await adminApi.challenge(wallet);
-      if (!challenge.ok) throw new Error(challenge.message);
-      const signature = await signWithPhantom(challenge.data.message);
-      const result = await adminApi.signIn(challenge.data.challengeId, signature);
-      if (!result.ok) throw new Error(result.message);
+
+    const result = await adminApi.signIn(String(fields.get("email")), String(fields.get("password")));
+    if (result.ok) {
       router.replace("/admin");
-    } catch (cause) {
-      setError(walletErrorMessage(cause));
-    } finally {
-      setBusy(false);
+      return;
     }
+    setError(result.message);
+    setBusy(false);
   }
 
   return (
-    <div className="stack-md">
+    <form className="narrow stack-md" method="post" onSubmit={handleSubmit}>
+      <label className="field">
+        <span className="field-label">Team email</span>
+        <input className="input" type="email" name="email" autoComplete="username"
+          autoCapitalize="none" spellCheck={false} maxLength={254} required disabled={busy} />
+      </label>
+      <label className="field">
+        <span className="field-label">Password</span>
+        <input className="input" type="password" name="password" autoComplete="current-password"
+          minLength={12} maxLength={128} required disabled={busy} />
+      </label>
       {error && <p className="callout callout-fail" role="alert">{error}</p>}
       <div className="btn-row">
-        <button type="button" className="btn btn-primary" onClick={openSession} disabled={busy}>
-          {busy ? "Waiting for Phantom…" : "Sign in with Phantom"}
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in"}
         </button>
-        <Link href="/console/sign-in" className="btn btn-secondary">Partner sign-in</Link>
       </div>
-    </div>
+    </form>
   );
 }

@@ -43,9 +43,8 @@ function post<T>(path: string, payload: object) {
 
 export const adminApi = {
   me: () => request<AdminIdentity>("/me"),
-  challenge: (wallet: string) => post<Schemas["WalletChallenge"]>("/auth/challenge", { wallet }),
-  signIn: (challengeId: string, signature: string) =>
-    post<AdminIdentity>("/auth/session", { challengeId, signature }),
+  signIn: (email: string, password: string) =>
+    post<AdminIdentity>("/auth/session", { email, password }),
   signOut: () => request<void>("/auth/session", { method: "DELETE" }),
   reviews: (cursor?: string) => request<AdminReviewQueue>(
     cursor ? `/learn/reviews?cursor=${encodeURIComponent(cursor)}` : "/learn/reviews",

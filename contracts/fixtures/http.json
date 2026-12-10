@@ -2312,31 +2312,12 @@
       }
     }
   },
-  "adminChallenge": {
-    "operationId": "createAdminChallenge",
-    "request": {
-      "body": {
-        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD"
-      }
-    },
-    "response": {
-      "status": 201,
-      "headers": {
-        "Cache-Control": "no-store"
-      },
-      "body": {
-        "challengeId": "88880888-0888-4888-8888-888888888888",
-        "message": "Lock-In admin sign-in fixture",
-        "expiresAt": "2027-01-09T00:00:00Z"
-      }
-    }
-  },
   "adminSession": {
     "operationId": "createAdminSession",
     "request": {
       "body": {
-        "challengeId": "88880888-0888-4888-8888-888888888888",
-        "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        "email": "team@example.test",
+        "password": "fixture-only-do-not-use"
       }
     },
     "response": {
@@ -2346,7 +2327,8 @@
         "Set-Cookie": "lockin_admin_session=synthetic; HttpOnly; Secure; SameSite=Lax"
       },
       "body": {
-        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD",
+        "id": "88880888-0888-4888-8888-888888888888",
+        "email": "team@example.test",
         "roles": [
           "learn",
           "protocol"
@@ -2372,7 +2354,8 @@
         "Cache-Control": "no-store"
       },
       "body": {
-        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD",
+        "id": "88880888-0888-4888-8888-888888888888",
+        "email": "team@example.test",
         "roles": [
           "learn",
           "protocol"

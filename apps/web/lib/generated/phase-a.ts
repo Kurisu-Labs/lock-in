@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/v1/admin/auth/challenge": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Request a sign-in challenge for an authorized internal wallet. */
-        post: operations["createAdminChallenge"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/auth/session": {
         parameters: {
             query?: never;
@@ -30,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start an internal admin session using a signed challenge. */
+        /** Start an internal admin session using team credentials. */
         post: operations["createAdminSession"];
         /** End the current internal admin session. */
         delete: operations["deleteAdminSession"];
@@ -564,7 +547,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AdminIdentity: {
-            wallet: components["schemas"]["PublicKey"];
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
             roles: ("learn" | "protocol")[];
         };
         /** @enum {unknown} */
@@ -1196,36 +1182,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    createAdminChallenge: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    wallet: components["schemas"]["PublicKey"];
-                };
-            };
-        };
-        responses: {
-            /** @description Short-lived admin sign-in challenge. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WalletChallenge"];
-                };
-            };
-            400: components["responses"]["PrivateCourseError"];
-            403: components["responses"]["PrivateCourseError"];
-            429: components["responses"]["PrivateCourseError"];
-            503: components["responses"]["PrivateCourseError"];
-        };
-    };
     createAdminSession: {
         parameters: {
             query?: never;
@@ -1235,7 +1191,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WalletSessionRequest"];
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    password: string;
+                };
             };
         };
         responses: {

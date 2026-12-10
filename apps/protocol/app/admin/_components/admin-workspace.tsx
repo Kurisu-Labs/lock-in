@@ -47,9 +47,7 @@ export function AdminWorkspace({ section }: { section?: AdminRole }) {
           <h1 id="admin-heading" className="page-title">Admin</h1>
           {identity && (
             <div className="admin-toolbar">
-              <span className="mono" title={identity.wallet}>
-                {identity.wallet.slice(0, 6)}…{identity.wallet.slice(-4)}
-              </span>
+              <span className="meta admin-wallet">{identity.email}</span>
               <button type="button" className="btn btn-secondary" onClick={signOut} disabled={signingOut}>
                 {signingOut ? "Signing out…" : "Sign out"}
               </button>
@@ -74,7 +72,7 @@ export function AdminWorkspace({ section }: { section?: AdminRole }) {
         )}
         {!error && !identity && <p className="meta" role="status">Checking admin access…</p>}
         {identity && active && !identity.roles.includes(active) && (
-          <p role="status">Your wallet does not have access to {names[active]} administration.</p>
+          <p role="status">Your account does not have access to {names[active]} administration.</p>
         )}
       </section>
       {active === "learn" && identity?.roles.includes(active) && <LearnReviews onSessionEnd={redirectToLogin} />}
