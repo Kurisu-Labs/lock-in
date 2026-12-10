@@ -97,17 +97,26 @@ export function SiteHeader() {
             </button>
           </div>
         </div>
+        <nav
+          id="menu-sheet"
+          className="menu-sheet"
+          aria-label="Mobile"
+          data-open={menuOpen}
+          hidden={!menuOpen}
+        >
+          <NavLinks pathname={pathname} />
+          {authLinks && <div className="menu-auth">{authLinks}</div>}
+        </nav>
       </header>
-      <nav
-        id="menu-sheet"
-        className="menu-sheet"
-        aria-label="Mobile"
-        data-open={menuOpen}
-        hidden={!menuOpen}
-      >
-        <NavLinks pathname={pathname} />
-        {authLinks && <div className="menu-auth">{authLinks}</div>}
-      </nav>
+      {menuOpen ? (
+        <button
+          type="button"
+          className="menu-scrim"
+          aria-label="Close menu"
+          tabIndex={-1}
+          onClick={closeMenu}
+        />
+      ) : null}
     </>
   );
 }
