@@ -51,41 +51,6 @@
   --ring: var(--accent);
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #121110;
-  --surface: #1c1a18;
-  --surface-sunk: #252220;
-  --ink: #f3efea;
-  --ink-2: #c8c0b6;
-  --ink-3: #a0978c;
-  --line: #2f2b27;
-  --line-strong: #736a60;
-  --accent: #e8899a;
-  --accent-hover: #f2a4b2;
-  --on-accent: #1a0a0d;
-  --accent-soft: #2e1c20;
-  --tint-butter: #3b3110;
-  --tint-mint: #173324;
-  --tint-sky: #172a42;
-  --tint-lilac: #2a2244;
-  --tint-apricot: #3d2617;
-  --tint-rose: #3b1c24;
-  --strip-bg: #3b3110;
-  --strip-ink: #ffe9a8;
-  --info-fg: #7fb0f0;
-  --info-bg: #172130;
-  --warn-fg: #e8b04a;
-  --warn-bg: #2a2012;
-  --ok-fg: #5bc28e;
-  --ok-bg: #17261f;
-  --fail-fg: #f07a5a;
-  --fail-bg: #2c1814;
-  --code-bg: #0d0c0b;
-  --code-ink: #f3efea;
-  --card-shadow: #000000;
-}
-
 *,
 *::before,
 *::after {
@@ -103,7 +68,7 @@ body {
   min-height: 100dvh;
   background-color: var(--bezel);
   color: var(--ink);
-  font-family: var(--font-archivo), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
@@ -249,10 +214,6 @@ a:hover {
   width: 132px;
   height: auto;
   margin-inline-start: -8px;
-}
-
-:root[data-theme="dark"] .brand-logo {
-  filter: brightness(0) invert(1);
 }
 
 .brand-product {
@@ -1410,7 +1371,7 @@ a:hover {
   border-radius: var(--radius-control);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.4;
@@ -1561,7 +1522,6 @@ a:hover {
 /* Type. */
 .display {
   font-size: clamp(2.2rem, 5vw, 3.4rem);
-  font-stretch: 115%;
   font-weight: 800;
   line-height: 1.04;
   letter-spacing: -0.01em;
@@ -1571,7 +1531,6 @@ a:hover {
 
 .page-title {
   font-size: clamp(2rem, 4vw, 2.6rem);
-  font-stretch: 112%;
   font-weight: 800;
   line-height: 1.08;
   color: var(--maroon-ink);

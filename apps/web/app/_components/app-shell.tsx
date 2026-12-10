@@ -22,14 +22,12 @@ import {
   AlertIcon,
   CloseIcon,
   MenuIcon,
-  MoonIcon,
   SlidersIcon,
   BookIcon,
   DashboardIcon,
   HomeIcon,
   RouteIcon,
   SummitIcon,
-  SunIcon,
   WalletIcon,
 } from "./icons";
 import { StatusChip, commitmentStatus } from "./commitment-status";
@@ -87,7 +85,7 @@ function SidebarCourse() {
 }
 
 function SiteHeader({ onOpenMenu, menuOpen }: { onOpenMenu: () => void; menuOpen: boolean }) {
-  const { scenario, wrongNetwork, theme, setWrongNetwork, openModal, toggleTheme } = useMockApp();
+  const { scenario, wrongNetwork, setWrongNetwork, openModal } = useMockApp();
 
   const isSignedIn = scenario.status !== 401;
   const walletAddress = scenario.data?.wallet ?? MOCK_WALLET_ADDRESS;
@@ -100,15 +98,6 @@ function SiteHeader({ onOpenMenu, menuOpen }: { onOpenMenu: () => void; menuOpen
         </Link>
 
         <div className="header-actions">
-          <button
-            type="button"
-            className="icon-btn desktop-only-control"
-            onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            title={theme === "dark" ? "Light theme" : "Dark theme"}
-          >
-            {theme === "dark" ? <SunIcon width={18} height={18} /> : <MoonIcon width={18} height={18} />}
-          </button>
 
           {!isSignedIn ? (
             <button type="button" className="wallet-chip" onClick={() => openModal("connect")}>
@@ -180,7 +169,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     enrollmentPaused,
     activeModal,
     openModal,
-    theme,
     actionError,
     txPhase,
     setScenarioId,
@@ -188,7 +176,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     setWrongNetwork,
     setEnrollmentPaused,
     closeModal,
-    toggleTheme,
     simulateSignIn,
     simulateSignOut,
     simulateWithdraw,
@@ -267,10 +254,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLinks pathname={pathname} onNavigate={() => setMobileNavOpen(false)} />
           </nav>
           <div className="action-row" style={{ paddingTop: 12, borderTop: "1px solid var(--line)" }}>
-            <button type="button" className="btn btn-secondary" onClick={toggleTheme}>
-              {theme === "dark" ? <SunIcon width={18} height={18} /> : <MoonIcon width={18} height={18} />}
-              <span>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
-            </button>
             {isSignedIn && (
               <button
                 type="button"

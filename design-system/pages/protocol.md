@@ -36,14 +36,14 @@ Console/Admin: ENERGY 1 / RHYTHM 2 / MOTION 1   (gets work done: calm, dense, pr
 **Public header.**
 
 ```
-[logo] Protocol     Showcase   Docs                    [theme]  Sign in   [Get partner access]
+[logo] Protocol     Showcase   Docs                    Sign in   [Get partner access]
 ```
 
 - "Sign in" (tertiary) goes to `/console/sign-in`, and "Get partner access" (primary, small) goes to `/console/sign-up`. This is the same Log in / Sign up pair Codecademy uses.
 - The "Console" nav item is removed from the public header: signed-in partners reach the Console through Sign in, and the sidebar takes over from there.
 - The active page has an ink underline.
 
-**Console and Admin** keep the public header (logo, theme, an account menu in place of Sign in) plus the left icon sidebar from #57.
+**Console and Admin** keep the public header (logo, an account menu in place of Sign in) plus the left icon sidebar from #57.
 
 **Container.** The header, page content, and footer share one container: max width 1232px with 16px gutters. Their left edges line up at every width (fixes E1 and E2).
 
@@ -324,6 +324,6 @@ Every asset is built from real product data or the real UI. No stock photos, gen
 - [ ] Every admin action that changes state goes through a named confirm dialog.
 - [ ] Docs matches the live integration: email account, approval, API key plus signature, a live endpoint.
 - [ ] The header, content, and footer left edges line up at 1440, 1024, 768, and 375px.
-- [ ] E1 to E14 are fixed. Both themes pass contrast, and there is no overflow at 375px.
+- [ ] E1 to E14 are fixed. Contrast passes on paper and every tint, and there is no overflow at 375px.
 - [ ] No feature or route is lost. Every current Console and Admin action is still reachable.
 - [ ] The antislop Delivery Gate is attached to the PR.

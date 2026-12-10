@@ -66,51 +66,6 @@
   --modal-shadow: var(--dialog-shadow);
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #121110;
-  --surface: #1c1a18;
-  --surface-sunk: #252220;
-  --ink: #f3efea;
-  --ink-2: #c8c0b6;
-  --ink-3: #a0978c;
-  --line: #2f2b27;
-  --line-strong: #736a60;
-  --accent: #e8899a;
-  --accent-hover: #f2a4b2;
-  --on-accent: #1a0a0d;
-  --accent-soft: #2e1c20;
-  --brass: #e8b04a;
-  --on-brass: #1b1917;
-  --brass-ink: #e8b04a;
-  --card-shadow: #000000;
-  --scrim: rgba(0, 0, 0, 0.64);
-  --dialog-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
-
-  --status-success-fg: #5bc28e;
-  --status-success-bg: #17261f;
-  --status-info-fg: #7fb0f0;
-  --status-info-bg: #172130;
-  --status-warning-fg: #e8b04a;
-  --status-warning-bg: #2a2012;
-  --status-danger-fg: #f07a5a;
-  --status-danger-bg: #2c1814;
-  --status-danger-fill: #c9441a;
-  --status-danger-fill-hover: #df5427;
-  --status-danger-on-fill: #ffffff;
-  --status-neutral-fg: #c8c0b6;
-  --status-neutral-bg: #252220;
-
-  --tint-butter: #3b3110;
-  --tint-mint: #173324;
-  --tint-sky: #172a42;
-  --tint-lilac: #2a2244;
-  --tint-apricot: #3d2617;
-  --tint-rose: #3b1c24;
-  --strip-bg: #3b3110;
-  --strip-ink: #ffe9a8;
-}
-
 *,
 *::before,
 *::after {
@@ -129,7 +84,7 @@ body {
   min-height: 100dvh;
   background-color: var(--paper);
   color: var(--ink);
-  font-family: var(--font-archivo), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   font-size: 1rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -264,10 +219,6 @@ svg {
   margin-inline-start: -9px;
 }
 
-:root[data-theme="dark"] .brand-logo {
-  filter: brightness(0) invert(1);
-}
-
 .nav-link {
   display: flex;
   align-items: center;
@@ -376,7 +327,7 @@ svg {
   border-radius: var(--radius-control);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.4;
@@ -570,7 +521,6 @@ svg {
   font-size: clamp(2.25rem, 5vw, 3.5rem);
   line-height: 1.1;
   font-weight: 700;
-  font-stretch: 112%;
   letter-spacing: -0.01em;
   color: var(--ink);
   text-wrap: balance;
@@ -581,7 +531,6 @@ svg {
   font-size: clamp(1.75rem, 3.4vw, 2.125rem);
   line-height: 1.2;
   font-weight: 700;
-  font-stretch: 106%;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -1487,7 +1436,7 @@ svg {
 }
 
 .course-card-band .status-badge {
-  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
 
 /* Callouts */
