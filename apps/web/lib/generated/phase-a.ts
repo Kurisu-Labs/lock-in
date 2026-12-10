@@ -4,6 +4,126 @@
  */
 
 export interface paths {
+    "/v1/admin/auth/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a sign-in challenge for an authorized internal wallet. */
+        post: operations["createAdminChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an internal admin session using a signed challenge. */
+        post: operations["createAdminSession"];
+        /** End the current internal admin session. */
+        delete: operations["deleteAdminSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the current administrator and assigned roles. */
+        get: operations["getAdminIdentity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/learn/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the Devnet Learn queue for the configured policy. */
+        get: operations["getAdminReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/learn/reviews/{wallet}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unlock a retake or queue a pass or provisional fail. */
+        post: operations["submitAdminReviewAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/protocol/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect issuer scope and execution totals for the Devnet protocol. */
+        get: operations["getAdminProtocolOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/protocol/issuers/{issuerId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve, reject, or revoke a Devnet issuer application. */
+        post: operations["applyAdminIssuerAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/learning-path": {
         parameters: {
             query?: never;
@@ -372,6 +492,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminIdentity: {
+            wallet: components["schemas"]["PublicKey"];
+            roles: ("learn" | "protocol")[];
+        };
+        /** @enum {unknown} */
+        AdminReviewAction: "UNLOCK_RETAKE" | "PASS" | "PROVISIONAL_FAIL";
+        AdminReviewQueue: {
+            cohortAddress: components["schemas"]["PublicKey"];
+            nextCursor: string | null;
+            items: components["schemas"]["AdminReviewItem"][];
+        };
+        AdminReviewItem: {
+            wallet: components["schemas"]["PublicKey"];
+            commitmentAddress: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            state: "ACTIVE" | "PROVISIONAL_FAIL" | "APPEALED" | "FINAL" | "SETTLED";
+            reason: string;
+            cutoffAt: components["schemas"]["Timestamp"];
+            reviewDueAt: components["schemas"]["Timestamp"];
+            score: number | null;
+            total: number | null;
+            /** Format: uuid */
+            submissionId: string | null;
+            artifactUrl: string | null;
+            actions: components["schemas"]["AdminReviewAction"][];
+            /** @enum {unknown} */
+            actionStatus: "QUEUED" | "CONFIRMED" | "FAILED" | null;
+        };
+        AdminIssuerAction: {
+            /** @enum {unknown} */
+            action: "APPROVE" | "REJECT" | "REVOKE";
+            reason?: string;
+        };
+        AdminProtocolOverview: {
+            approvalsAvailable: boolean;
+            issuers: {
+                issuerId: string;
+                label: string;
+                /** @enum {unknown} */
+                status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "REVOKED";
+                description: string | null;
+                managed: boolean;
+                courseCount: number;
+                policyCount: number;
+                results: {
+                    pending: number;
+                    confirmed: number;
+                    failed: number;
+                };
+            }[];
+        };
         /** Format: uuid */
         Id: string;
         CourseSlug: string;
@@ -877,7 +1048,7 @@ export interface components {
         } & (unknown & unknown);
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "ISSUER_STATUS_CONFLICT" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -912,6 +1083,232 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    createAdminChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    wallet: components["schemas"]["PublicKey"];
+                };
+            };
+        };
+        responses: {
+            /** @description Short-lived admin sign-in challenge. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletChallenge"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            429: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    createAdminSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WalletSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Administrator identity and permitted sections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminIdentity"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            429: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    deleteAdminSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getAdminIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Administrator identity and permitted sections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminIdentity"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getAdminReviewQueue: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["PublicKey"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reviewable commitments and progress on requested actions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminReviewQueue"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    submitAdminReviewAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wallet: components["schemas"]["PublicKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    action: components["schemas"]["AdminReviewAction"];
+                    /** Format: uuid */
+                    submissionId?: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The action was applied or queued. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        status: "APPLIED" | "QUEUED";
+                    };
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            409: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getAdminProtocolOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered issuer status and attestation execution counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProtocolOverview"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    applyAdminIssuerAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issuerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminIssuerAction"];
+            };
+        };
+        responses: {
+            /** @description The issuer status changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        status: "APPLIED";
+                    };
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            409: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
     getLearningPath: {
         parameters: {
             query?: never;

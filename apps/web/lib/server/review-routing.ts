@@ -7,6 +7,7 @@ import {
   getCourseGradingConfig,
 } from "./course-grading";
 import { toRfc3339Seconds } from "./crypto";
+import type { Queryable } from "./db";
 import {
   type ExistingSettlementJob,
   RetryExhaustedError,
@@ -440,13 +441,17 @@ export interface AutoPassStore {
 export class PostgresAutoPassStore implements AutoPassStore {
   constructor(private readonly pool: Pool) {}
 
-  async getReviewContext(commitmentAddress: string): Promise<{
+  getReviewContext(commitmentAddress: string) {
+    return PostgresAutoPassStore.readReviewContext(this.pool, commitmentAddress);
+  }
+
+  static async readReviewContext(db: Queryable, commitmentAddress: string): Promise<{
     submissions: ReviewSubmissionRecord[];
     milestones: ReviewMilestoneRecord[];
     decisions: ReviewDecisionRecord[];
   }> {
     const [subRes, msRes, decRes] = await Promise.all([
-      this.pool.query<{
+      db.query<{
         id: string;
         commitment_address: string;
         attempt: number;
@@ -469,7 +474,7 @@ export class PostgresAutoPassStore implements AutoPassStore {
         `,
         [commitmentAddress],
       ),
-      this.pool.query<{
+      db.query<{
         milestone_key: string;
         milestone_kind: MilestoneKind;
         status: MilestoneStatus;
@@ -488,7 +493,7 @@ export class PostgresAutoPassStore implements AutoPassStore {
         `,
         [commitmentAddress],
       ),
-      this.pool.query<{
+      db.query<{
         id: string;
         commitment_address: string;
         submission_id: string | null;

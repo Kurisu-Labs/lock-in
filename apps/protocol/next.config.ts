@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     if (!apiOrigin) return [];
     return [
       {
+        source: "/v1/admin/:path*",
+        destination: `${apiOrigin}/v1/admin/:path*`,
+      },
+      {
         source: "/v1/partner/:path*",
         destination: `${apiOrigin}/v1/partner/:path*`,
       },

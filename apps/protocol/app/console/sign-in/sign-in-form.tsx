@@ -131,6 +131,7 @@ export function SignInForm() {
         See <Link href="/docs#quickstart">the integration guide</Link> for how signed results are
         sent.
       </p>
+      <p className="meta"><Link href="/admin">Lock-In team sign-in</Link></p>
     </div>
   );
 }
