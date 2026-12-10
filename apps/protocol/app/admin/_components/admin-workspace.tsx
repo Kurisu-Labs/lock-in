@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type AdminIdentity, type AdminRole, adminApi } from "../../../lib/admin-api";
+import { AppSidebar } from "../../_components/app-sidebar";
+import { BookIcon, ScaleIcon } from "../../_components/icons";
 import { LearnReviews } from "./learn-reviews";
 import { ProtocolOverview } from "./protocol-overview";
 
@@ -40,43 +41,61 @@ export function AdminWorkspace({ section }: { section?: AdminRole }) {
 
   const active = section ?? identity?.roles[0];
 
+  const sectionIcons: Record<AdminRole, ReactNode> = {
+    learn: <BookIcon />,
+    protocol: <ScaleIcon />,
+  };
+
   return (
-    <div className="stack-lg">
-      <section className="panel stack-md" aria-labelledby="admin-heading">
-        <div className="admin-toolbar">
-          <h1 id="admin-heading" className="page-title">Admin</h1>
-          {identity && (
-            <div className="admin-toolbar">
-              <span className="meta admin-wallet">{identity.email}</span>
-              <button type="button" className="btn btn-secondary" onClick={signOut} disabled={signingOut}>
-                {signingOut ? "Signing out…" : "Sign out"}
+    <div className="app-frame">
+      <AppSidebar
+        label="Admin"
+        items={(identity?.roles ?? []).map((role) => ({
+          href: `/admin/${role}`,
+          label: names[role],
+          icon: sectionIcons[role],
+          also: role === active ? ["/admin"] : [],
+          exact: true,
+        }))}
+      >
+        {identity && (
+          <div className="sidebar-card">
+            <span className="meta">Signed in as</span>
+            <span className="sidebar-card-title admin-wallet">{identity.email}</span>
+            <button type="button" className="btn btn-secondary btn-small" onClick={signOut} disabled={signingOut}>
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
+        )}
+      </AppSidebar>
+
+      <div className="app-content">
+        <section className="stack-sm" aria-labelledby="admin-heading">
+          <h1 id="admin-heading" className="page-title">
+            {active ? `${names[active]} admin` : "Admin"}
+          </h1>
+          {error && (
+            <div className="stack-sm">
+              <p role="alert">{error}</p>
+              <button type="button" className="btn btn-secondary" onClick={loadIdentity}>
+                Retry
               </button>
             </div>
           )}
-        </div>
-        {identity && (
-          <nav className="btn-row" aria-label="Admin sections">
-            {identity.roles.map((role) => (
-              <Link key={role} href={`/admin/${role}`} aria-current={role === active ? "page" : undefined}
-                className={role === active ? "btn btn-primary" : "btn btn-secondary"}>
-                {names[role]}
-              </Link>
-            ))}
-          </nav>
+          {!error && !identity && (
+            <p className="meta" role="status">
+              Checking admin access…
+            </p>
+          )}
+          {identity && active && !identity.roles.includes(active) && (
+            <p role="status">Your account does not have access to {names[active]} administration.</p>
+          )}
+        </section>
+        {active === "learn" && identity?.roles.includes(active) && <LearnReviews onSessionEnd={redirectToLogin} />}
+        {active === "protocol" && identity?.roles.includes(active) && (
+          <ProtocolOverview onSessionEnd={redirectToLogin} />
         )}
-        {error && (
-          <div className="stack-sm">
-            <p role="alert">{error}</p>
-            <button type="button" className="btn btn-secondary" onClick={loadIdentity}>Retry</button>
-          </div>
-        )}
-        {!error && !identity && <p className="meta" role="status">Checking admin access…</p>}
-        {identity && active && !identity.roles.includes(active) && (
-          <p role="status">Your account does not have access to {names[active]} administration.</p>
-        )}
-      </section>
-      {active === "learn" && identity?.roles.includes(active) && <LearnReviews onSessionEnd={redirectToLogin} />}
-      {active === "protocol" && identity?.roles.includes(active) && <ProtocolOverview onSessionEnd={redirectToLogin} />}
+      </div>
     </div>
   );
 }

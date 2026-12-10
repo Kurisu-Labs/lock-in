@@ -109,10 +109,7 @@ export function ResultsView() {
           <h1 id="results-title" className="page-title">
             Results
           </h1>
-          <p className="lead">
-            Every learner result your platform sent, newest first. Open one to see the on-chain
-            commitment and where the deposit went.
-          </p>
+          <p className="lead">Every learner result you sent, newest first.</p>
         </div>
 
         <nav aria-label="Filter by execution status">
