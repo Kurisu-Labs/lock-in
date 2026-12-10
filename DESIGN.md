@@ -1,6 +1,8 @@
 # Lock-In: DESIGN.md (v3, "Clear Ledger")
 
-Direction file for **Lock-In Learn** (`apps/web`). Read it for direction, then apply the `antislop` skills in **during** mode while you build. It replaces v2 ("Maroon Ledger, Warm Hands"), which is archived at `design-system/archive/DESIGN-v2-maroon-ledger.md`. The Protocol site (`apps/protocol`) still uses the v2 tokens until it is migrated on purpose.
+Direction file for **Lock-In Learn** (`apps/web`) and **Lock-In Protocol** (`apps/protocol`: the public site, the partner Console, and the internal Admin). Read it for direction, then apply the `antislop` skills in **during** mode while you build. It replaces v2 ("Maroon Ledger, Warm Hands"), archived at `design-system/archive/DESIGN-v2-maroon-ledger.md`.
+
+**Protocol specifics:** the public pages (Home, Showcase, Docs) keep a top navigation, since visitors browse rather than work. The Console and Admin are workspaces, so they add the same icon sidebar as Learn: Results and Setup in the Console, and one item per admin role in Admin, each with an account card holding the sign-out action.
 
 ```
 Dial: ENERGY 2 / RHYTHM 2 / MOTION 1

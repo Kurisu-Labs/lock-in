@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
 import { type PartnerMe, consoleApi, signInPath } from "../../../lib/console-api";
+import { AppSidebar } from "../../_components/app-sidebar";
+import { ChecklistIcon, SlidersIcon } from "../../_components/icons";
 import { RetryNotice } from "./retry-notice";
 
 interface ConsoleSessionContextValue {
@@ -42,7 +44,6 @@ type State =
 
 export function ConsoleSession({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname() ?? "/console";
   const redirectToSignIn = useSignInRedirect();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [signingOut, setSigningOut] = useState(false);
@@ -108,37 +109,39 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
 
   const { partner } = state;
   const setupIncomplete = partner.status === "ACTIVE" && partner.setup && !partner.setup.isComplete;
-  const onSetupPage = pathname.startsWith("/console/setup");
 
   return (
     <SessionContext.Provider value={{ partner, setPartner, refreshPartner }}>
-      <section className="console-bar" aria-label="Signed-in organization">
-        <div className="console-bar-inner">
-          <div className="console-who">
-            <span className="label">Organization</span>
-            <span className="console-issuer">
+      <div className="app-frame">
+        <AppSidebar
+          label="Console"
+          items={
+            partner.status === "ACTIVE"
+              ? [
+                  {
+                    href: "/console",
+                    label: "Results",
+                    icon: <ChecklistIcon />,
+                    exact: true,
+                    also: ["/console/results"],
+                  },
+                  {
+                    href: "/console/setup",
+                    label: "Setup",
+                    icon: <SlidersIcon />,
+                    note: setupIncomplete ? "To do" : undefined,
+                  },
+                ]
+              : []
+          }
+        >
+          <div className="sidebar-card">
+            <span className="meta">Organization</span>
+            <span className="sidebar-card-title">
               {partner.label && partner.label !== partner.issuerId ? partner.label : partner.issuerId}
             </span>
-            {partner.email ? <span className="meta">{partner.email}</span> : null}
+            {partner.email ? <span className="meta" style={{ overflowWrap: "anywhere" }}>{partner.email}</span> : null}
             <span className="tag tag-devnet">Devnet</span>
-          </div>
-          <div className="console-bar-actions">
-            {partner.status === "ACTIVE" ? (
-              <nav aria-label="Console sections" className="btn-row">
-                <Link
-                  href="/console"
-                  className={`btn btn-small ${!onSetupPage ? "btn-primary" : "btn-quiet"}`}
-                >
-                  Results
-                </Link>
-                <Link
-                  href="/console/setup"
-                  className={`btn btn-small ${onSetupPage ? "btn-primary" : "btn-quiet"}`}
-                >
-                  {setupIncomplete ? "Setup (Action needed)" : "Setup"}
-                </Link>
-              </nav>
-            ) : null}
             {signOutError ? (
               <span className="meta" role="alert">
                 {signOutError}
@@ -153,9 +156,9 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
-        </div>
-      </section>
+        </AppSidebar>
 
+        <div className="app-content">
       {partner.status === "PENDING_APPROVAL" ? (
         <section className="panel" aria-labelledby="pending-title">
           <div className="narrow stack-lg">
@@ -222,6 +225,8 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
       ) : (
         children
       )}
+        </div>
+      </div>
     </SessionContext.Provider>
   );
 }
