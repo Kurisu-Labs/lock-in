@@ -5,7 +5,6 @@ import {
   type PassResolutionSource,
   loadPassProofForPage,
 } from "../../../lib/server/pass-proof";
-import { TopNavBar } from "../../_components/app-shell";
 import { CheckCircleIcon, ExternalLinkIcon, UnlockIcon } from "../../_components/icons";
 import { CopyButton } from "../../_components/ui-primitives";
 import { CredentialOptInPanel } from "./credential-panel";
@@ -61,7 +60,6 @@ export default async function VerifyProofPage({
         className="panel panel-hero panel-hero-compact stack-sm no-print"
         aria-labelledby="verify-hero-heading"
       >
-        <TopNavBar variant="hero" />
         <div className="page-header-row" style={{ padding: 0 }}>
           <h1 id="verify-hero-heading" className="display-md">
             Completion Proof
@@ -274,7 +272,7 @@ export default async function VerifyProofPage({
             </Link>
             <Link href="/dashboard" className="btn btn-secondary">
               <UnlockIcon width={16} height={16} />
-              <span>My Progress</span>
+              <span>My learning</span>
             </Link>
           </div>
         </section>

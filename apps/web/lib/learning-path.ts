@@ -361,3 +361,25 @@ export async function loadRestrictedTransactionLab(
 
   return loadRestrictedTransactionLabMock(access);
 }
+
+export interface PublishedPath {
+  id: string;
+  title: string;
+  description: string;
+  url: string;
+  steps: readonly LearningPathStepMetadata[];
+}
+
+/**
+ * Path catalog for /paths. Solana Basics is the only path today; new paths are added here and
+ * get a card on /paths and their own /paths/[slug] page.
+ */
+export const PUBLISHED_PATHS: readonly PublishedPath[] = [
+  {
+    id: LEARNING_PATH_ID,
+    title: LEARNING_PATH_TITLE,
+    description: LEARNING_PATH_DESCRIPTION,
+    url: LEARNING_PATH_URL,
+    steps: LEARNING_PATH_STEP_METADATA,
+  },
+];

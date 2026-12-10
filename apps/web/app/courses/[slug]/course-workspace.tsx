@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent } from "react";
-import { useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   COURSE_MODULES,
   GRADED_QUESTIONS,
@@ -15,20 +15,39 @@ import {
   type CourseCatalogItem,
   getEnrollmentWindow,
 } from "../../../lib/policy";
-import { TopNavBar } from "../../_components/app-shell";
-import { AlertIcon, CheckCircleIcon, LockIcon, UnlockIcon } from "../../_components/icons";
+import { StatusChip, commitmentStatus } from "../../_components/commitment-status";
+import { courseTint } from "../../_components/course-catalog";
+import {
+  AlertIcon,
+  BookIcon,
+  CheckCircleIcon,
+  ChecklistIcon,
+  ClipboardIcon,
+  ClockIcon,
+  LockIcon,
+  RouteIcon,
+  UnlockIcon,
+  UploadIcon,
+} from "../../_components/icons";
+import { TermsPanel } from "../../_components/terms-panel";
 import { CoursePolicyStatus } from "../../_components/course-policy-status";
 import { useMockApp } from "../../_components/mock-provider";
 import { CopyButton, DeadlineValue } from "../../_components/ui-primitives";
 
 type CourseTab = "modules" | "practice" | "rubric" | "submit";
 
-const TABS: readonly { id: CourseTab; label: string }[] = [
-  { id: "modules", label: "Lessons (4)" },
-  { id: "practice", label: "Practice quiz" },
-  { id: "rubric", label: "Passing guide" },
-  { id: "submit", label: "Submit work" },
-];
+const SECTION_PARAM: Record<CourseTab, string> = {
+  modules: "lessons",
+  practice: "quiz",
+  rubric: "guide",
+  submit: "submit",
+};
+
+function tabFromSearch(search: string): CourseTab | null {
+  const value = new URLSearchParams(search).get("section");
+  const match = (Object.keys(SECTION_PARAM) as CourseTab[]).find((tab) => SECTION_PARAM[tab] === value);
+  return match ?? null;
+}
 
 export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem }) {
   const {
@@ -46,7 +65,20 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
     submitWork,
   } = useMockApp();
 
-  const [activeTab, setActiveTab] = useState<CourseTab>("modules");
+  const [activeTab, setActiveTabState] = useState<CourseTab>("modules");
+
+  // Each section has its own URL (?section=) so refresh and Back restore it (DESIGN.md 8).
+  useEffect(() => {
+    const fromUrl = tabFromSearch(window.location.search);
+    if (fromUrl) setActiveTabState(fromUrl);
+  }, []);
+
+  const setActiveTab = (tab: CourseTab) => {
+    setActiveTabState(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", SECTION_PARAM[tab]);
+    window.history.replaceState(null, "", url);
+  };
   const [practiceAnswers, setPracticeAnswers] = useState<Record<string, string>>({});
   const [practiceChecked, setPracticeChecked] = useState(false);
 
@@ -80,6 +112,45 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
 
   const canSubmitGraded =
     commitment?.state === "ACTIVE" && Boolean(commitment.submissionStatus.canSubmit);
+
+  const sections: { id: CourseTab; label: string; state: string; icon: ReactNode; tint: string }[] = [
+    {
+      id: "modules",
+      label: "Lessons",
+      state: `${completedModules.length} of ${COURSE_MODULES.length} read`,
+      icon: <BookIcon width={16} height={16} />,
+      tint: "tint-sky",
+    },
+    {
+      id: "practice",
+      label: "Practice quiz",
+      state: "Free, never uses a try",
+      icon: <ChecklistIcon width={16} height={16} />,
+      tint: "tint-mint",
+    },
+    {
+      id: "rubric",
+      label: "Passing guide",
+      state: quizOnly
+        ? `Pass with ${assessment?.passingScore} of ${assessment?.totalQuestions}`
+        : `${RUBRIC_CRITERIA.length} parts reviewed`,
+      icon: <ClipboardIcon width={16} height={16} />,
+      tint: "tint-lilac",
+    },
+    {
+      id: "submit",
+      label: "Submit work",
+      state: !isSignedIn
+        ? "Sign in first"
+        : !commitment
+          ? "Needs a locked deposit"
+          : canSubmitGraded
+            ? `${commitment.submissionStatus.attemptsUsed} of ${cohort.maxAttempts} tries used`
+            : "Closed for this course",
+      icon: <UploadIcon width={16} height={16} />,
+      tint: "tint-apricot",
+    },
+  ];
 
   const handleGradedSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -137,95 +208,126 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
 
   return (
     <>
-      <section className="panel panel-hero stack-md" aria-labelledby="course-page-heading">
-        <TopNavBar variant="hero" />
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link href="/courses" className="breadcrumb-link">
+          Courses
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{course.title}</span>
+      </nav>
 
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href="/courses" className="breadcrumb-link">
-            Courses
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">{course.title}</span>
-        </nav>
+      <div className={`hero-block hero-grid ${courseTint(cohort)}`}>
+        <div className="stack-md">
+        <section className="course-header" aria-labelledby="course-page-heading">
+          <span className="type-band">
+            <span className="type-band-tag">
+              {cohort.openCourse ? "Open course" : cohort.hybrid ? "Paid course" : "Invited class"}
+            </span>
+          </span>
 
-        <h1 id="course-page-heading" className="display-md">
-          {course.title}
-        </h1>
-        <p className="prose">{course.description}</p>
+          <h1 id="course-page-heading" className="display-md">
+            {course.title}
+          </h1>
+          <p className="lead">{course.description}</p>
 
-        <div className="action-row">
           {commitment ? (
-            <Link href="/dashboard" className="btn btn-secondary">
-              View my progress
-            </Link>
-          ) : (
-            <Link href={courseItem.rulesPath} className={canStart ? "btn btn-primary" : "btn btn-secondary"}>
-              {canStart ? "Start course" : mode === "live" ? "View class rules" : `Rules & deposit (${principal} Test USDC)`}
-            </Link>
-          )}
-        </div>
-
-        <div className="stack-sm">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <span className="hero-meta-text">
-              Lessons read: {completedModules.length} of {COURSE_MODULES.length}
-              {canSubmitGraded
-                ? ` · ${commitment?.submissionStatus.attemptsUsed ?? 0} of ${cohort.maxAttempts} tries used`
-                : ""}
-            </span>
-            <span className="mono hero-meta-text">{progressPercent}%</span>
-          </div>
-          <div className="progress-row">
-            <div
-              className="progress-track"
-              role="progressbar"
-              aria-valuenow={progressPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Lesson reading progress"
-            >
-              <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
-            </div>
-            <span
-              className={`progress-cap ${allModulesDone ? "progress-cap-done" : ""}`}
-              title={allModulesDone ? "All lessons completed" : "Finish all 4 lessons"}
-            >
-              {allModulesDone ? (
-                <UnlockIcon width={15} height={15} />
-              ) : (
-                <LockIcon width={15} height={15} />
+            <div className="action-row">
+              <StatusChip status={commitmentStatus(commitment)} />
+              {commitment.state === "ACTIVE" && commitment.withdrawnAt === null && (
+                <span className="brass-seal">
+                  <LockIcon width={16} height={16} />
+                  <span className="money">{principal} Test USDC</span> locked
+                </span>
               )}
-            </span>
-          </div>
-        </div>
-      </section>
+            </div>
+          ) : (
+            <div className="action-row">
+              <Link href={courseItem.rulesPath} className="btn btn-primary">
+                {canStart || mode === "mock" ? "Join this course" : "View class terms"}
+              </Link>
+              <button type="button" className="btn btn-tertiary" onClick={() => setActiveTab("modules")}>
+                Preview lessons for free
+              </button>
+            </div>
+          )}
 
-      <section className="panel" aria-label="Course workspace">
-        <div className="tab-bar" role="tablist" aria-label="Course sections">
-          {TABS.map((tab) => (
+          {(commitment || completedModules.length > 0) && (
+          <div className="stack-sm">
+            <div className="page-header-row" style={{ alignItems: "center" }}>
+              <span className="hero-meta-text">
+                Lessons read: {completedModules.length} of {COURSE_MODULES.length}
+                {canSubmitGraded
+                  ? ` · ${commitment?.submissionStatus.attemptsUsed ?? 0} of ${cohort.maxAttempts} tries used`
+                  : ""}
+              </span>
+              <span className="mono hero-meta-text">{progressPercent}%</span>
+            </div>
+            <div className="progress-row">
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuenow={progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Lesson reading progress"
+              >
+                <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
+              </div>
+              <span
+                className={`progress-cap ${allModulesDone ? "progress-cap-done" : ""}`}
+                title={allModulesDone ? "All lessons completed" : `Finish all ${COURSE_MODULES.length} lessons`}
+              >
+                {allModulesDone ? <UnlockIcon width={15} height={15} /> : <LockIcon width={15} height={15} />}
+              </span>
+            </div>
+          </div>
+          )}
+
+          {commitment && (
+            <div className="action-row">
+              <Link href="/dashboard" className="btn btn-secondary">
+                Open My learning
+              </Link>
+            </div>
+          )}
+        </section>
+        <ul className="fact-row" aria-label="Course facts">
+          <Fact tint="tint-sky" icon={<BookIcon />} label="Lessons" value={`${COURSE_MODULES.length} lessons`} />
+          <Fact tint="tint-mint" icon={<ChecklistIcon />} label="Practice quiz" value="Free, unlimited" />
+          <Fact tint="tint-butter" icon={<ClockIcon />} label="Time to finish" value={courseItem.durationLabel} />
+          <Fact tint="tint-lilac" icon={<RouteIcon />} label="Prerequisites" value="None" />
+        </ul>
+        </div>
+
+        <TermsPanel cohort={cohort} cutoffAt={commitment?.cutoffAt} />
+      </div>
+
+
+      <div className="workspace">
+        <div className="section-rail" role="tablist" aria-label="Course sections" aria-orientation="vertical">
+          {sections.map((section) => (
             <button
-              key={tab.id}
+              key={section.id}
               type="button"
               role="tab"
-              id={`tab-${tab.id}`}
-              aria-selected={activeTab === tab.id}
-              aria-controls={`panel-${tab.id}`}
-              className="tab-btn"
-              onClick={() => setActiveTab(tab.id)}
+              id={`tab-${section.id}`}
+              aria-selected={activeTab === section.id}
+              aria-controls={`panel-${section.id}`}
+              className="rail-item"
+              onClick={() => setActiveTab(section.id)}
             >
-              {tab.label}
+              <span className={`icon-chip icon-chip-sm ${section.tint}`} aria-hidden="true">
+                {section.icon}
+              </span>
+              <span>
+                <span className="rail-title">{section.label}</span>
+                <span className="rail-state">{section.state}</span>
+              </span>
             </button>
           ))}
         </div>
 
+      <section className="panel" aria-label="Course workspace">
         {activeTab === "modules" && (
           <div
             id="panel-modules"
@@ -287,7 +389,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
             <div className="action-row" style={{ paddingTop: 8 }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-secondary"
                 onClick={() => setActiveTab("practice")}
               >
                 Try the practice quiz
@@ -427,9 +529,11 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
             </table>}
 
             <div className="action-row">
-              <Link href={courseItem.rulesPath} className="btn btn-primary">
-                See rules &amp; join
-              </Link>
+              {!commitment && (
+                <Link href={courseItem.rulesPath} className="btn btn-secondary">
+                  Read the terms and join
+                </Link>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -557,7 +661,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                 </p>
                 <div className="action-row">
                   <Link href="/dashboard" className="btn btn-primary">
-                    View My Progress
+                    Open My learning
                   </Link>
                 </div>
               </div>
@@ -684,7 +788,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                     </dl>
                     <div>
                       <Link href="/dashboard" className="btn btn-secondary">
-                        View My Progress
+                        Open My learning
                       </Link>
                     </div>
                   </div>
@@ -712,6 +816,21 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
           </div>
         )}
       </section>
+      </div>
     </>
+  );
+}
+
+function Fact({ tint, icon, label, value }: { tint: string; icon: ReactNode; label: string; value: string }) {
+  return (
+    <li className="fact">
+      <span className={`icon-chip ${tint}`} aria-hidden="true">
+        {icon}
+      </span>
+      <span>
+        <span className="fact-label">{label}</span>
+        <span className="fact-value">{value}</span>
+      </span>
+    </li>
   );
 }

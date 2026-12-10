@@ -11,7 +11,6 @@ import {
   isCourse2Accessible,
   loadRestrictedTransactionLab,
 } from "../../../lib/learning-path";
-import { TopNavBar } from "../../_components/app-shell";
 import {
   AlertIcon,
   CheckCircleIcon,
@@ -146,7 +145,6 @@ export function TransactionLabWorkspace() {
         className="panel panel-hero panel-hero-compact stack-md"
         aria-labelledby="lab-course-heading"
       >
-        <TopNavBar variant="hero" />
 
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href={LEARNING_PATH_URL} className="breadcrumb-link">

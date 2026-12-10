@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   formatDurationFriendly,
   formatSlashPercent,
@@ -22,136 +22,84 @@ import {
   MenuIcon,
   MoonIcon,
   SlidersIcon,
+  BookIcon,
+  DashboardIcon,
+  HomeIcon,
+  RouteIcon,
+  SummitIcon,
   SunIcon,
-  UserIcon,
+  WalletIcon,
 } from "./icons";
+import { StatusChip, commitmentStatus } from "./commitment-status";
 import { useMockApp } from "./mock-provider";
 import { Modal } from "./modal";
 import { CopyButton } from "./ui-primitives";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Home" },
-  { href: "/courses", label: "Courses" },
-  { href: "/paths", label: "Paths" },
-  { href: "/dashboard", label: "My Progress" },
+  { href: "/", label: "Home", icon: HomeIcon },
+  { href: "/dashboard", label: "My learning", icon: DashboardIcon },
+  { href: "/courses", label: "Courses", icon: BookIcon },
+  { href: "/paths", label: "Paths", icon: RouteIcon },
+  { href: "/challenges", label: "Challenges", icon: SummitIcon },
 ] as const;
 
 function isNavActive(href: string, pathname: string): boolean {
   if (href === "/") return pathname === "/";
   if (href === "/courses") return pathname.startsWith("/courses") || pathname === "/rules";
-  if (href === "/paths") return pathname.startsWith("/paths");
   return pathname.startsWith(href);
 }
 
-interface ShellNavContextValue {
-  mobileNavOpen: boolean;
-  openMobileNav: () => void;
+function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  return (
+    <>
+      {NAV_ITEMS.map((item) => (
+        <Link
+          key={item.href}
+          href={item.href}
+          className="nav-link"
+          aria-current={isNavActive(item.href, pathname) ? "page" : undefined}
+          onClick={onNavigate}
+        >
+          <item.icon width={20} height={20} />
+          <span>{item.label}</span>
+        </Link>
+      ))}
+    </>
+  );
 }
 
-const ShellNavContext = createContext<ShellNavContextValue>({
-  mobileNavOpen: false,
-  openMobileNav: () => {},
-});
+function SidebarCourse() {
+  const { course, scenario } = useMockApp();
+  const commitment = scenario.data?.commitment ?? null;
+  if (!course || !commitment) return null;
+  return (
+    <div className="sidebar-course">
+      <span className="meta-text">Your course</span>
+      <span className="sidebar-course-title">{course.title}</span>
+      <StatusChip status={commitmentStatus(commitment)} />
+      <Link href="/dashboard" className="btn btn-secondary btn-block">
+        Open My learning
+      </Link>
+    </div>
+  );
+}
 
-export function TopNavBar({ variant }: { variant: "hero" | "standalone" }) {
-  const pathname = usePathname();
-  const { mobileNavOpen, openMobileNav } = useContext(ShellNavContext);
-  const {
-    scenario,
-    wrongNetwork,
-    theme,
-    setWrongNetwork,
-    openModal,
-    toggleTheme,
-  } = useMockApp();
+function SiteHeader({ onOpenMenu, menuOpen }: { onOpenMenu: () => void; menuOpen: boolean }) {
+  const { scenario, wrongNetwork, theme, setWrongNetwork, openModal, toggleTheme } = useMockApp();
 
   const isSignedIn = scenario.status !== 401;
   const walletAddress = scenario.data?.wallet ?? MOCK_WALLET_ADDRESS;
 
   return (
-    <header className={variant === "hero" ? "hero-nav-header" : "shell-header"}>
-      {variant === "hero" && (
-        <div className="notch-tab-bg" aria-hidden="true">
-          <svg
-            aria-hidden="true"
-            className="notch-tab-svg"
-            viewBox="0 0 280 54"
-            preserveAspectRatio="none"
-            fill="none"
-          >
-            <path
-              d="M0 0H280C260 0 250 8 242 24C234 40 226 52 208 52H72C54 52 46 40 38 24C30 8 20 0 0 0Z"
-              fill="var(--bezel)"
-            />
-            <path
-              d="M0 0.5C20 0.5 30 8 38 24C46 40 54 52 72 52H208C226 52 234 40 242 24C250 8 260 0.5 280 0.5"
-              stroke="var(--line)"
-              strokeWidth="1"
-            />
-          </svg>
-        </div>
-      )}
-
-      <div className={variant === "hero" ? "header-bar-3col hero-nav-grid" : "header-bar-3col"}>
-        <nav className="desktop-nav" aria-label="Primary">
-          {NAV_ITEMS.map((item) => {
-            const active = isNavActive(item.href, pathname);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="nav-link"
-                aria-current={active ? "page" : undefined}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <Link
-          href="/"
-          className={variant === "hero" ? "brand-link notch-brand-link" : "brand-link brand-center"}
-          aria-label="Lock-In home"
-        >
-          <span className="brand-wordmark">LOCK-IN</span>
+    <header className="site-header">
+      <div className="header-inner">
+        <Link href="/" className="brand-link" aria-label="Lock-In home">
+          <span className="brand-wordmark" aria-hidden="true">
+            LOCK-IN
+          </span>
         </Link>
 
         <div className="header-actions">
-          {!isSignedIn ? (
-            <button
-              type="button"
-              className="wallet-chip"
-              onClick={() => openModal("connect")}
-            >
-              <span>Sign in</span>
-            </button>
-          ) : wrongNetwork ? (
-            <button
-              type="button"
-              className="wallet-chip wallet-chip-danger"
-              onClick={() => setWrongNetwork(false)}
-            >
-              <AlertIcon width={16} height={16} />
-              <span>Switch network</span>
-            </button>
-          ) : (
-            <div className="wallet-chip-group">
-              <button
-                type="button"
-                className="wallet-chip"
-                onClick={() => openModal("connect")}
-                aria-label={`Account ${walletAddress}. Open account menu`}
-              >
-                <UserIcon width={16} height={16} />
-                <span className="money">{shortenSolanaAddress(walletAddress)}</span>
-              </button>
-              <span className="wide-only-control">
-                <CopyButton value={walletAddress} label="account ID" />
-              </span>
-            </div>
-          )}
-
           <button
             type="button"
             className="icon-btn desktop-only-control"
@@ -162,11 +110,37 @@ export function TopNavBar({ variant }: { variant: "hero" | "standalone" }) {
             {theme === "dark" ? <SunIcon width={18} height={18} /> : <MoonIcon width={18} height={18} />}
           </button>
 
+          {!isSignedIn ? (
+            <button type="button" className="wallet-chip" onClick={() => openModal("connect")}>
+              <WalletIcon width={16} height={16} />
+              <span>Sign in</span>
+            </button>
+          ) : wrongNetwork ? (
+            <button
+              type="button"
+              className="wallet-chip wallet-chip-danger"
+              onClick={() => setWrongNetwork(false)}
+            >
+              <AlertIcon width={16} height={16} />
+              <span>Switch to Devnet</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="wallet-chip"
+              onClick={() => openModal("connect")}
+              aria-label={`Wallet ${walletAddress}. Open account`}
+            >
+              <WalletIcon width={16} height={16} />
+              <span className="money">{shortenSolanaAddress(walletAddress)}</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="icon-btn mobile-menu-btn"
-            onClick={openMobileNav}
-            aria-expanded={mobileNavOpen}
+            onClick={onOpenMenu}
+            aria-expanded={menuOpen}
             aria-label="Open menu"
           >
             <MenuIcon width={18} height={18} />
@@ -205,6 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     wrongNetwork,
     enrollmentPaused,
     activeModal,
+    openModal,
     theme,
     actionError,
     txPhase,
@@ -246,9 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [devDrawerOpen]);
 
   return (
-    <ShellNavContext.Provider
-      value={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true) }}
-    >
+    <>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -258,6 +231,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <span>Practice mode, no real money</span>
       </section>
 
+      <SiteHeader onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
+
+      <div className="app-frame">
+        <aside className="app-sidebar" aria-label="Sidebar">
+          <nav className="sidebar-nav" aria-label="Primary">
+            <NavLinks pathname={pathname} />
+          </nav>
+          <SidebarCourse />
+        </aside>
+
+        <div className="app-main">
       <main id="main-content" className="page-shell">
         {children}
       </main>
@@ -270,36 +254,36 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {item.label}
               </Link>
             ))}
-            <Link href="/challenges">Challenges</Link>
           </div>
           <span className="meta-text">Pilot test mode · No real money</span>
         </div>
       </footer>
+        </div>
+      </div>
 
       <Modal open={mobileNavOpen} title="Menu" onClose={() => setMobileNavOpen(false)}>
         <div className="stack-md">
-          <nav className="stack-sm" aria-label="Mobile">
-            {NAV_ITEMS.map((item) => {
-              const active = isNavActive(item.href, pathname);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="nav-link"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setMobileNavOpen(false)}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
+          <nav className="mobile-nav" aria-label="Mobile">
+            <NavLinks pathname={pathname} onNavigate={() => setMobileNavOpen(false)} />
           </nav>
           <div className="action-row" style={{ paddingTop: 12, borderTop: "1px solid var(--line)" }}>
             <button type="button" className="btn btn-secondary" onClick={toggleTheme}>
               {theme === "dark" ? <SunIcon width={18} height={18} /> : <MoonIcon width={18} height={18} />}
               <span>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
             </button>
-            {isSignedIn && <CopyButton value={walletAddress} label="account ID" />}
+            {isSignedIn && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  openModal("connect");
+                }}
+              >
+                <WalletIcon width={18} height={18} />
+                <span>Account</span>
+              </button>
+            )}
           </div>
         </div>
       </Modal>
@@ -315,6 +299,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               {course?.cohort.openCourse
                 ? "Sign in with Phantom to start the course or track your progress."
                 : "Sign in with Phantom to check your class invite, lock your deposit, and track your progress."}
+            </p>
+            <p className="meta-text">
+              Lock-In has no accounts or passwords. Your wallet signs a one-time message, and that
+              signature is your sign-in.
             </p>
             {actionError && (
               <div className="callout-danger" role="alert">
@@ -349,8 +337,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="stack-md">
             <dl className="kv-list">
               <div className="kv-row">
-                <dt>Account ID</dt>
-                <dd className="money">{shortenSolanaAddress(walletAddress, 8, 8)}</dd>
+                <dt>Wallet</dt>
+                <dd style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span className="money">{shortenSolanaAddress(walletAddress, 8, 8)}</span>
+                  <CopyButton value={walletAddress} label="wallet address" />
+                </dd>
               </div>
               <div className="kv-row">
                 <dt>Status</dt>
@@ -551,6 +542,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </label>
         </aside>
       )}
-    </ShellNavContext.Provider>
+    </>
   );
 }

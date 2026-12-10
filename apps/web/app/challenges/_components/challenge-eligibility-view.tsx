@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGetChallengeEligibility } from "../../../lib/client/api";
-import { formatUtcDayAndTime, shortenSolanaAddress } from "../../../lib/format";
+import { formatUtcDayAndTime } from "../../../lib/format";
 import { LEARNING_PATH_URL } from "../../../lib/learning-path";
 import {
   CHALLENGE_PUBLIC_SUMMARY,
@@ -12,15 +12,16 @@ import {
   deriveChallengeAccessFromScenario,
   mapChallengeEligibilityApiResponse,
 } from "../../../lib/reputation-challenge";
-import { TopNavBar } from "../../_components/app-shell";
 import {
   AlertIcon,
-  CheckCircleIcon,
-  InfoIcon,
+  CheckIcon,
   LockIcon,
   RefreshIcon,
+  SealIcon,
+  SummitIcon,
   UnlockIcon,
 } from "../../_components/icons";
+import { InfoTip } from "../../_components/info-tip";
 import { useMockApp } from "../../_components/mock-provider";
 
 export function ChallengeEligibilityView() {
@@ -78,283 +79,167 @@ export function ChallengeEligibilityView() {
     }
   };
 
+  const required = eligibility?.requiredDistinctCourses ?? 2;
+  const qualified = eligibility?.qualifiedCount ?? 0;
+
   return (
     <>
-      <section
-        className="panel panel-hero panel-hero-compact stack-md"
-        aria-labelledby="challenges-heading"
-      >
-        <TopNavBar variant="hero" />
-
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href={LEARNING_PATH_URL} className="breadcrumb-link">
-            Paths
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">Internal Challenges</span>
-        </nav>
-
-        <div className="stack-sm">
-          <span className="section-kicker">Verified completion history · Reputation utility</span>
-          <h1 id="challenges-heading" className="display-md">
-            {CHALLENGE_PUBLIC_SUMMARY.title}
-          </h1>
-          <p className="prose">{CHALLENGE_PUBLIC_SUMMARY.description}</p>
-        </div>
-
-        {eligibility && (
-          <div className="stack-sm">
-            <div className="path-progress-meta">
-              <span className="hero-meta-text">
-                Verified distinct courses: {eligibility.qualifiedCount} of{" "}
-                {eligibility.requiredDistinctCourses}
-              </span>
-              <span className="mono hero-meta-text">{progressPercent}%</span>
-            </div>
-            <div className="progress-row">
-              <div
-                className="progress-track"
-                role="progressbar"
-                aria-valuenow={progressPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Challenge qualification progress"
-              >
-                <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
-              </div>
-              <span
-                className="progress-cap"
-                title={
-                  eligibility.eligible
-                    ? "Challenge unlocked"
-                    : "Pass 2 distinct courses to unlock"
-                }
-              >
-                {eligibility.eligible ? (
-                  <UnlockIcon width={15} height={15} />
-                ) : (
-                  <LockIcon width={15} height={15} />
-                )}
-              </span>
-            </div>
-          </div>
-        )}
+      <section className="panel panel-hero panel-hero-compact stack-sm" aria-labelledby="challenges-heading">
+        <h1 id="challenges-heading" className="display-md">
+          Challenges
+        </h1>
+        <p className="lead">Harder tasks that open with verified passes.</p>
       </section>
 
       {isLoading && (
-        <section className="panel stack-md" aria-labelledby="challenge-loading-heading">
-          <h2 id="challenge-loading-heading" className="panel-h3">
-            Checking your verified course completions on Solana Devnet...
-          </h2>
-          <div
-            className="stack-md"
-            role="status"
-            aria-busy="true"
-            aria-label="Loading challenge eligibility"
-          >
-            <div className="skeleton-line" style={{ width: "40%" }} />
-            <div className="skeleton-line" style={{ width: "84%" }} />
-          </div>
+        <section className="panel stack-sm" role="status" aria-busy="true">
+          <span className="meta-text">Checking your verified passes on Devnet…</span>
+          <div className="skeleton-line" style={{ width: "60%" }} />
         </section>
       )}
 
       {!isLoading && access.kind === "unauthenticated" && (
-        <section className="panel stack-md" aria-labelledby="challenge-signin-heading">
-          <div className="stack-sm">
-            <span className="status-badge status-badge-neutral">
-              <LockIcon width={14} height={14} />
-              <span>401 · Wallet sign-in required</span>
+        <div className="callout callout-info" role="status">
+          <LockIcon width={20} height={20} />
+          <div className="page-header-row" style={{ flex: 1, alignItems: "center" }}>
+            <span>
+              <strong>Sign in to see if you qualify.</strong>{" "}
+              <InfoTip label="how passes count">
+                Confirmed passes on your wallet count, one per course.
+              </InfoTip>
             </span>
-            <h2 id="challenge-signin-heading" className="section-h2">
-              Sign in to check your challenge eligibility
-            </h2>
-            <p className="prose">
-              Lock-In counts confirmed PASS outcomes tied to your active wallet session across
-              approved cohort policies. Same-course completions are deduplicated so each course
-              counts once.
-            </p>
-          </div>
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => openModal("connect")}
-            >
-              Sign in with wallet
+            <button type="button" className="btn btn-primary" onClick={() => openModal("connect")}>
+              Sign in with Phantom
             </button>
-            <Link href={CHALLENGE_URL} className="btn btn-secondary">
-              Preview challenge overview
-            </Link>
           </div>
-        </section>
+        </div>
       )}
 
       {!isLoading && access.kind === "unavailable" && (
-        <section className="panel stack-md" aria-labelledby="challenge-error-heading">
-          <div className="callout-danger stack-sm" role="alert">
-            <div className="feedback-inline-danger">
-              <AlertIcon width={18} height={18} />
-              <span>503 · Eligibility check unavailable</span>
-            </div>
-            <h2 id="challenge-error-heading" className="panel-h3">
-              Could not verify your completion history right now
-            </h2>
-            <p className="prose" style={{ margin: 0 }}>
-              {access.message} Your wallet is not marked ineligible during an RPC outage.
-            </p>
-          </div>
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleRefresh}
-              disabled={isBusy}
-            >
+        <div className="callout callout-warning" role="alert">
+          <AlertIcon width={20} height={20} />
+          <div className="page-header-row" style={{ flex: 1, alignItems: "center" }}>
+            <span>
+              <strong>Devnet did not answer. Nothing is locked.</strong>{" "}
+              <InfoTip label="Devnet outage">{access.message}</InfoTip>
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={handleRefresh} disabled={isBusy}>
               <RefreshIcon width={16} height={16} />
-              <span>Retry verification</span>
+              <span>Try again</span>
             </button>
-            <Link href={LEARNING_PATH_URL} className="btn btn-secondary">
-              View learning path
-            </Link>
           </div>
-        </section>
+        </div>
       )}
 
-      {eligibility && (
-        <section className="panel stack-lg" aria-labelledby="challenge-status-heading">
-          {eligibility.eligible ? (
-            <div className="stack-md">
-              <div className="brass-seal">
-                <UnlockIcon width={18} height={18} />
-                <span>Eligible for {eligibility.title}</span>
-              </div>
-              <div className="stack-sm">
-                <h2 id="challenge-status-heading" className="section-h2">
-                  Challenge unlocked by your verified completion history
-                </h2>
-                <p className="prose">{eligibility.requirementMessage}</p>
-              </div>
-              <div className="action-row">
-                <Link href={CHALLENGE_URL} className="btn btn-primary">
-                  Enter {eligibility.title}
-                </Link>
-                <button type="button" className="btn btn-secondary" onClick={handleRefresh}>
-                  <RefreshIcon width={16} height={16} />
-                  <span>Refresh status</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="stack-md">
-              <div className="stack-sm">
-                <span className="status-badge status-badge-neutral">
+      <div className="split-8-4">
+        <article className="card card-link course-card tint-apricot">
+          <div className="course-card-band">
+            <span>Challenge · {required} passes needed</span>
+            {eligibility && (
+              <span className="status-badge status-badge-neutral">
+                {eligibility.eligible ? (
+                  <UnlockIcon width={14} height={14} />
+                ) : (
                   <LockIcon width={14} height={14} />
-                  <span>
-                    Locked · {eligibility.qualifiedCount} of {eligibility.requiredDistinctCourses}{" "}
-                    distinct courses
-                  </span>
+                )}
+                <span>{eligibility.eligible ? "Open" : `${qualified} of ${required}`}</span>
+              </span>
+            )}
+          </div>
+          <div className="course-card-body">
+            <h2 className="course-card-title">
+              <Link href={CHALLENGE_URL} className="stretched-link">
+                {CHALLENGE_PUBLIC_SUMMARY.title}
+              </Link>
+            </h2>
+            <p className="course-card-summary">{CHALLENGE_PUBLIC_SUMMARY.description}</p>
+            {eligibility && (
+              <div className="stack-xs" style={{ marginTop: 8 }}>
+                <span className="meta-text">
+                  {eligibility.eligible
+                    ? "You qualify. Open the challenge."
+                    : `${eligibility.remainingRequired} more verified ${eligibility.remainingRequired === 1 ? "pass" : "passes"} to go`}
                 </span>
-                <h2 id="challenge-status-heading" className="section-h2">
-                  {eligibility.remainingRequired} more distinct approved course PASS required
-                </h2>
-                <p className="prose">{eligibility.requirementMessage}</p>
-              </div>
-
-              {eligibility.duplicateCompletionsExcluded > 0 && (
-                <div className="callout-tint stack-sm">
-                  <div className="path-inline-note">
-                    <InfoIcon width={16} height={16} />
-                    <strong>Duplicate same-course completion excluded</strong>
-                  </div>
-                  <p className="meta-text" style={{ margin: 0, color: "var(--ink-2)" }}>
-                    {eligibility.duplicateCompletionsExcluded} additional verified PASS for a course
-                    you already passed was deduplicated. Each distinct course ID counts once.
-                  </p>
+                <div
+                  className="progress-track"
+                  role="progressbar"
+                  aria-valuenow={progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Challenge qualification progress"
+                >
+                  <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
                 </div>
-              )}
-
-              <div className="action-row">
-                <Link href={LEARNING_PATH_URL} className="btn btn-primary">
-                  Continue learning path
-                </Link>
-                <Link href={CHALLENGE_URL} className="btn btn-secondary">
-                  Preview challenge overview
-                </Link>
-                <button type="button" className="btn btn-tertiary" onClick={handleRefresh}>
-                  Refresh status
-                </button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+          <div className="course-card-meta">
+            <span className="course-card-meta-item">
+              <SummitIcon width={16} height={16} />
+              Distinct courses only
+            </span>
+          </div>
+        </article>
 
-          <hr className="section-rule" />
-
-          <div className="stack-md">
-            <div className="stack-sm" style={{ gap: 4 }}>
-              <h3 className="panel-h3">Verified completions counted ({eligibility.qualifiedCount})</h3>
-              <p className="meta-text" style={{ margin: 0 }}>
-                Only confirmed FINAL/PASS or SETTLED/PASS outcomes on approved cohort policies for
-                your active wallet are counted.
-              </p>
-            </div>
-
-            {eligibility.countedCourses.length === 0 ? (
-              <div className="callout-tint">
-                <p className="meta-text" style={{ margin: 0, color: "var(--ink-2)" }}>
-                  No verified distinct course PASS outcomes counted on this wallet yet.
-                </p>
-              </div>
-            ) : (
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th>Course</th>
-                    <th>Commitment PDA</th>
-                    <th>Passed (UTC)</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {eligibility.countedCourses.map((course) => (
-                    <tr key={course.courseId}>
-                      <td data-label="Course">
-                        <strong>{course.courseTitle}</strong>
-                      </td>
-                      <td data-label="Commitment PDA">
-                        <Link
-                          href={`/verify/${encodeURIComponent(course.commitmentAddress)}`}
-                          className="catalog-title-link mono"
-                        >
-                          {shortenSolanaAddress(course.commitmentAddress, 6, 6)}
-                        </Link>
-                      </td>
-                      <td data-label="Passed (UTC)" className="mono">
-                        {formatUtcDayAndTime(course.finalizedAt)}
-                      </td>
-                      <td data-label="Status">
-                        <span className="status-badge status-badge-success">
-                          <CheckCircleIcon width={14} height={14} />
-                          <span>Counted</span>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <aside className="side-card" aria-labelledby="counted-heading">
+          <div className="page-header-row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+            <h2 id="counted-heading" className="side-card-title">
+              <span className="icon-chip icon-chip-sm tint-mint" aria-hidden="true">
+                <SealIcon width={16} height={16} />
+              </span>
+              Your verified passes
+              <InfoTip label="verified passes">
+                Only final or settled passes on approved courses count. A second pass in the same
+                course counts once.
+              </InfoTip>
+            </h2>
+            {eligibility && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={handleRefresh}
+                aria-label="Refresh challenge status"
+                title="Refresh status"
+              >
+                <RefreshIcon width={16} height={16} />
+              </button>
             )}
           </div>
 
-          {mode === "mock" && (
-            <p className="meta-text" style={{ margin: 0 }}>
-              Mock preview: use the bottom-left <strong>Dev: fixture</strong> drawer to compare a
-              qualified wallet (<strong>Settled PASS (v2 bonus claimed)</strong> or{" "}
-              <strong>Settled PASS (appeal won)</strong>), a wallet with 1 course + 1 excluded
-              duplicate (<strong>Settled PASS</strong>), an unqualified wallet (<strong>Eligible</strong>
-              ), <strong>401 Not signed in</strong>, and <strong>503 Devnet unavailable</strong>.
+          {!eligibility || eligibility.countedCourses.length === 0 ? (
+            <p className="meta-text">None yet.</p>
+          ) : (
+            <ul className="kv-list" style={{ listStyle: "none" }}>
+              {eligibility.countedCourses.map((course) => (
+                <li key={course.courseId} className="kv-row">
+                  <span>
+                    <CheckIcon width={14} height={14} /> <strong>{course.courseTitle}</strong>
+                  </span>
+                  <Link
+                    href={`/verify/${encodeURIComponent(course.commitmentAddress)}`}
+                    className="meta-text"
+                    title={formatUtcDayAndTime(course.finalizedAt)}
+                  >
+                    Proof
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {eligibility && eligibility.duplicateCompletionsExcluded > 0 && (
+            <p className="meta-text">
+              {eligibility.duplicateCompletionsExcluded} repeat pass not counted.
             </p>
           )}
-        </section>
-      )}
+
+          {eligibility && !eligibility.eligible && (
+            <Link href={LEARNING_PATH_URL} className="btn btn-secondary btn-block">
+              Continue the path
+            </Link>
+          )}
+        </aside>
+      </div>
     </>
   );
 }
