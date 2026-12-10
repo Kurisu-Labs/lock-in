@@ -9,7 +9,7 @@ import {
   formatUtcDayAndTime,
   shortenSolanaAddress,
 } from "../../../../lib/format";
-import type { CourseCatalogItem } from "../../../../lib/policy";
+import { type CourseCatalogItem, getEnrollmentWindow } from "../../../../lib/policy";
 import { TopNavBar } from "../../../_components/app-shell";
 import { CoursePolicyStatus } from "../../../_components/course-policy-status";
 import { LockIcon } from "../../../_components/icons";
@@ -50,12 +50,13 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const passRefund = formatUsdcAmount(cohort.openingPreview.passRefund, cohort.decimals);
   const failRefund = formatUsdcAmount(cohort.openingPreview.failRefund, cohort.decimals);
   const failSlash = formatUsdcAmount(cohort.openingPreview.failSlash, cohort.decimals);
-  const showPooledBonus = cohort.bonusPool && (!hybrid || cohort.bonusPool.bonusCapBps > 0);
+  const showPooledBonus = cohort.bonusPool && cohort.bonusPool.bonusCapBps > 0;
 
   const isSignedIn = scenario.status !== 401;
   const isUnavailable = scenario.status === 503;
   const commitment = scenario.data?.commitment ?? null;
-  const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused;
+  const enrollmentWindow = mode === "live" ? getEnrollmentWindow(cohort, Date.now()) : "open";
+  const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused && enrollmentWindow === "open";
   const allChecked = ackTestMode && ackTerms && ackPublic;
 
   return (
@@ -79,8 +80,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
           Rules &amp; deposit for {course.title}
         </h1>
         <p className="prose">
-          Read these terms before putting down your deposit. Once you join, the schedule and payout
-          rules stay fixed for this class.
+          {cohort.selfPaced
+            ? "Your learning time starts when you confirm your deposit in Phantom."
+            : "Read these terms before putting down your deposit. The payout rules stay fixed after you join."}
         </p>
       </section>
 
@@ -158,7 +160,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <p className="meta-text" style={{ margin: 0 }}>
               {hybrid
                 ? "This class has no pooled bonus. After a final outcome, you can settle your stake and course payment from My Progress."
-                : "No platform fee and no pooled bonus. Refunds are sent automatically, and you can also claim manually anytime."}
+                : cohort.bonusPool
+                  ? "This class has no pooled bonus. You can claim your refund from My Progress after a final outcome."
+                  : "No platform fee and no pooled bonus. Refunds are sent automatically, and you can also claim manually anytime."}
             </p>
           )}
         </div>
@@ -298,7 +302,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
 
       <aside className="panel stack-md" aria-labelledby="lock-action-heading">
         <h2 id="lock-action-heading" className="panel-h3">
-          Join {course.title}
+          {commitment ? "Your course" : "Start course"}
         </h2>
 
         {isLoading ? (
@@ -306,21 +310,6 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             <div className="skeleton-line" style={{ width: "65%" }} />
             <div className="skeleton-line" style={{ width: "100%" }} />
             <span className="meta-text">Checking your invite...</span>
-          </div>
-        ) : !isSignedIn ? (
-          <div className="stack-md">
-            <p className="prose">
-              {hybrid
-                ? "Sign in to check your invitation before checkout."
-                : "Sign in to check whether your account is invited and put down your deposit."}
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => openModal("connect")}
-            >
-              Sign in with Phantom
-            </button>
           </div>
         ) : isUnavailable ? (
           <div className="stack-md">
@@ -338,30 +327,37 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
               </div>
             )}
             <p className="prose">
-              You already have an active deposit for this class. Track your deadline and submit work
-              from My Progress.
+              See your deadline, submission status, or refund in My Progress.
             </p>
             <Link href="/dashboard" className="btn btn-primary">
               Go to My Progress
             </Link>
           </div>
-        ) : enrollmentPaused ? (
+        ) : enrollmentWindow !== "open" || enrollmentPaused ? (
           <div className="stack-md">
             <p className="prose">
-              New sign-ups are paused for now. You can still preview the lessons and practice quiz.
+              {enrollmentWindow === "closed" ? "Enrollment for this class has closed."
+                : enrollmentWindow === "upcoming" ? "Enrollment for this class has not opened yet."
+                : "New sign-ups are paused."} You can still preview the lessons and practice quiz.
             </p>
             <Link href={courseItem.coursePath} className="btn btn-secondary">
-              Open course
+              Preview lessons
             </Link>
+          </div>
+        ) : !isSignedIn ? (
+          <div className="stack-md">
+            <p className="prose">Sign in with the wallet you registered for this class.</p>
+            <button type="button" className="btn btn-primary" onClick={() => openModal("connect")}>
+              Sign in with Phantom
+            </button>
           </div>
         ) : !canEnroll ? (
           <div className="stack-md">
             <p className="prose">
-              This pilot class is invite-only and your account is not on the list yet. You can still
-              read all lessons and try the practice quiz.
+              This wallet cannot join the class. Check that you signed in with the wallet you registered.
             </p>
             <Link href={courseItem.coursePath} className="btn btn-primary">
-              Open course
+              Preview lessons
             </Link>
           </div>
         ) : (
@@ -388,10 +384,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   onChange={(event) => setAckTerms(event.target.checked)}
                 />
                 <span>
-                  I understand the deadline, the{" "}
-                  <span className="money">{formatSlashPercent(cohort.slashBps)}</span> deduction if
-                  I do not pass, and the {formatDurationFriendly(cohort.appealSeconds)} appeal
-                  window.{hybrid && " I also understand when the course price and cashback are paid."}
+                  I understand the deadline and the {formatDurationFriendly(cohort.appealSeconds)} appeal window.
+                  {cohort.slashBps > 0 && <> If I do not pass, I understand that <span className="money">{formatSlashPercent(cohort.slashBps)}</span> of my deposit is deducted.</>}
+                  {hybrid && " I also understand when the course price and cashback are paid."}
                 </span>
               </label>
               <label className="check-row">
@@ -421,7 +416,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
       </aside>
 
       <Modal
-        open={confirmOpen}
+        open={confirmOpen && canEnroll}
         title={`Confirm ${checkoutTotal} Test USDC ${hybrid ? "checkout" : "deposit"}`}
         onClose={() => setConfirmOpen(false)}
       >

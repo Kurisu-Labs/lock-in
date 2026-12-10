@@ -9,7 +9,7 @@ import {
   LEARNING_PATH_URL,
   isCourse2Accessible,
 } from "../../lib/learning-path";
-import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES } from "../../lib/policy";
+import { DEFAULT_COURSE_SLUG, PUBLISHED_COURSES, getEnrollmentWindow } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
 import { CoursePolicyStatus } from "../_components/course-policy-status";
 import { AlertIcon, LockIcon, UnlockIcon } from "../_components/icons";
@@ -68,6 +68,9 @@ export default function CoursesCatalogPage() {
               ? item.durationLabel
               : cohort.selfPaced ? formatDurationFriendly(cohort.selfPaced.courseDurationSeconds) : null;
             const isEnrolled = Boolean(activeCommitment);
+            const enrollmentWindow = mode === "live" ? getEnrollmentWindow(cohort, Date.now()) : "open";
+            const canStart = mode === "live" && !isEnrolled && !enrollmentPaused &&
+              enrollmentWindow === "open" && (scenario.status === 401 || scenario.data?.canEnroll);
 
             return (
               <article key={item.slug} className="catalog-row">
@@ -87,7 +90,9 @@ export default function CoursesCatalogPage() {
 
                   <p className="meta-text" style={{ margin: 0 }}>
                     {item.lessonsCount} lessons{duration && ` · ${duration}`} · {cohort.maxAttempts} tries allowed
-                    {enrollmentPaused && !isEnrolled ? " · Sign-ups paused" : ""}
+                    {!isEnrolled && (enrollmentWindow === "closed" ? " · Enrollment closed"
+                      : enrollmentWindow === "upcoming" ? " · Enrollment opens soon"
+                      : enrollmentPaused ? " · Sign-ups paused" : "")}
                   </p>
                 </div>
 
@@ -109,17 +114,17 @@ export default function CoursesCatalogPage() {
                   </dl>
 
                   <div className="action-row">
-                    <Link
-                      href={item.coursePath}
-                      className={course2Unlocked ? "btn btn-secondary" : "btn btn-primary"}
-                    >
-                      {course2Unlocked ? "Review course" : "Open course"}
+                    {canStart && (
+                      <Link href={item.rulesPath} className="btn btn-primary">Start course</Link>
+                    )}
+                    <Link href={item.coursePath} className={canStart || course2Unlocked ? "btn btn-secondary" : "btn btn-primary"}>
+                      {isEnrolled || course2Unlocked ? "Review course" : mode === "live" ? "Preview lessons" : "Open course"}
                     </Link>
                     {isEnrolled ? (
                       <Link href="/dashboard" className="btn btn-secondary">
                         My progress
                       </Link>
-                    ) : (
+                    ) : !canStart && (
                       <Link href={item.rulesPath} className="btn btn-secondary">
                         Rules &amp; deposit
                       </Link>

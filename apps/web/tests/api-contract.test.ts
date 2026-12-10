@@ -211,6 +211,11 @@ test("Course & Commitment: OpenAPI schema compliance, null vs 503 distinction, a
   assert.equal(courseRes.ok, true);
   if (!courseRes.ok) return;
   assertMatchesOpenApiSchema("Course", courseRes.data);
+  assert.deepEqual(courseRes.data.assessment, {
+    requiresArtifact: true,
+    passingScore: 3,
+    totalQuestions: 3,
+  });
   assert.equal(courseRes.data.cohort.slashDestination, cohort.slashDestination);
   assert.equal(courseRes.data.cohort.openingPreview.failSlash, "10000000");
 

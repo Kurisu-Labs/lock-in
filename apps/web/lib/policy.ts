@@ -36,6 +36,15 @@ export const COURSE_DATA = httpFixtures.course.response.body as Course;
 export const COURSE_DATA_V2 = httpFixtures.courseV2.response.body as Course;
 export const SIM_REFERENCE_NOW = "2027-01-05T12:00:00Z";
 
+export function getEnrollmentWindow(
+  cohort: Pick<Cohort, "enrollmentOpensAt" | "enrollmentClosesAt">,
+  nowMs: number,
+): "upcoming" | "open" | "closed" {
+  if (nowMs < Date.parse(cohort.enrollmentOpensAt)) return "upcoming";
+  if (nowMs >= Date.parse(cohort.enrollmentClosesAt)) return "closed";
+  return "open";
+}
+
 export interface CourseCatalogItem {
   slug: string;
   course: Course;

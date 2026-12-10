@@ -2,6 +2,7 @@ import type { components } from "../generated/phase-a";
 import { COURSE_DATA } from "../policy";
 import type { ServiceResult } from "./auth";
 import type { ServerConfig } from "./config";
+import { getCourseGradingConfig } from "./course-grading";
 import { toRfc3339Seconds } from "./crypto";
 import { type ChainClient, ChainUnavailableError, type OnChainCohortState } from "./solana";
 
@@ -56,12 +57,21 @@ export function mapCohortToCourse(
         }
       : null;
 
+  const grading = getCourseGradingConfig(config.course.courseId, cohort.rubricVersion, cohort.cohortAddress);
+
   return {
     courseId: config.course.courseId,
     title: config.course.title,
     description: config.course.description,
     rubricVersion: cohort.rubricVersion,
     courseUrl: config.course.courseUrl,
+    ...(grading && {
+      assessment: {
+        requiresArtifact: grading.requiresArtifact,
+        passingScore: grading.passingScore,
+        totalQuestions: grading.totalQuestions,
+      },
+    }),
     cohort: {
       cohortId: cohort.cohortId,
       cluster: config.cluster,
