@@ -46,7 +46,10 @@ export default function ProtocolHome() {
             terms, and the program enforces them. The pilot runs on Solana Devnet with Test USDC.
           </p>
           <div className="btn-row">
-            <Link href="/docs" className="btn btn-primary">
+            <Link href="/console/sign-up" className="btn btn-primary">
+              Request partner access
+            </Link>
+            <Link href="/docs" className="btn btn-secondary">
               Read the integration guide
             </Link>
             <Link href="/showcase" className="btn btn-secondary">
