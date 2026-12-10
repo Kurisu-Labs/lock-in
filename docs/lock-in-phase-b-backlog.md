@@ -39,13 +39,22 @@ Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya men
 
 **Rakha + Arya · Manual check waived.** The team closed the sprint using the automated suite, Devnet backend preflight, and signed-out browser check. The [closeout](lock-in-phase-b-sprint-1-closeout.md#verification-evidence) records the evidence and the unrun two-wallet Phantom check.
 
-### PB-01 — Selaraskan janji reward dan aturan slash
+### PB-01 — Reward and slash rules
 
-**Rakha + Arya · On hold.** Resume when both owners schedule the [reward and slash discussion](lock-in-phase-b-development-plan.md#alignment-reward-dan-slash).
+**Rakha + Arya · Devnet decision recorded.** Open self-paced Learn uses a fixed
+10% bonus reserved at lock from a pool initially funded by Lock-In or a sponsor.
+Final FAIL deductions replenish the pool. See the
+[approved rules and funding behavior](lock-in-protocol-site-handoff.md#pb-01-decision-for-open-self-paced-learn).
 
-- [ ] Isi matriks hasil untuk PASS, tidak submit, FAIL, mundur, banding, dan timeout review. Untuk setiap hasil, tulis refund, kapan slash berlaku, sumber bonus, serta tujuan sisa dana.
-- [ ] Catat apakah bonus adalah bagian dari slash, dana sponsor, atau mode terpisah. Tetapkan cara menyampaikan bonus kondisional dan siapa yang menanggung biayanya.
-- [ ] Rekam putusan bersama dan poin yang masih terbuka. Rujuk hasilnya sebelum merancang pool self-paced dan sebelum menyetujui aturan dana Sprint 6.
+- [x] Record funding, the fixed bonus, and settlement for PASS, final FAIL, and cancellation in open self-paced Devnet.
+- [ ] Decide the final early-withdrawal rule, broader payment modes, and any real-funds rollout under the Final Plan.
+
+### Protocol site — Homepage, Showcase, and Docs
+
+**Arya · Ready.** Build `apps/protocol` using the
+[Protocol site handoff](lock-in-protocol-site-handoff.md#first-pr-acceptance).
+The first PR links to Learn, provides a runnable repo-local integration
+quickstart, and keeps the existing Learn build independent.
 
 ## Sprint 2 — Self-paced dan perpanjangan
 
@@ -156,8 +165,8 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 The approved Hybrid Devnet scope for B6-01 through B6-03 is implemented. See the
 [runbook and finalized results](lock-in-hybrid-devnet.md) and the
-[local reconciliation examples](lock-in-sprint-6-payment-ledger.md). PB-01
-remains on hold for the broader product payment policy.
+[local reconciliation examples](lock-in-sprint-6-payment-ledger.md). The broader
+product payment policy remains open under PB-01.
 
 ### B6-01 — Define payment flows
 

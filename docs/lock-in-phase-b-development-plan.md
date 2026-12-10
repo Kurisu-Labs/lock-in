@@ -115,7 +115,7 @@ Rakha mencatat kekhawatiran bahwa gambaran reward dan slash v1.2 mungkin berbeda
 | Kapan peserta yang belum selesai menanggung potongan? | Bedakan tidak submit, gagal setelah dinilai, mundur, banding, dan tim review yang melewati tenggat. Tentukan waktu saat potongan menjadi final. |
 | Siapa yang mendanai reward dan menerima sisa? | Tetapkan sumber reward, batas pembayaran, tujuan reserve, dan kondisi saat semua lulus atau semua gagal. |
 
-PB-01 is on hold until Rakha and Arya schedule the discussion. Its outcome informs self-paced bonus design and the Sprint 6 funds simulation.
+PB-01 records the [fixed 10% bonus for open self-paced Learn on Devnet](lock-in-protocol-site-handoff.md#pb-01-decision-for-open-self-paced-learn). The broader payment and real-funds decisions remain open.
 
 ## Cara kerja Rakha dan Arya
 
