@@ -12,6 +12,7 @@ import {
 } from "../lib/site";
 import { CodeBlock } from "./_components/code-block";
 import { CommitmentDemo } from "./_components/home/commitment-demo";
+import { FlowCarousel } from "./_components/home/flow-carousel";
 import { TypedWord } from "./_components/home/typed-word";
 import {
   BookIcon,
@@ -142,10 +143,10 @@ export default function ProtocolHome() {
       </section>
 
       <section id="how" className="home-section" aria-labelledby="how-title">
-        <h2 id="how-title" className="h2">
+        <h2 id="how-title" className="h2 flow-heading">
           How it works
         </h2>
-        <ol className="flow-diagram">
+        <FlowCarousel labels={FLOW.map((node) => node.title)}>
           {FLOW.map((node, index) => (
             <li key={node.title} className="flow-node">
               <span className={`icon-chip ${node.tint}`} aria-hidden="true">
@@ -160,7 +161,7 @@ export default function ProtocolHome() {
               {node.fragment}
             </li>
           ))}
-        </ol>
+        </FlowCarousel>
       </section>
 
       <section className="home-section" aria-labelledby="policies-title">

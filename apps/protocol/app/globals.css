@@ -653,6 +653,7 @@ a:hover {
 
 .home-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   padding-top: 24px;
 }
@@ -665,6 +666,16 @@ a:hover {
   gap: 12px;
 }
 
+.flow-heading {
+  text-align: center;
+}
+
+.flow-wrap {
+  width: min(960px, 100%);
+  min-width: 0;
+  margin: 0 auto;
+}
+
 .flow-diagram {
   list-style: none;
   margin: 0;
@@ -672,23 +683,24 @@ a:hover {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 40px;
-  position: relative;
 }
 
 .flow-node {
   position: relative;
   display: grid;
-  justify-items: start;
+  justify-items: center;
+  align-content: start;
   gap: 10px;
+  text-align: center;
 }
 
-/* Connector: a line from this step's icon to the next step's icon, ending in an arrowhead. */
+/* Connector: from this step's icon (column center) to the next step's icon, with an arrowhead. */
 .flow-node:not(:last-child)::after {
   content: "";
   position: absolute;
   top: 17px;
-  left: 48px;
-  right: -28px;
+  left: calc(50% + 30px);
+  right: calc(-50% - 40px + 30px);
   border-top: 2px solid var(--line-strong);
 }
 
@@ -696,12 +708,14 @@ a:hover {
   content: "";
   position: absolute;
   top: 13px;
-  right: -28px;
-  width: 0;
-  height: 0;
+  right: calc(-50% - 40px + 30px);
   border-top: 5px solid transparent;
   border-bottom: 5px solid transparent;
   border-left: 7px solid var(--line-strong);
+}
+
+.flow-dots {
+  display: none;
 }
 
 .flow-node-title {
@@ -860,22 +874,66 @@ a:hover {
   }
 
   .flow-diagram {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    display: flex;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    padding-bottom: 4px;
   }
 
-  .flow-node:not(:last-child)::after {
-    top: auto;
-    bottom: -22px;
-    left: 17px;
-    right: auto;
-    height: 16px;
-    border-top: 0;
-    border-left: 2px solid var(--line-strong);
+  .flow-diagram::-webkit-scrollbar {
+    display: none;
   }
 
+  .flow-node {
+    flex: 0 0 84%;
+    scroll-snap-align: start;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-large);
+  }
+
+  .flow-node:not(:last-child)::after,
   .flow-node:not(:last-child)::before {
     display: none;
+  }
+
+  .flow-dots {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin: 12px 0 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .flow-dot {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .flow-dot::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--line-strong);
+  }
+
+  .flow-dot[aria-current="step"]::after {
+    width: 22px;
+    border-radius: 4px;
+    background: var(--ink);
   }
 
   .closing-band {
