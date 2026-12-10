@@ -1,5 +1,7 @@
 # Lock-In — Backlog Phase B
 
+Use the [Vercel Preview runbook and manual checklist](lock-in-phase-b-preview.md) for the internal closeout walkthrough.
+
 Acuan pengerjaan ada di [handoff dan rencana Phase B](lock-in-phase-b-development-plan.md). Setiap kartu bisa dipindahkan ke GitHub Issue dengan judul, owner, dependensi, dan cek penerimaan berikut. Status awal mengikuti alur repo **Backlog → Ready → In progress → Review → Done**.
 
 Masing-masing mulai satu kartu implementasi. Rakha mengambil **B1-01**, Arya mengambil **B1-02**. **PB-01** adalah pembahasan bersama yang bisa berlangsung paralel. Kartu lain masuk Ready ketika input yang dibutuhkannya tersedia. Sprint memakai urutan pengerjaan, dengan tanggal ditetapkan bersama saat sprint dibuka.

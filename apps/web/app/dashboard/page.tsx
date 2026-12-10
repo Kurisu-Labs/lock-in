@@ -15,6 +15,7 @@ import {
   isFinalOrSettled,
 } from "../../lib/policy";
 import { TopNavBar } from "../_components/app-shell";
+import { CoursePolicyStatus } from "../_components/course-policy-status";
 import { LockIcon, RefreshIcon, UnlockIcon } from "../_components/icons";
 import { useMockApp } from "../_components/mock-provider";
 import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../_components/ui-primitives";
@@ -50,12 +51,7 @@ export default function DashboardPage() {
     simulateRetrySync,
   } = useMockApp();
 
-  const defaultCourseItem =
-    mode === "live"
-      ? { ...PUBLISHED_COURSES[0], course: liveCourse }
-      : PUBLISHED_COURSES[0];
-  const defaultCohort = defaultCourseItem.course.cohort;
-  const updatesLiveClock = mode === "live" && Boolean(defaultCohort.selfPaced);
+  const updatesLiveClock = mode === "live" && Boolean(liveCourse?.cohort.selfPaced);
   const [nowMs, setNowMs] = useState<number | null>(() =>
     mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : null,
   );
@@ -67,6 +63,12 @@ export default function DashboardPage() {
       return () => window.clearInterval(timer);
     }
   }, [mode, updatesLiveClock]);
+  if (!liveCourse) return <CoursePolicyStatus title="My Progress" />;
+  const defaultCourseItem =
+    mode === "live"
+      ? { ...PUBLISHED_COURSES[0], course: liveCourse }
+      : PUBLISHED_COURSES[0];
+  const defaultCohort = defaultCourseItem.course.cohort;
   const defaultPrincipal = formatUsdcAmount(
     defaultCohort.openingPreview.principal,
     defaultCohort.decimals,

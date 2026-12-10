@@ -4,10 +4,12 @@ import Link from "next/link";
 import { formatDurationFriendly, formatSlashPercent } from "../lib/format";
 import { PUBLISHED_COURSES } from "../lib/policy";
 import { TopNavBar } from "./_components/app-shell";
+import { CoursePolicyStatus } from "./_components/course-policy-status";
 import { useMockApp } from "./_components/mock-provider";
 
 export default function HomePage() {
   const { course, scenario } = useMockApp();
+  if (!course) return <CoursePolicyStatus title="Lock-In" />;
   const { cohort } = course;
   const slashPercent = Math.round(cohort.slashBps / 100);
   const failRefundPercent = 100 - slashPercent;

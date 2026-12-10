@@ -43,6 +43,7 @@ import {
   MOCK_WALLET_ADDRESS,
   SUBMISSION_FIXTURES,
   type ApiError,
+  type Cohort,
   type Course,
   type ScenarioDefinition,
   type ScenarioId,
@@ -62,7 +63,8 @@ export type SubmitWorkResult =
 
 interface MockContextValue {
   mode: AppMode;
-  course: Course;
+  course: Course | null;
+  courseLoading: boolean;
   scenarioId: ScenarioId;
   scenario: ScenarioDefinition;
   learningPathAccess: LearningPathAccessState;
@@ -132,7 +134,8 @@ const LIVE_UNAUTHENTICATED_PATH = {
 } satisfies LearningPathAccessState;
 
 export function MockProvider({ children }: { children: ReactNode }) {
-  const [course, setCourse] = useState<Course>(COURSE_DATA);
+  const [course, setCourse] = useState<Course | null>(APP_MODE === "live" ? null : COURSE_DATA);
+  const [courseLoading, setCourseLoading] = useState(APP_MODE === "live");
   const [scenarioId, setScenarioIdState] = useState<ScenarioId>(
     APP_MODE === "live" ? "unauthenticated" : "eligible",
   );
@@ -149,7 +152,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const [isBusy, setIsBusy] = useState(false);
   const [wrongNetwork, setWrongNetwork] = useState(false);
   const [lockedJustNow, setLockedJustNow] = useState(false);
-  const [enrollmentPaused, setEnrollmentPaused] = useState(COURSE_DATA.cohort.enrollmentPaused);
+  const [enrollmentPaused, setEnrollmentPaused] = useState(APP_MODE === "live" || COURSE_DATA.cohort.enrollmentPaused);
   const [completedModules, setCompletedModules] = useState<string[]>([]);
   const [lastReceipt, setLastReceipt] = useState<SubmissionReceipt | null>(null);
   const [activeModal, setActiveModal] = useState<GlobalModalType>(null);
@@ -161,7 +164,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const timersRef = useRef<number[]>([]);
   const liveRequestIdRef = useRef(0);
   const activeLiveWalletRef = useRef<string | null>(null);
-  const liveCourseReadyRef = useRef(false);
+  const liveCourseRef = useRef<Course | null>(null);
+  const liveCourseRequestIdRef = useRef(0);
   const [walletSessionRequests] = useState(() => new WalletSessionRequests());
 
   const clearTimers = useCallback(() => {
@@ -183,22 +187,27 @@ export function MockProvider({ children }: { children: ReactNode }) {
     if (APP_MODE !== "live") return;
     const requestId = ++liveRequestIdRef.current;
     const canReadSession = walletSessionRequests.canRefresh();
+    const courseRequestId = ++liveCourseRequestIdRef.current;
     setIsLoading(true);
+    setCourseLoading(true);
     setLearningPathLoading(canReadSession);
+    const refreshCourse = async () => {
+      const result = await apiGetCourse();
+      if (courseRequestId !== liveCourseRequestIdRef.current) return;
+      const nextCourse = result.ok ? result.data : null;
+      liveCourseRef.current = nextCourse;
+      setCourse(nextCourse);
+      setEnrollmentPaused(nextCourse?.cohort.enrollmentPaused ?? true);
+      setCourseLoading(false);
+    };
     try {
-      const [courseRes, commitmentRes, learningPathRes] = await Promise.all([
-        apiGetCourse(),
+      const [, commitmentRes, learningPathRes] = await Promise.all([
+        refreshCourse(),
         canReadSession ? apiGetMyCommitment() : null,
         canReadSession ? apiGetLearningPath() : null,
       ]);
 
       if (requestId !== liveRequestIdRef.current) return;
-
-      liveCourseReadyRef.current = courseRes.ok;
-      if (courseRes.ok) {
-        setCourse(courseRes.data);
-        setEnrollmentPaused(courseRes.data.cohort.enrollmentPaused);
-      }
 
       if (!commitmentRes || !learningPathRes) return;
 
@@ -407,7 +416,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
 
   const runLiveChainTx = useCallback(
     async (
-      buildTx: (wallet: string, connection: ReturnType<typeof createClientConnection>) => Promise<
+      buildTx: (wallet: string, connection: ReturnType<typeof createClientConnection>, cohort: Cohort) => Promise<
         ReturnType<typeof buildRequestWithdrawalTransaction>
       >,
       onConfirmed?: () => void,
@@ -417,7 +426,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
         setActionError("Sign in with Phantom before sending a transaction.");
         return;
       }
-      if (!liveCourseReadyRef.current) {
+      const liveCourse = liveCourseRef.current;
+      if (!liveCourse) {
         setActionError("Refresh the class policy before sending a transaction.");
         return;
       }
@@ -427,7 +437,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       try {
         setTxPhase("Preparing Devnet transaction...");
         const connection = createClientConnection();
-        const tx = await buildTx(wallet, connection);
+        const tx = await buildTx(wallet, connection, liveCourse.cohort);
 
         setTxPhase("Confirm transaction in Phantom...");
         const signature = await sendAndConfirmWithPhantom(
@@ -456,7 +466,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
     (onComplete?: () => void) => {
       if (APP_MODE === "live") {
         void runLiveChainTx(
-          (wallet, connection) => buildOpenCommitmentTransaction(connection, course.cohort, wallet),
+          (wallet, connection, cohort) => buildOpenCommitmentTransaction(connection, cohort, wallet),
           () => {
             setLockedJustNow(true);
             onComplete?.();
@@ -474,13 +484,13 @@ export function MockProvider({ children }: { children: ReactNode }) {
         onComplete?.();
       }, 420);
     },
-    [clearTimers, course.cohort, runLiveChainTx, schedule],
+    [clearTimers, runLiveChainTx, schedule],
   );
 
   const simulateWithdraw = useCallback(() => {
     if (APP_MODE === "live") {
       void runLiveChainTx(
-        async (wallet) => buildRequestWithdrawalTransaction(course.cohort, wallet),
+        async (wallet, _connection, cohort) => buildRequestWithdrawalTransaction(cohort, wallet),
         () => setActiveModal(null),
       );
       return;
@@ -493,17 +503,17 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState("withdrawn");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const extendSelfPacedDeadline = useCallback(() => {
     if (APP_MODE !== "live") return;
-    void runLiveChainTx(async (wallet) => buildExtendSelfPacedTransaction(course.cohort, wallet));
-  }, [course.cohort, runLiveChainTx]);
+    void runLiveChainTx(async (wallet, _connection, cohort) => buildExtendSelfPacedTransaction(cohort, wallet));
+  }, [runLiveChainTx]);
 
   const simulateAppeal = useCallback(() => {
     if (APP_MODE === "live") {
       void runLiveChainTx(
-        async (wallet) => buildAppealTransaction(course.cohort, wallet),
+        async (wallet, _connection, cohort) => buildAppealTransaction(cohort, wallet),
         () => setActiveModal(null),
       );
       return;
@@ -516,12 +526,12 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setActiveModal(null);
       setScenarioIdState("appealed");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const simulateFinalizeUnappealed = useCallback(() => {
     if (APP_MODE === "live") {
-      void runLiveChainTx(async (wallet) =>
-        buildFinalizeUnappealedFailTransaction(course.cohort, wallet),
+      void runLiveChainTx(async (wallet, _connection, cohort) =>
+        buildFinalizeUnappealedFailTransaction(cohort, wallet),
       );
       return;
     }
@@ -532,15 +542,15 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setScenarioIdState("finalFail");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const simulateClaimSettlement = useCallback(() => {
     if (APP_MODE === "live") {
       const commitment = scenario.data?.commitment ?? null;
       const finalized = commitment && isFinalOrSettled(commitment) ? commitment : null;
       const slashAmount = finalized ? BigInt(finalized.funds.slash) : BigInt(0);
-      void runLiveChainTx(async (wallet) =>
-        buildSettleCommitmentTransaction(course.cohort, wallet, slashAmount, wallet),
+      void runLiveChainTx(async (wallet, _connection, cohort) =>
+        buildSettleCommitmentTransaction(cohort, wallet, slashAmount, wallet),
       );
       return;
     }
@@ -555,19 +565,19 @@ export function MockProvider({ children }: { children: ReactNode }) {
         return "settledPass";
       });
     }, 400);
-  }, [clearTimers, course.cohort, runLiveChainTx, scenario.data?.commitment, schedule]);
+  }, [clearTimers, runLiveChainTx, scenario.data?.commitment, schedule]);
 
   const settleHybridPayment = useCallback(() => {
     if (APP_MODE !== "live") return;
-    void runLiveChainTx(async (wallet) =>
-      buildHybridPaymentSettlementTransaction(course.cohort, wallet, wallet),
+    void runLiveChainTx(async (wallet, _connection, cohort) =>
+      buildHybridPaymentSettlementTransaction(cohort, wallet, wallet),
     );
-  }, [course.cohort, runLiveChainTx]);
+  }, [runLiveChainTx]);
 
   const simulateFinalizeBonusPool = useCallback(() => {
     if (APP_MODE === "live") {
-      void runLiveChainTx(async (wallet) =>
-        buildFinalizeBonusPoolTransaction(course.cohort, wallet),
+      void runLiveChainTx(async (wallet, _connection, cohort) =>
+        buildFinalizeBonusPoolTransaction(cohort, wallet),
       );
       return;
     }
@@ -578,12 +588,12 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setScenarioIdState("settledPassBonusClaimable");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const simulateClaimBonus = useCallback(() => {
     if (APP_MODE === "live") {
-      void runLiveChainTx(async (wallet) =>
-        buildClaimBonusTransaction(course.cohort, wallet, wallet),
+      void runLiveChainTx(async (wallet, _connection, cohort) =>
+        buildClaimBonusTransaction(cohort, wallet, wallet),
       );
       return;
     }
@@ -594,11 +604,11 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setScenarioIdState("settledPassBonusClaimed");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const simulateTimeoutRefund = useCallback(() => {
     if (APP_MODE === "live") {
-      void runLiveChainTx(async (wallet) => buildCancelTimedOutTransaction(course.cohort, wallet));
+      void runLiveChainTx(async (wallet, _connection, cohort) => buildCancelTimedOutTransaction(cohort, wallet));
       return;
     }
 
@@ -608,7 +618,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setScenarioIdState("reviewTimedOut");
     }, 360);
-  }, [clearTimers, course.cohort, runLiveChainTx, schedule]);
+  }, [clearTimers, runLiveChainTx, schedule]);
 
   const simulateRetrySync = useCallback(() => {
     setActionError(null);
@@ -685,6 +695,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       value={{
         mode: APP_MODE,
         course,
+        courseLoading,
         scenarioId,
         scenario,
         learningPathAccess,

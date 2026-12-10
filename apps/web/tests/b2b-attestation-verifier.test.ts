@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { POST as deployedAttestationRoute } from "../app/v1/internal/b2b/attestations/route";
 import {
   type B2bAttestationPayload,
   createDeterministicEd25519Keypair,
@@ -374,4 +375,12 @@ test("B4-02 fails closed on RPC outage (503) and allows safe retry with same dec
   assert.equal(retryAttempt.status, 201);
   assert.equal(retryAttempt.body.status, "ACCEPTED");
   assert.equal(flakyHarness.store.getAttestationCount(), 1);
+});
+
+
+test("the deployed B2B route refuses intake without a verifier worker", async () => {
+  const response = await deployedAttestationRoute();
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal((await response.json()).code, "TEMPORARILY_UNAVAILABLE");
 });

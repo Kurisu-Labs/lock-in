@@ -11,6 +11,7 @@ import {
 } from "../../../../lib/format";
 import type { CourseCatalogItem } from "../../../../lib/policy";
 import { TopNavBar } from "../../../_components/app-shell";
+import { CoursePolicyStatus } from "../../../_components/course-policy-status";
 import { LockIcon } from "../../../_components/icons";
 import { useMockApp } from "../../../_components/mock-provider";
 import { Modal } from "../../../_components/modal";
@@ -38,6 +39,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const course = mode === "live" ? liveCourse : courseItem.course;
+  if (!course) return <CoursePolicyStatus title={`Rules & deposit for ${courseItem.course.title}`} />;
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const hybrid = cohort.hybrid;

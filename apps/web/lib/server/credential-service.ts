@@ -41,7 +41,7 @@ import {
 import { type ServerConfig, getServerConfig } from "./config";
 import { toRfc3339Seconds } from "./crypto";
 import { type Queryable, getDbPool } from "./db";
-import { apiError, apiJson } from "./http";
+import { PostgresRateLimitStore, type RateLimitStore, apiError, apiJson } from "./http";
 import {
   type ApprovedCohortCourseMapping,
   type PassProofChainReader,
@@ -158,6 +158,7 @@ export interface CredentialChainClient {
 }
 
 export interface CredentialServiceDependencies {
+  getRateLimitStore?(): RateLimitStore;
   config: ServerConfig;
   now?: () => Date;
   approvedCohortMappings?: readonly ApprovedCohortCourseMapping[];
@@ -995,6 +996,7 @@ function defaultDependencies(): CredentialServiceDependencies {
     config,
     now: () => new Date(),
     getAuthStore: () => new PostgresAuthStore(getDbPool()),
+    getRateLimitStore: () => new PostgresRateLimitStore(getDbPool()),
     getPassProofChainReader: () => new SolanaPassProofChainReader(config.rpcUrl, config.programId),
     getPassProofDecisionReader: () =>
       config.databaseUrl ? new PostgresPassProofDecisionReader(getDbPool()) : null,
@@ -1160,6 +1162,20 @@ export async function respondToIssueMyCredential(
   const commitmentAddress = bodyObj.commitmentAddress.trim();
   if (!parseCanonicalPublicKey(commitmentAddress)) {
     return apiError(400, "BAD_REQUEST", "commitmentAddress must be a valid Solana public key.");
+  }
+
+  try {
+    const allowed = await dependencies.getRateLimitStore?.().hit(
+      `credential:issue:${sessionWallet}`,
+      10,
+      60,
+      dependencies.now?.(),
+    );
+    if (allowed === false) {
+      return apiError(429, "RATE_LIMITED", "Too many credential requests. Try again in a minute.");
+    }
+  } catch {
+    return apiError(503, "TEMPORARILY_UNAVAILABLE", "Credential issuance is temporarily unavailable.");
   }
 
   const proofRes = await resolvePassProof({

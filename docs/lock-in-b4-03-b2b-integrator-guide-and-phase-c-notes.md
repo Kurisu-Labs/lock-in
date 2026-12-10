@@ -1,5 +1,7 @@
 # B4-03 — Internal B2B Integrator Guide and Phase C Readiness Notes
 
+The deployed app returns `503 TEMPORARILY_UNAVAILABLE` for B2B attestation intake until the verifier worker can execute those decisions. The in-memory SDK demo remains available for internal checks.
+
 **Status:** Prototype complete (Phase B Sprint 4)
 **Owner:** Arya
 **Related:** [B4-01 Attestation Contract](lock-in-b4-01-b2b-attestation-contract.md), [Final Plan §11 (B2B Integration)](lock-in-final-plan-v1.1.md#11-integrasi-b2b), [Phase B Workflow Proposal](lock-in-phase-b-sprints-2-6-workflow-proposal.md)

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { NextRequest } from "next/server";
+import { POST as issueCredentialRoute } from "../app/v1/me/credentials/route";
 import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { MemoryAuthStore } from "../lib/server/auth";
@@ -520,4 +522,37 @@ test("B3-02 forged mint signed by unapproved issuer is rejected by verification"
   assert.equal(publicRes.status, 200);
   const body = await publicRes.json();
   assert.equal(body.status, "NOT_ISSUED");
+});
+
+
+test("credential issuance rejects cross-origin requests before processing the body", async () => {
+  const response = await issueCredentialRoute(new NextRequest("http://localhost/v1/me/credentials", {
+    method: "POST",
+    headers: { Origin: "https://example.test", "Sec-Fetch-Site": "cross-site" },
+  }));
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).message, "Request origin is not allowed.");
+});
+
+test("credential issuance enforces a per-wallet request limit before reading the chain", async () => {
+  const harness = await createCredentialTestHarness();
+  const response = await respondToIssueMyCredential(
+    harness.learnerCookie,
+    { commitmentAddress: harness.settledPass.address },
+    {
+      ...harness.dependencies,
+      getRateLimitStore: () => ({
+        async hit(bucket, limit, seconds) {
+          assert.equal(bucket, `credential:issue:${harness.learner.address}`);
+          assert.equal(limit, 10);
+          assert.equal(seconds, 60);
+          return false;
+        },
+      }),
+      getPassProofChainReader: () => assert.fail("rate-limited requests must not reach the chain"),
+    },
+  );
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).code, "RATE_LIMITED");
+  assert.equal(harness.getIssueCallCount(), 0);
 });

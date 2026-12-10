@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { formatDurationFriendly } from "../../../lib/format";
 import {
   COURSE_2_PUBLIC_SUMMARY,
   COURSE_2_SLUG,
@@ -79,6 +80,7 @@ export function LearningPathView() {
   const {
     mode,
     scenario,
+    course,
     learningPathAccess: access,
     learningPathLoading,
     sessionRevision,
@@ -96,6 +98,7 @@ export function LearningPathView() {
     }
   }, [learningPathLoading, mode, refreshLearningPath, sessionRevision]);
 
+  const selfPaced = course?.cohort.selfPaced;
   const stepMap = new Map(
     !learningPathLoading && access.kind === "ready"
       ? access.path.steps.map((step) => [step.slug, step])
@@ -333,7 +336,10 @@ export function LearningPathView() {
                   <p className="prose">{meta.description}</p>
 
                   <p className="meta-text" style={{ margin: 0 }}>
-                    {meta.unitLabel} · {meta.durationLabel}
+                    {meta.unitLabel}
+                    {mode === "live" && meta.slug === DEFAULT_COURSE_SLUG
+                      ? selfPaced && ` · ${formatDurationFriendly(selfPaced.courseDurationSeconds)}`
+                      : ` · ${meta.durationLabel}`}
                   </p>
 
                   {isStepLocked && (

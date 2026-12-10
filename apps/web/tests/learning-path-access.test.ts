@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import { GET as getLab } from "../app/v1/courses/[slug]/lab/route";
 import { GET as getProgress } from "../app/v1/learning-path/route";
 import { MemoryAuthStore } from "../lib/server/auth";
+import { buildApprovedCohortMappings } from "../lib/server/pass-proof";
 import { hashSessionToken } from "../lib/server/crypto";
 import {
   respondToCourseLab,
@@ -176,6 +177,31 @@ test("unmet prerequisites lock progress and return 403 on a direct lab request",
       "COURSE_LOCKED",
     );
   }
+});
+
+test("a previous approved cohort still unlocks the lab after enrollment switches", async () => {
+  const fixture = await setup();
+  const originalConfig = fixture.dependencies.config;
+  const approved = buildApprovedCohortMappings(originalConfig, "");
+  const current = { ...approved[0], policyAddress: fixture.otherPolicy };
+  const dependencies = {
+    ...fixture.dependencies,
+    config: { ...originalConfig, cohortAddress: fixture.otherPolicy },
+    approvedCohorts: [current, ...approved],
+  };
+
+  assert.equal((await respondToCourseLab(fixture.cookie, labSlug, dependencies)).status, 200);
+  assert.deepEqual(
+    new Set(fixture.checks.policies),
+    new Set([current.policyAddress, originalConfig.cohortAddress]),
+  );
+
+  fixture.setCommitment(null);
+  await expectError(
+    await respondToCourseLab(fixture.cookie, labSlug, dependencies),
+    403,
+    "COURSE_LOCKED",
+  );
 });
 
 test("expired sessions return 401 and unknown labs return 404 before any RPC", async () => {
