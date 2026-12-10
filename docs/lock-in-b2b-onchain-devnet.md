@@ -36,10 +36,17 @@ npm run worker -- --once
 
 ## Verification status (December 10, 2026)
 
-- **Automated verification:** `npm run check` (70 HTTP fixtures, 4 settlement cases, 8 Ed25519 B2B cases, Redocly OpenAPI lint, Biome 123 files, TypeScript across `@lock-in/web` and `@lock-in/protocol`), `npm run build`, `npm run test:web` (88/88 pass), and `npm run demo:b2b` (7/7 scenarios) all passed.
-- **Live Devnet signature capture:** Pending execution on the operator host that holds `LOCKIN_VERIFIER_KEYPAIR` and Test USDC mint authority (neither keypair is stored on this development machine). Record the resulting Devnet policy address, commitment address, `PASS` signature, and `PROVISIONAL_FAIL` signature in the table below once run on the verifier host.
+- `npm run check`, 90 web tests, the repo-local B2B demo, and a live-mode Next.js build passed on `d617540`.
+- The live smoke used a loopback web app and PostgreSQL database with migrations 007 and 008 applied. The verifier key stayed on the worker host. The issuer and learner wallets were controlled test accounts using Test USDC on Devnet.
+- The API returned 201 with `PENDING` on both new attestations. An identical replay returned 200 and the same review decision ID for each.
 
-| Scenario | Policy | Commitment | Decision tx | Status endpoint |
-| --- | --- | --- | --- | --- |
-| Signed PASS -> worker -> FINAL/PASS | Pending verifier host run | Pending | Pending | Pending |
-| Pre-cutoff PROVISIONAL_FAIL -> post-cutoff worker | Pending verifier host run | Pending | Pending | Pending |
+Both cases used the [isolated open self-paced policy](https://explorer.solana.com/address/HcEt5wNm8U1zB7ZPwGqjKotDpTWKhh7sK9Zw66Emmf9a?cluster=devnet), created in the [setup transaction](https://explorer.solana.com/tx/2Mv4A9Ffh317np9msgr5TP9woLwm4kcmHG4v4FwExm6ePLXQMVBYmHo6w2xXMfpr5nmLD1z7izbrZnL4MMLh91Qq?cluster=devnet).
+
+| Scenario | Commitment | Finalized decision transaction | Status API |
+| --- | --- | --- | --- |
+| PASS | [Learner A commitment](https://explorer.solana.com/address/FUuTZkrCAjqrYgUBWJPBnuRXpmmnRrdhwi5gvFJtDtWi?cluster=devnet) | [record_pass_v2](https://explorer.solana.com/tx/43obgSbP3vTTHLNd5mgYxeAmriB1GAJUwbisy3yyhVpkyZBPR4PHCb1NVDVimNDBwmvZigYJT9UNP2DBKJRw8HmN?cluster=devnet) (slot 531494518) | `CONFIRMED`, with signature and confirmation time |
+| Provisional fail after cutoff | [Learner B commitment](https://explorer.solana.com/address/CaEWsSwQwMd8c9B9VBiKxWz2tArxjpBJPd6WJZNWs5aF?cluster=devnet) | [record_provisional_fail_v2](https://explorer.solana.com/tx/3it9p4ae4MczSHESX4W8UjXCKntMVcQdba2eDreWntUQj6cJWBBkCu7HqKAwJos38i6qDuLgTwHBprUEi1gSjekV?cluster=devnet) (slot 531494825) | `PENDING` before cutoff, then `CONFIRMED` with signature and confirmation time |
+
+The first worker cycle recorded PASS and left the second attestation pending. The controlled learner then [withdrew](https://explorer.solana.com/tx/5WkLaaX7uCWgSrZV2yh66uJGNXQdazuJJH9HxFiadjPXf7UjfyYaE327VBXsiKkMEBHsgqa8oH1J3pp2fEkL1vw3?cluster=devnet), advancing the cutoff to 2026-12-10T09:16:27Z. A later worker cycle recorded the provisional failure and started its normal appeal window. The first commitment settled as PASS.
+
+Before partner use, make recovery verify the transaction that applied the attestation. The worker can currently reconcile an uncertain send from commitment state alone. When another reviewer records a matching outcome in that interval, the status can show `CONFIRMED` without a signature for the partner's attestation.
