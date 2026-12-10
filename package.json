@@ -8,6 +8,11 @@
   "workspaces": [
     "apps/*"
   ],
+  "overrides": {
+    "@solana/web3.js": {
+      "rpc-websockets": "9.3.8"
+    }
+  },
   "scripts": {
     "dev": "npm run dev --workspace @lock-in/web",
     "build": "npm run build --workspace @lock-in/web",
