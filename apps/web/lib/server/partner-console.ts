@@ -1,0 +1,1020 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { Pool } from "pg";
+import type { B2bAttestationStatusResponse } from "../b2b/attestation";
+import { isValidB2bIssuerId, isValidB2bUuid } from "../b2b/attestation";
+import type { components } from "../generated/phase-a";
+import {
+  type B2bIssuerRecord,
+  type B2bIssuerRegistry,
+  PostgresB2bAttestationStore,
+  parseB2bIssuerRegistryFromEnv,
+} from "./b2b-verifier";
+import { getServerConfig } from "./config";
+import {
+  generateSessionToken,
+  hashSessionToken,
+  isValidSignatureBase64,
+  isValidSolanaPublicKey,
+  isValidUuid,
+  toRfc3339Seconds,
+  verifySolanaEd25519Signature,
+} from "./crypto";
+import { getDbPool } from "./db";
+import {
+  type ApiErrorCode,
+  PostgresRateLimitStore,
+  type RateLimitStore,
+  apiError,
+  apiJson,
+  getClientIp,
+  normalizeOrigin,
+  verifyBrowserOrigin,
+} from "./http";
+import { type ChainClient, SolanaChainClient } from "./solana";
+
+if (typeof window !== "undefined") {
+  throw new Error("apps/web/lib/server/partner-console.ts is server-only.");
+}
+
+export const PARTNER_SESSION_COOKIE_NAME = "lockin_partner_session";
+export const PARTNER_CONSOLE_DOMAIN = "lock-in.partner.console.v1";
+export const PARTNER_SESSION_TTL_SECONDS = 8 * 60 * 60;
+export const PARTNER_CHALLENGE_TTL_SECONDS = 5 * 60;
+export const PARTNER_LIST_DEFAULT_LIMIT = 50;
+export const PARTNER_LIST_MAX_LIMIT = 100;
+
+type Schemas = components["schemas"];
+export type PartnerChallengeResponse = Schemas["PartnerChallenge"];
+export type PartnerMeResponse = Schemas["PartnerMe"];
+export type PartnerAttestationListResponse = Schemas["PartnerAttestationList"];
+export type PartnerAttestationListItem = Schemas["PartnerAttestationListItem"];
+export type PartnerAttestationDetailResponse = Schemas["PartnerAttestationDetail"];
+export type PartnerCommitmentView = Schemas["PartnerCommitmentView"];
+type TxStatus = "PENDING" | "CONFIRMED" | "FAILED";
+
+export interface StoredPartnerChallenge {
+  id: string;
+  issuerId: string;
+  publicKey: string;
+  origin: string;
+  message: string;
+  expiresAt: Date;
+}
+
+export interface StoredPartnerSession {
+  issuerId: string;
+  publicKey: string;
+  expiresAt: Date;
+}
+
+export interface PartnerListQuery {
+  status: TxStatus | null;
+  cohortAddress: string | null;
+  limit: number;
+  cursor: { createdAt: string; decisionId: string } | null;
+}
+
+export interface PartnerListPage {
+  items: PartnerAttestationListItem[];
+  nextCursor: { createdAt: string; decisionId: string } | null;
+  counts: { all: number; PENDING: number; CONFIRMED: number; FAILED: number };
+}
+
+export interface PartnerConsoleStore {
+  insertChallenge(challenge: StoredPartnerChallenge): Promise<void>;
+  consumeChallenge(challengeId: string, now: Date): Promise<StoredPartnerChallenge | null>;
+  insertSession(session: StoredPartnerSession & { id: string; tokenHash: string }): Promise<void>;
+  findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null>;
+  revokeSession(tokenHash: string, now: Date): Promise<void>;
+  recordSignIn(entry: { issuerId: string; publicKey: string; ipHash: string; at: Date }): Promise<void>;
+  listAttestations(issuerId: string, query: PartnerListQuery): Promise<PartnerListPage>;
+  getAttestation(issuerId: string, decisionId: string): Promise<B2bAttestationStatusResponse | null>;
+}
+
+const CURSOR_TS_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+export function encodePartnerCursor(cursor: { createdAt: string; decisionId: string }): string {
+  return Buffer.from(`${cursor.createdAt}|${cursor.decisionId}`, "utf8").toString("base64url");
+}
+
+export function decodePartnerCursor(raw: string): { createdAt: string; decisionId: string } | null {
+  if (raw.length === 0 || raw.length > 128 || !/^[A-Za-z0-9_-]+$/.test(raw)) return null;
+  const decoded = Buffer.from(raw, "base64url").toString("utf8");
+  const [createdAt, decisionId, ...rest] = decoded.split("|");
+  if (rest.length > 0 || !createdAt || !decisionId) return null;
+  if (!CURSOR_TS_PATTERN.test(createdAt) || !isValidUuid(decisionId)) return null;
+  return { createdAt, decisionId };
+}
+
+function toListItem(row: {
+  decisionId: string;
+  learnerWallet: string;
+  courseId: string;
+  cohortAddress: string;
+  outcome: "PASS" | "PROVISIONAL_FAIL";
+  txStatus: TxStatus;
+  errorCode: PartnerAttestationListItem["errorCode"];
+  recordedAt: Date;
+  updatedAt: Date;
+}): PartnerAttestationListItem {
+  return {
+    decisionId: row.decisionId,
+    learnerWallet: row.learnerWallet,
+    courseId: row.courseId,
+    cohortAddress: row.cohortAddress,
+    outcome: row.outcome,
+    txStatus: row.txStatus,
+    errorCode: row.txStatus === "FAILED" ? row.errorCode : null,
+    recordedAt: toRfc3339Seconds(row.recordedAt),
+    updatedAt: toRfc3339Seconds(row.updatedAt),
+  };
+}
+
+export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
+  constructor(private readonly pool: Pool) {}
+
+  async insertChallenge(challenge: StoredPartnerChallenge): Promise<void> {
+    await this.pool.query(
+      `
+      INSERT INTO partner_auth_challenges (id, issuer_id, public_key, origin, message, expires_at)
+      VALUES ($1, $2, $3, $4, $5, $6)
+      `,
+      [
+        challenge.id,
+        challenge.issuerId,
+        challenge.publicKey,
+        challenge.origin,
+        challenge.message,
+        challenge.expiresAt.toISOString(),
+      ],
+    );
+  }
+
+  async consumeChallenge(challengeId: string, now: Date): Promise<StoredPartnerChallenge | null> {
+    const result = await this.pool.query<{
+      id: string;
+      issuer_id: string;
+      public_key: string;
+      origin: string;
+      message: string;
+      expires_at: Date | string;
+    }>(
+      `
+      UPDATE partner_auth_challenges
+      SET consumed_at = $2
+      WHERE id = $1 AND consumed_at IS NULL AND expires_at > $2
+      RETURNING id, issuer_id, public_key, origin, message, expires_at
+      `,
+      [challengeId, now.toISOString()],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      issuerId: row.issuer_id,
+      publicKey: row.public_key,
+      origin: row.origin,
+      message: row.message,
+      expiresAt: new Date(row.expires_at),
+    };
+  }
+
+  async insertSession(
+    session: StoredPartnerSession & { id: string; tokenHash: string },
+  ): Promise<void> {
+    await this.pool.query(
+      `
+      INSERT INTO partner_sessions (id, token_hash, issuer_id, public_key, expires_at)
+      VALUES ($1, $2, $3, $4, $5)
+      `,
+      [
+        session.id,
+        session.tokenHash,
+        session.issuerId,
+        session.publicKey,
+        session.expiresAt.toISOString(),
+      ],
+    );
+  }
+
+  async findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null> {
+    const result = await this.pool.query<{
+      issuer_id: string;
+      public_key: string;
+      expires_at: Date | string;
+    }>(
+      `
+      SELECT issuer_id, public_key, expires_at
+      FROM partner_sessions
+      WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > $2
+      LIMIT 1
+      `,
+      [tokenHash, now.toISOString()],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      issuerId: row.issuer_id,
+      publicKey: row.public_key,
+      expiresAt: new Date(row.expires_at),
+    };
+  }
+
+  async revokeSession(tokenHash: string, now: Date): Promise<void> {
+    await this.pool.query(
+      "UPDATE partner_sessions SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL",
+      [tokenHash, now.toISOString()],
+    );
+  }
+
+  async recordSignIn(entry: {
+    issuerId: string;
+    publicKey: string;
+    ipHash: string;
+    at: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `
+      INSERT INTO partner_sign_ins (id, issuer_id, public_key, ip_hash, signed_in_at)
+      VALUES ($1, $2, $3, $4, $5)
+      `,
+      [randomUUID(), entry.issuerId, entry.publicKey, entry.ipHash, entry.at.toISOString()],
+    );
+  }
+
+  async listAttestations(issuerId: string, query: PartnerListQuery): Promise<PartnerListPage> {
+    const rows = await this.pool.query<{
+      decision_id: string;
+      learner_wallet: string;
+      course_id: string;
+      cohort_address: string;
+      outcome: "PASS" | "PROVISIONAL_FAIL";
+      tx_status: TxStatus;
+      error_code: PartnerAttestationListItem["errorCode"];
+      created_at: Date | string;
+      updated_at: Date | string;
+      cursor_ts: string;
+    }>(
+      `
+      SELECT
+        a.decision_id,
+        a.learner_wallet,
+        a.course_id,
+        a.cohort_address,
+        a.outcome,
+        rd.tx_status,
+        a.error_code,
+        a.created_at,
+        COALESCE(rd.updated_at, rd.created_at) AS updated_at,
+        to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_ts
+      FROM b2b_attestations AS a
+      JOIN review_decisions AS rd ON rd.id = a.review_decision_id
+      WHERE a.issuer_id = $1
+        AND ($2::text IS NULL OR rd.tx_status = $2::text)
+        AND ($3::text IS NULL OR a.cohort_address = $3::text)
+        AND (
+          $4::timestamptz IS NULL
+          OR (a.created_at, a.decision_id) < ($4::timestamptz, $5::uuid)
+        )
+      ORDER BY a.created_at DESC, a.decision_id DESC
+      LIMIT $6
+      `,
+      [
+        issuerId,
+        query.status,
+        query.cohortAddress,
+        query.cursor?.createdAt ?? null,
+        query.cursor?.decisionId ?? null,
+        query.limit + 1,
+      ],
+    );
+
+    const counts = await this.pool.query<{ tx_status: TxStatus; n: number }>(
+      `
+      SELECT rd.tx_status, COUNT(*)::int AS n
+      FROM b2b_attestations AS a
+      JOIN review_decisions AS rd ON rd.id = a.review_decision_id
+      WHERE a.issuer_id = $1
+        AND ($2::text IS NULL OR a.cohort_address = $2::text)
+      GROUP BY rd.tx_status
+      `,
+      [issuerId, query.cohortAddress],
+    );
+
+    const page = rows.rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) =>
+        toListItem({
+          decisionId: row.decision_id,
+          learnerWallet: row.learner_wallet,
+          courseId: row.course_id,
+          cohortAddress: row.cohort_address,
+          outcome: row.outcome,
+          txStatus: row.tx_status,
+          errorCode: row.error_code,
+          recordedAt: new Date(row.created_at),
+          updatedAt: new Date(row.updated_at),
+        }),
+      ),
+      nextCursor:
+        rows.rows.length > query.limit && last
+          ? { createdAt: last.cursor_ts, decisionId: last.decision_id }
+          : null,
+      counts: tallyCounts(counts.rows.map((row) => ({ status: row.tx_status, n: row.n }))),
+    };
+  }
+
+  async getAttestation(
+    issuerId: string,
+    decisionId: string,
+  ): Promise<B2bAttestationStatusResponse | null> {
+    return new PostgresB2bAttestationStore(this.pool).getAttestationStatus(issuerId, decisionId);
+  }
+}
+
+function tallyCounts(entries: { status: TxStatus; n: number }[]): PartnerListPage["counts"] {
+  const counts = { all: 0, PENDING: 0, CONFIRMED: 0, FAILED: 0 };
+  for (const { status, n } of entries) {
+    counts[status] += n;
+    counts.all += n;
+  }
+  return counts;
+}
+
+export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
+  readonly challenges = new Map<string, StoredPartnerChallenge & { consumedAt: Date | null }>();
+  readonly sessions = new Map<string, StoredPartnerSession & { revokedAt: Date | null }>();
+  readonly signIns: { issuerId: string; publicKey: string; ipHash: string; at: Date }[] = [];
+  readonly attestations: B2bAttestationStatusResponse[] = [];
+
+  async insertChallenge(challenge: StoredPartnerChallenge): Promise<void> {
+    this.challenges.set(challenge.id, { ...challenge, consumedAt: null });
+  }
+
+  async consumeChallenge(challengeId: string, now: Date): Promise<StoredPartnerChallenge | null> {
+    const existing = this.challenges.get(challengeId);
+    if (!existing || existing.consumedAt || existing.expiresAt.getTime() <= now.getTime()) {
+      return null;
+    }
+    this.challenges.set(challengeId, { ...existing, consumedAt: now });
+    const { consumedAt: _consumed, ...challenge } = existing;
+    return challenge;
+  }
+
+  async insertSession(
+    session: StoredPartnerSession & { id: string; tokenHash: string },
+  ): Promise<void> {
+    this.sessions.set(session.tokenHash, {
+      issuerId: session.issuerId,
+      publicKey: session.publicKey,
+      expiresAt: session.expiresAt,
+      revokedAt: null,
+    });
+  }
+
+  async findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null> {
+    const existing = this.sessions.get(tokenHash);
+    if (!existing || existing.revokedAt || existing.expiresAt.getTime() <= now.getTime()) {
+      return null;
+    }
+    return { issuerId: existing.issuerId, publicKey: existing.publicKey, expiresAt: existing.expiresAt };
+  }
+
+  async revokeSession(tokenHash: string, now: Date): Promise<void> {
+    const existing = this.sessions.get(tokenHash);
+    if (existing && !existing.revokedAt) {
+      this.sessions.set(tokenHash, { ...existing, revokedAt: now });
+    }
+  }
+
+  async recordSignIn(entry: {
+    issuerId: string;
+    publicKey: string;
+    ipHash: string;
+    at: Date;
+  }): Promise<void> {
+    this.signIns.push(entry);
+  }
+
+  async listAttestations(issuerId: string, query: PartnerListQuery): Promise<PartnerListPage> {
+    const scoped = this.attestations.filter(
+      (row) =>
+        row.issuerId === issuerId &&
+        (query.cohortAddress === null || row.cohortAddress === query.cohortAddress),
+    );
+    const sorted = scoped
+      .filter((row) => query.status === null || row.txStatus === query.status)
+      .sort((a, b) =>
+        a.recordedAt === b.recordedAt
+          ? b.decisionId.localeCompare(a.decisionId)
+          : b.recordedAt.localeCompare(a.recordedAt),
+      )
+      .filter((row) => {
+        if (!query.cursor) return true;
+        const cursorTs = toRfc3339Seconds(new Date(query.cursor.createdAt));
+        return (
+          row.recordedAt < cursorTs ||
+          (row.recordedAt === cursorTs && row.decisionId < query.cursor.decisionId)
+        );
+      });
+    const page = sorted.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((row) =>
+        toListItem({
+          ...row,
+          recordedAt: new Date(row.recordedAt),
+          updatedAt: new Date(row.updatedAt),
+        }),
+      ),
+      nextCursor:
+        sorted.length > query.limit && last
+          ? { createdAt: last.recordedAt, decisionId: last.decisionId }
+          : null,
+      counts: tallyCounts(scoped.map((row) => ({ status: row.txStatus, n: 1 }))),
+    };
+  }
+
+  async getAttestation(
+    issuerId: string,
+    decisionId: string,
+  ): Promise<B2bAttestationStatusResponse | null> {
+    return (
+      this.attestations.find((row) => row.issuerId === issuerId && row.decisionId === decisionId) ??
+      null
+    );
+  }
+}
+
+export function buildPartnerChallengeMessage(params: {
+  origin: string;
+  cluster: "devnet";
+  issuerId: string;
+  publicKey: string;
+  challengeId: string;
+  expiresAt: Date;
+}): string {
+  return [
+    "Lock-In Protocol Console Sign-In",
+    `Domain: ${PARTNER_CONSOLE_DOMAIN}`,
+    `Origin: ${params.origin}`,
+    `Cluster: ${params.cluster}`,
+    `Issuer: ${params.issuerId}`,
+    `Console key: ${params.publicKey}`,
+    `Challenge: ${params.challengeId}`,
+    `Expires: ${toRfc3339Seconds(params.expiresAt)}`,
+  ].join("\n");
+}
+
+export function buildPartnerSessionCookie(
+  token: string,
+  maxAgeSeconds: number,
+  isHttps: boolean,
+): string {
+  const parts = [
+    `${PARTNER_SESSION_COOKIE_NAME}=${token}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    "Path=/",
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+  ];
+  if (isHttps) parts.push("Secure");
+  return parts.join("; ");
+}
+
+export function extractPartnerSessionToken(cookieHeader: string | null): string | null {
+  if (!cookieHeader) return null;
+  for (const segment of cookieHeader.split(";")) {
+    const trimmed = segment.trim();
+    const eqIndex = trimmed.indexOf("=");
+    if (eqIndex <= 0) continue;
+    if (trimmed.slice(0, eqIndex).trim() === PARTNER_SESSION_COOKIE_NAME) {
+      const value = trimmed.slice(eqIndex + 1).trim();
+      return value.length > 0 ? value : null;
+    }
+  }
+  return null;
+}
+
+function consoleKeysOf(issuer: B2bIssuerRecord): string[] {
+  return Array.isArray(issuer.consoleKeys)
+    ? issuer.consoleKeys.filter((key) => isValidSolanaPublicKey(key))
+    : [];
+}
+
+function isSignInAllowed(issuer: B2bIssuerRecord | null, publicKey: string): boolean {
+  return issuer !== null && issuer.status === "ACTIVE" && consoleKeysOf(issuer).includes(publicKey);
+}
+
+type Failure = { ok: false; status: number; code: ApiErrorCode; message: string };
+type Success<T> = { ok: true; status: number; data: T; headers?: Record<string, string> };
+export type PartnerResult<T> = Success<T> | Failure;
+
+function fail(status: number, code: ApiErrorCode, message: string): Failure {
+  return { ok: false, status, code, message };
+}
+
+export interface PartnerConsoleOptions {
+  origin: string;
+  cluster: "devnet";
+  sessionSecret: string;
+  now?: Date;
+}
+
+export async function issuePartnerChallenge(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  input: unknown,
+  options: PartnerConsoleOptions,
+): Promise<PartnerResult<PartnerChallengeResponse>> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail(400, "BAD_REQUEST", "Request body must be an object.");
+  }
+  const keys = Object.keys(input).sort();
+  if (keys.length !== 2 || keys[0] !== "issuerId" || keys[1] !== "publicKey") {
+    return fail(400, "BAD_REQUEST", "Request body must contain only issuerId and publicKey.");
+  }
+  const { issuerId, publicKey } = input as { issuerId: unknown; publicKey: unknown };
+  if (!isValidB2bIssuerId(issuerId)) {
+    return fail(400, "BAD_REQUEST", "issuerId must be 3 to 64 lowercase letters, digits, or hyphens.");
+  }
+  if (!isValidSolanaPublicKey(publicKey)) {
+    return fail(400, "BAD_REQUEST", "publicKey must be a valid Base58 Solana public key.");
+  }
+
+  const issuer = registry.getIssuer(issuerId);
+  if (!issuer) {
+    return fail(403, "ISSUER_NOT_REGISTERED", "This issuer is not registered with Lock-In.");
+  }
+  if (issuer.status !== "ACTIVE") {
+    return fail(403, "ISSUER_REVOKED", "This issuer has been revoked.");
+  }
+  if (!consoleKeysOf(issuer).includes(publicKey)) {
+    return fail(403, "ISSUER_NOT_REGISTERED", "This key is not a registered console key for the issuer.");
+  }
+
+  const now = options.now ?? new Date();
+  const expiresAt = new Date(now.getTime() + PARTNER_CHALLENGE_TTL_SECONDS * 1000);
+  const challengeId = randomUUID();
+  const message = buildPartnerChallengeMessage({
+    origin: options.origin,
+    cluster: options.cluster,
+    issuerId,
+    publicKey,
+    challengeId,
+    expiresAt,
+  });
+  await store.insertChallenge({
+    id: challengeId,
+    issuerId,
+    publicKey,
+    origin: options.origin,
+    message,
+    expiresAt,
+  });
+  return {
+    ok: true,
+    status: 201,
+    data: { challengeId, message, expiresAt: toRfc3339Seconds(expiresAt) },
+  };
+}
+
+export async function createPartnerSession(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  input: unknown,
+  options: PartnerConsoleOptions & { clientIp: string },
+): Promise<PartnerResult<{ issuerId: string }>> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail(400, "BAD_REQUEST", "Request body must be an object.");
+  }
+  const keys = Object.keys(input).sort();
+  if (keys.length !== 2 || keys[0] !== "challengeId" || keys[1] !== "signature") {
+    return fail(400, "BAD_REQUEST", "Request body must contain only challengeId and signature.");
+  }
+  const { challengeId, signature } = input as { challengeId: unknown; signature: unknown };
+  if (!isValidUuid(challengeId) || !isValidSignatureBase64(signature)) {
+    return fail(400, "BAD_REQUEST", "Provide a valid challengeId UUID and 64-byte base64 signature.");
+  }
+
+  const now = options.now ?? new Date();
+  const challenge = await store.consumeChallenge(challengeId, now);
+  if (!challenge || challenge.origin !== options.origin) {
+    return fail(401, "CHALLENGE_INVALID", "The sign-in challenge is invalid, expired, or already used.");
+  }
+  if (!verifySolanaEd25519Signature(challenge.publicKey, challenge.message, signature)) {
+    return fail(401, "CHALLENGE_INVALID", "The console key signature did not verify.");
+  }
+  const issuer = registry.getIssuer(challenge.issuerId);
+  if (!isSignInAllowed(issuer, challenge.publicKey)) {
+    return fail(401, "CHALLENGE_INVALID", "This console key is no longer allowed for the issuer.");
+  }
+
+  const token = generateSessionToken();
+  await store.insertSession({
+    id: randomUUID(),
+    tokenHash: hashSessionToken(token, options.sessionSecret),
+    issuerId: challenge.issuerId,
+    publicKey: challenge.publicKey,
+    expiresAt: new Date(now.getTime() + PARTNER_SESSION_TTL_SECONDS * 1000),
+  });
+  await store.recordSignIn({
+    issuerId: challenge.issuerId,
+    publicKey: challenge.publicKey,
+    ipHash: createHash("sha256")
+      .update(`${options.sessionSecret}:ip:${options.clientIp}`, "utf8")
+      .digest("hex"),
+    at: now,
+  });
+
+  return {
+    ok: true,
+    status: 200,
+    data: { issuerId: challenge.issuerId },
+    headers: {
+      "Set-Cookie": buildPartnerSessionCookie(
+        token,
+        PARTNER_SESSION_TTL_SECONDS,
+        options.origin.startsWith("https://"),
+      ),
+    },
+  };
+}
+
+/** Resolves the session to its issuer, rejecting revoked issuers and removed console keys. */
+export async function resolvePartnerSession(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  cookieHeader: string | null,
+  sessionSecret: string,
+  now: Date = new Date(),
+): Promise<B2bIssuerRecord | null> {
+  const token = extractPartnerSessionToken(cookieHeader);
+  if (!token) return null;
+  const tokenHash = hashSessionToken(token, sessionSecret);
+  const session = await store.findActiveSession(tokenHash, now);
+  if (!session) return null;
+  const issuer = registry.getIssuer(session.issuerId);
+  if (!issuer || !isSignInAllowed(issuer, session.publicKey)) {
+    await store.revokeSession(tokenHash, now);
+    return null;
+  }
+  return issuer;
+}
+
+export function buildPartnerMe(issuer: B2bIssuerRecord, cluster: "devnet"): PartnerMeResponse {
+  return {
+    issuerId: issuer.issuerId,
+    label: issuer.label,
+    status: issuer.status,
+    cluster,
+    cohortAddresses: [...issuer.allowedCohortAddresses],
+    courseIds: [...issuer.allowedCourseIds],
+  };
+}
+
+export function parsePartnerListQuery(
+  params: URLSearchParams,
+): { ok: true; query: PartnerListQuery } | Failure {
+  const allowed = new Set(["status", "cohortAddress", "limit", "cursor"]);
+  for (const key of params.keys()) {
+    if (!allowed.has(key)) return fail(400, "BAD_REQUEST", `Unknown query parameter: ${key}.`);
+  }
+  const status = params.get("status");
+  if (status !== null && status !== "PENDING" && status !== "CONFIRMED" && status !== "FAILED") {
+    return fail(400, "BAD_REQUEST", "status must be PENDING, CONFIRMED, or FAILED.");
+  }
+  const cohortAddress = params.get("cohortAddress");
+  if (cohortAddress !== null && !isValidSolanaPublicKey(cohortAddress)) {
+    return fail(400, "BAD_REQUEST", "cohortAddress must be a valid Solana public key.");
+  }
+  const rawLimit = params.get("limit");
+  let limit = PARTNER_LIST_DEFAULT_LIMIT;
+  if (rawLimit !== null) {
+    if (!/^\d{1,3}$/.test(rawLimit)) {
+      return fail(400, "BAD_REQUEST", `limit must be an integer from 1 to ${PARTNER_LIST_MAX_LIMIT}.`);
+    }
+    limit = Number(rawLimit);
+    if (limit < 1 || limit > PARTNER_LIST_MAX_LIMIT) {
+      return fail(400, "BAD_REQUEST", `limit must be an integer from 1 to ${PARTNER_LIST_MAX_LIMIT}.`);
+    }
+  }
+  const rawCursor = params.get("cursor");
+  const cursor = rawCursor === null ? null : decodePartnerCursor(rawCursor);
+  if (rawCursor !== null && cursor === null) {
+    return fail(400, "BAD_REQUEST", "cursor is invalid. Start again from the first page.");
+  }
+  return { ok: true, query: { status, cohortAddress, limit, cursor } };
+}
+
+export async function listPartnerAttestations(
+  store: PartnerConsoleStore,
+  issuer: B2bIssuerRecord,
+  query: PartnerListQuery,
+): Promise<PartnerAttestationListResponse> {
+  const page = await store.listAttestations(issuer.issuerId, query);
+  return {
+    items: page.items,
+    nextCursor: page.nextCursor ? encodePartnerCursor(page.nextCursor) : null,
+    counts: page.counts,
+  };
+}
+
+function explorerUrl(kind: "address" | "tx", value: string, cluster: "devnet"): string {
+  return `https://explorer.solana.com/${kind}/${value}?cluster=${cluster}`;
+}
+
+function unixToRfc3339(value: number | null): string | null {
+  return value === null ? null : toRfc3339Seconds(new Date(value * 1000));
+}
+
+/**
+ * Reads the commitment from chain for a partner's attestation. Returns null when the
+ * account is not found at the recorded address; throws when the chain cannot be read.
+ */
+export async function readPartnerCommitment(
+  chainClient: ChainClient,
+  attestation: B2bAttestationStatusResponse,
+  cluster: "devnet",
+): Promise<PartnerCommitmentView | null> {
+  const { commitment } = await chainClient.getPermitAndCommitment(
+    attestation.cohortAddress,
+    attestation.learnerWallet,
+    true,
+  );
+  if (!commitment || commitment.address !== attestation.commitmentAddress) return null;
+
+  let fixedReward: PartnerCommitmentView["fixedReward"] = null;
+  if (chainClient.getFixedRewardReceipt) {
+    const receipt = await chainClient.getFixedRewardReceipt(commitment.address);
+    if (receipt) {
+      fixedReward = {
+        amount: receipt.amount.toString(),
+        status: receipt.settledAt === null ? "RESERVED" : "PAID",
+      };
+    }
+  }
+
+  return {
+    address: commitment.address,
+    state: commitment.state,
+    outcome: commitment.outcome,
+    principal: commitment.principal.toString(),
+    funds: commitment.funds
+      ? { refund: commitment.funds.refund.toString(), slash: commitment.funds.slash.toString() }
+      : null,
+    fixedReward,
+    cutoffAt: unixToRfc3339(commitment.cutoffAt) as string,
+    reviewDueAt: unixToRfc3339(commitment.reviewDueAt) as string,
+    finalizedAt: unixToRfc3339(commitment.finalizedAt),
+    settledAt: unixToRfc3339(commitment.settledAt),
+    explorer: {
+      commitment: explorerUrl("address", commitment.address, cluster),
+      decisionTx: attestation.txSignature
+        ? explorerUrl("tx", attestation.txSignature, cluster)
+        : null,
+    },
+  };
+}
+
+export interface PartnerRouteDeps {
+  store: PartnerConsoleStore;
+  registry: B2bIssuerRegistry;
+  rateLimiter: RateLimitStore;
+  chainClient: ChainClient;
+  protocolOrigin: string;
+  cluster: "devnet";
+  sessionSecret: string;
+  now?: () => Date;
+}
+
+export function getProtocolOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  return normalizeOrigin((env.LOCKIN_PROTOCOL_ORIGIN ?? "http://localhost:3001").trim());
+}
+
+function buildLivePartnerDeps(): PartnerRouteDeps | null {
+  const config = getServerConfig();
+  if (!config.databaseUrl || !config.sessionSecret) return null;
+  const pool = getDbPool();
+  return {
+    store: new PostgresPartnerConsoleStore(pool),
+    registry: parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON),
+    rateLimiter: new PostgresRateLimitStore(pool),
+    chainClient: new SolanaChainClient(config.rpcUrl, config.programId),
+    protocolOrigin: getProtocolOrigin(),
+    cluster: config.cluster,
+    sessionSecret: config.sessionSecret,
+  };
+}
+
+function unavailable(message = "The partner console is temporarily unavailable.") {
+  return apiError(503, "TEMPORARILY_UNAVAILABLE", message);
+}
+
+function loadDeps(injected?: PartnerRouteDeps): PartnerRouteDeps | null {
+  if (injected) return injected;
+  try {
+    return buildLivePartnerDeps();
+  } catch {
+    return null;
+  }
+}
+
+function checkOrigin(request: NextRequest, deps: PartnerRouteDeps) {
+  return verifyBrowserOrigin(request.headers, deps.protocolOrigin);
+}
+
+async function readJson(request: NextRequest): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    return { ok: true, body: await request.json() };
+  } catch {
+    return { ok: false };
+  }
+}
+
+async function requireIssuer(
+  request: NextRequest,
+  deps: PartnerRouteDeps,
+): Promise<B2bIssuerRecord | NextResponse> {
+  const originCheck = checkOrigin(request, deps);
+  if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
+  const issuer = await resolvePartnerSession(
+    deps.store,
+    deps.registry,
+    request.headers.get("cookie"),
+    deps.sessionSecret,
+    deps.now?.() ?? new Date(),
+  );
+  if (!issuer) {
+    return apiError(401, "UNAUTHENTICATED", "Sign in to the console to continue.");
+  }
+  return issuer;
+}
+
+export async function respondToPartnerChallenge(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  const originCheck = checkOrigin(request, deps);
+  if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
+  const parsed = await readJson(request);
+  if (!parsed.ok) return apiError(400, "BAD_REQUEST", "Invalid JSON request body.");
+
+  try {
+    const ip = getClientIp(request.headers);
+    const issuerKey =
+      parsed.body && typeof parsed.body === "object" && "issuerId" in parsed.body
+        ? String((parsed.body as { issuerId: unknown }).issuerId).slice(0, 64)
+        : "none";
+    const ipAllowed = await deps.rateLimiter.hit(`partner:challenge:ip:${ip}`, 20, 60);
+    const issuerAllowed = await deps.rateLimiter.hit(`partner:challenge:issuer:${issuerKey}`, 20, 60);
+    if (!ipAllowed || !issuerAllowed) {
+      return apiError(429, "RATE_LIMITED", "Too many sign-in attempts. Wait a minute and try again.");
+    }
+    const result = await issuePartnerChallenge(deps.store, deps.registry, parsed.body, {
+      origin: originCheck.origin,
+      cluster: deps.cluster,
+      sessionSecret: deps.sessionSecret,
+      now: deps.now?.(),
+    });
+    if (!result.ok) return apiError(result.status, result.code, result.message);
+    return apiJson(result.data, result.status, result.headers);
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function respondToPartnerSessionCreate(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  const originCheck = checkOrigin(request, deps);
+  if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
+  const parsed = await readJson(request);
+  if (!parsed.ok) return apiError(400, "BAD_REQUEST", "Invalid JSON request body.");
+
+  try {
+    const ip = getClientIp(request.headers);
+    if (!(await deps.rateLimiter.hit(`partner:session:ip:${ip}`, 30, 60))) {
+      return apiError(429, "RATE_LIMITED", "Too many sign-in attempts. Wait a minute and try again.");
+    }
+    const result = await createPartnerSession(deps.store, deps.registry, parsed.body, {
+      origin: originCheck.origin,
+      cluster: deps.cluster,
+      sessionSecret: deps.sessionSecret,
+      clientIp: ip,
+      now: deps.now?.(),
+    });
+    if (!result.ok) return apiError(result.status, result.code, result.message);
+    return apiJson(result.data, result.status, result.headers);
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function respondToPartnerSessionDelete(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  const originCheck = checkOrigin(request, deps);
+  if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
+  const isHttps = originCheck.origin.startsWith("https://");
+  const token = extractPartnerSessionToken(request.headers.get("cookie"));
+  try {
+    if (token) {
+      await deps.store.revokeSession(
+        hashSessionToken(token, deps.sessionSecret),
+        deps.now?.() ?? new Date(),
+      );
+    }
+  } catch {
+    return unavailable();
+  }
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      "Cache-Control": "no-store",
+      "Set-Cookie": buildPartnerSessionCookie("", 0, isHttps),
+    },
+  });
+}
+
+export async function respondToPartnerMe(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  try {
+    const issuer = await requireIssuer(request, deps);
+    if (issuer instanceof NextResponse) return issuer;
+    return apiJson(buildPartnerMe(issuer, deps.cluster), 200);
+  } catch {
+    return unavailable();
+  }
+}
+
+export async function respondToPartnerAttestationList(
+  request: NextRequest,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  try {
+    const issuer = await requireIssuer(request, deps);
+    if (issuer instanceof NextResponse) return issuer;
+    const parsed = parsePartnerListQuery(request.nextUrl.searchParams);
+    if (!parsed.ok) return apiError(parsed.status, parsed.code, parsed.message);
+    return apiJson(await listPartnerAttestations(deps.store, issuer, parsed.query), 200);
+  } catch {
+    return unavailable("Results could not be loaded. Nothing has changed.");
+  }
+}
+
+export async function respondToPartnerAttestationDetail(
+  request: NextRequest,
+  decisionId: string,
+  injected?: PartnerRouteDeps,
+): Promise<NextResponse> {
+  const deps = loadDeps(injected);
+  if (!deps) return unavailable();
+  let issuer: B2bIssuerRecord | NextResponse;
+  try {
+    issuer = await requireIssuer(request, deps);
+  } catch {
+    return unavailable();
+  }
+  if (issuer instanceof NextResponse) return issuer;
+  if (!isValidB2bUuid(decisionId)) {
+    return apiError(404, "ATTESTATION_NOT_FOUND", "No result with this decision ID was found.");
+  }
+
+  let attestation: B2bAttestationStatusResponse | null;
+  try {
+    attestation = await deps.store.getAttestation(issuer.issuerId, decisionId);
+  } catch {
+    return unavailable("The result could not be loaded. Nothing has changed.");
+  }
+  if (!attestation) {
+    return apiError(404, "ATTESTATION_NOT_FOUND", "No result with this decision ID was found.");
+  }
+
+  let commitment: PartnerCommitmentView | null;
+  try {
+    commitment = await readPartnerCommitment(deps.chainClient, attestation, deps.cluster);
+  } catch {
+    return unavailable("Solana Devnet could not be read. Nothing has changed.");
+  }
+
+  const body: PartnerAttestationDetailResponse = { attestation, commitment };
+  return apiJson(body, 200);
+}

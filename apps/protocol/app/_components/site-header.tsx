@@ -8,6 +8,7 @@ const NAV = [
   { href: "/", label: "Protocol" },
   { href: "/showcase", label: "Showcase" },
   { href: "/docs", label: "Docs" },
+  { href: "/console", label: "Console" },
 ] as const;
 
 type Theme = "light" | "dark";
