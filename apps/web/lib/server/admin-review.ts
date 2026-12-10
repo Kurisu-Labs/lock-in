@@ -211,7 +211,7 @@ export async function listAdminReviews(
 export async function applyAdminReviewAction(
   target: ReviewTarget,
   wallet: string,
-  actorWallet: string,
+  adminId: string,
   action: AdminReviewAction,
   reason: string,
   reviewedSubmissionId?: string,
@@ -244,11 +244,11 @@ export async function applyAdminReviewAction(
     if (action !== "UNLOCK_RETAKE") {
       await client.query(
         `INSERT INTO admin_review_jobs (
-           commitment_address, cohort_address, cohort_id, decision_id, learner_wallet, actor_wallet, reason,
+           commitment_address, cohort_address, cohort_id, decision_id, learner_wallet, admin_user_id, reason,
            action, reviewed_submission_id
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
-          commitmentAddress, cohort.cohortAddress, cohort.cohortId, randomUUID(), wallet, actorWallet, reason,
+          commitmentAddress, cohort.cohortAddress, cohort.cohortId, randomUUID(), wallet, adminId, reason,
           action, action === "PASS" ? submissionId : null,
         ],
       );
@@ -266,9 +266,9 @@ export async function applyAdminReviewAction(
     await client.query(
       `INSERT INTO review_decisions (
          id, commitment_address, cohort_id, wallet, submission_id,
-         action, reason, reviewer_wallet, rubric_version, tx_status
+         action, reason, admin_user_id, rubric_version, tx_status
        ) VALUES ($1, $2, $3, $4, $5, 'MARK_RETAKE', $6, $7, $8, 'CONFIRMED')`,
-      [randomUUID(), commitmentAddress, cohort.cohortId, wallet, submissionId, reason, actorWallet, cohort.rubricVersion],
+      [randomUUID(), commitmentAddress, cohort.cohortId, wallet, submissionId, reason, adminId, cohort.rubricVersion],
     );
     return "APPLIED";
   });
@@ -316,12 +316,12 @@ async function finishJob(
     await db.query(
       `INSERT INTO review_decisions (
          id, commitment_address, cohort_id, wallet, submission_id, action, outcome, reason, reviewer_wallet,
-         rubric_version, tx_signature, tx_status
+         rubric_version, tx_signature, tx_status, admin_user_id
        )
        SELECT decision_id, commitment_address, cohort_id, learner_wallet, reviewed_submission_id,
               CASE WHEN action = 'PASS' THEN 'RECORD_PASS' ELSE 'RECORD_PROVISIONAL_FAIL' END,
               CASE WHEN action = 'PASS' THEN 'PASS' ELSE NULL END, reason, signed_verifier_wallet,
-              $2, signed_signature, 'CONFIRMED'
+              $2, signed_signature, 'CONFIRMED', admin_user_id
        FROM admin_review_jobs
        WHERE decision_id = $1 AND status = 'CONFIRMED'`,
       [decisionId, rubricVersion],

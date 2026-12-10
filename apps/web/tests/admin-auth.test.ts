@@ -2,184 +2,143 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  type AdminIdentity,
   type AdminRouteDeps,
-  parseAdminWallets,
+  type AdminStore,
   requireAdmin,
-  respondToAdminChallenge,
   respondToAdminSessionCreate,
   respondToAdminSessionDelete,
 } from "../lib/server/admin-auth";
-import {
-  MemoryAuthStore,
-  createWalletSessionFromChallenge,
-  issueWalletChallenge,
-  resolveWalletSession,
-} from "../lib/server/auth";
 import { MemoryRateLimitStore } from "../lib/server/http";
-import { createTestWallet } from "./helpers";
+import { hashPartnerPassword } from "../lib/server/partner-console";
 
-const ORIGIN = "https://protocol.example.test";
+const origin = "https://protocol.example.test";
+const teamPassword = "test-team-password";
+const team = { id: "6c0011db-acce-4128-8bd7-563bed0fd52d", email: "team@example.test", roles: ["learn"] } satisfies AdminIdentity;
 
 function setup() {
-  const wallet = createTestWallet();
-  const deps: AdminRouteDeps = {
-    store: new MemoryAuthStore(),
-    rateLimiter: new MemoryRateLimitStore(),
-    protocolOrigin: ORIGIN,
-    cluster: "devnet",
-    sessionSecret: "test-only-secret",
-    challengeTtlSeconds: 300,
-    wallets: parseAdminWallets(JSON.stringify({ [wallet.address]: ["learn"] })),
+  const account = { ...team, credential_version: 1, password_hash: hashPartnerPassword(teamPassword) };
+  const sessions = new Map<string, { version: number; expiresAt: Date }>();
+  let enabled = true;
+  const store: AdminStore = {
+    async findEnabledAccount(email) {
+      return enabled && email === account.email ? account : null;
+    },
+    async createSession(hash, current, expiresAt) {
+      if (!enabled || current.credential_version !== account.credential_version) return false;
+      sessions.set(hash, { version: current.credential_version, expiresAt });
+      return true;
+    },
+    async findActiveSession(hash, now) {
+      const session = sessions.get(hash);
+      if (!enabled || !session || session.expiresAt <= now || session.version !== account.credential_version) return null;
+      return team;
+    },
+    async revokeSession(hash) {
+      sessions.delete(hash);
+    },
   };
-  return { wallet, deps };
+  const deps: AdminRouteDeps = {
+    store, rateLimiter: new MemoryRateLimitStore(), protocolOrigin: origin, sessionSecret: "test-only-admin-secret",
+  };
+  return {
+    deps,
+    rotate: () => { account.credential_version++; },
+    disable: () => { enabled = false; },
+  };
 }
 
-function request(path: string, init: { method?: string; body?: unknown; cookie?: string; origin?: string } = {}) {
-  const headers: Record<string, string> = { origin: init.origin ?? ORIGIN };
-  if (init.body !== undefined) headers["content-type"] = "application/json";
-  if (init.cookie) headers.cookie = init.cookie;
-  return new NextRequest(`${ORIGIN}/v1/admin${path}`, {
+function request(path: string, init: { method?: string; body?: object; cookie?: string; origin?: string } = {}) {
+  const headers = new Headers({ origin: init.origin ?? origin });
+  if (init.cookie) headers.set("cookie", init.cookie);
+  if (init.body) headers.set("content-type", "application/json");
+  return new NextRequest(`${origin}/v1/admin${path}`, {
     method: init.method ?? "GET",
     headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: init.body ? JSON.stringify(init.body) : undefined,
   });
 }
 
-function challengeRequest(wallet: string, origin?: string) {
-  return request("/auth/challenge", { method: "POST", body: { wallet }, origin });
+function login(deps: AdminRouteDeps, email = " TEAM@example.test ", password = teamPassword) {
+  return respondToAdminSessionCreate(request("/auth/session", { method: "POST", body: { email, password } }), deps);
 }
 
-function sessionRequest(body: { challengeId: string; signature: string }) {
-  return request("/auth/session", { method: "POST", body });
+async function cookieFor(deps: AdminRouteDeps) {
+  const response = await login(deps);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), team);
+  const cookie = response.headers.get("set-cookie");
+  assert.ok(cookie);
+  assert.match(cookie, /^lockin_admin_session=.+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=28800; Secure$/);
+  return cookie.split(";")[0];
 }
 
-async function signIn({ wallet, deps }: ReturnType<typeof setup>) {
-  const challenge = await respondToAdminChallenge(challengeRequest(wallet.address), deps);
-  assert.equal(challenge.status, 201);
-  const { challengeId, message } = await challenge.json();
-  assert.match(message, /Domain: lock-in\.admin\.console\.v1/);
-  const session = await respondToAdminSessionCreate(
-    sessionRequest({ challengeId, signature: wallet.signMessageBase64(message) }),
-    deps,
-  );
-  assert.equal(session.status, 200);
-  assert.deepEqual(await session.json(), { wallet: wallet.address, roles: ["learn"] });
-  const cookie = session.headers.get("set-cookie");
-  assert.match(cookie ?? "", /^lockin_admin_session=/);
-  assert.match(cookie ?? "", /HttpOnly; SameSite=Lax; Path=\/; Max-Age=28800; Secure/);
-  return cookie?.split(";")[0];
-}
-
-test("a configured wallet can sign in and access only its assigned admin role", async () => {
-  const fixture = setup();
-  const cookie = await signIn(fixture);
-  const me = request("/me", { cookie });
-  assert.deepEqual(await requireAdmin(me, "learn", fixture.deps), {
-    wallet: fixture.wallet.address,
-    roles: ["learn"],
-  });
-  const result = await requireAdmin(me, "protocol", fixture.deps);
-  assert.ok(result instanceof NextResponse);
-  assert.equal(result.status, 403);
+test("a provisioned team account can sign in with only its assigned role", async () => {
+  const { deps } = setup();
+  const me = request("/me", { cookie: await cookieFor(deps) });
+  assert.deepEqual(await requireAdmin(me, "learn", deps), team);
+  const forbidden = await requireAdmin(me, "protocol", deps);
+  assert.ok(forbidden instanceof NextResponse);
+  assert.equal(forbidden.status, 403);
 });
 
-test("the allowlist fails closed and a removed wallet loses access to its existing admin session", async () => {
-  const fixture = setup();
-  const cookie = await signIn(fixture);
-  const badConfig = JSON.stringify({ [fixture.wallet.address]: ["learn"], invalid: ["protocol"] });
-  const revoked = { ...fixture.deps, wallets: parseAdminWallets(badConfig) };
-  assert.equal((await respondToAdminChallenge(challengeRequest(fixture.wallet.address), revoked)).status, 403);
-  const result = await requireAdmin(request("/me", { cookie }), undefined, revoked);
-  assert.ok(result instanceof NextResponse);
-  assert.equal(result.status, 401);
-  const restored = await requireAdmin(request("/me", { cookie }), undefined, fixture.deps);
-  assert.ok(restored instanceof NextResponse);
-  assert.equal(restored.status, 401);
+test("partner credentials cannot sign in to Admin and errors do not disclose accounts", async () => {
+  const { deps } = setup();
+  const wrong = await login(deps, team.email, "wrong-team-password");
+  const missing = await login(deps, "partner@example.test");
+  assert.equal(wrong.status, 401);
+  assert.equal(missing.status, 401);
+  assert.deepEqual(await wrong.json(), await missing.json());
 });
 
-test("learner and admin session tokens cannot cross cookie boundaries", async () => {
-  const fixture = setup();
-  const { wallet, deps } = fixture;
-  const options = { ...deps, origin: ORIGIN, ttlSeconds: 300, sessionTtlSeconds: 3600 };
-  const challenge = await issueWalletChallenge(deps.store, { wallet: wallet.address }, options);
-  assert.ok(challenge.ok);
-  const session = await createWalletSessionFromChallenge(deps.store, {
-    challengeId: challenge.data.challengeId,
-    signature: wallet.signMessageBase64(challenge.data.message),
-  }, options);
-  assert.ok(session.ok);
-  const learnerCookie = session.headers?.["Set-Cookie"].split(";")[0];
-  assert.ok(learnerCookie);
-  for (const cookie of [
-    learnerCookie,
-    learnerCookie.replace("lockin_session=", "lockin_admin_session="),
-    learnerCookie.replace("lockin_session=", "lockin_partner_session="),
-  ]) {
-    const result = await requireAdmin(request("/me", { cookie }), undefined, deps);
+test("only the admin cookie authorizes Admin requests", async () => {
+  const { deps } = setup();
+  const cookie = await cookieFor(deps);
+  for (const name of ["lockin_partner_session", "lockin_session"]) {
+    const result = await requireAdmin(request("/me", { cookie: cookie.replace("lockin_admin_session", name) }), undefined, deps);
     assert.ok(result instanceof NextResponse);
     assert.equal(result.status, 401);
   }
-
-  const adminCookie = await signIn(fixture);
-  assert.ok(adminCookie);
-  assert.equal(
-    await resolveWalletSession(deps.store, adminCookie.replace("lockin_admin_session=", "lockin_session="), deps.sessionSecret),
-    null,
-  );
 });
 
-test("learner and admin challenge signatures are confined to their own sign-in flows", async () => {
-  const { wallet, deps } = setup();
-  const options = { ...deps, origin: ORIGIN, ttlSeconds: 300, sessionTtlSeconds: 3600 };
-  const learnerChallenge = await issueWalletChallenge(deps.store, { wallet: wallet.address }, options);
-  assert.ok(learnerChallenge.ok);
-  const adminResult = await respondToAdminSessionCreate(sessionRequest({
-    challengeId: learnerChallenge.data.challengeId,
-    signature: wallet.signMessageBase64(learnerChallenge.data.message),
-  }), deps);
-  assert.equal(adminResult.status, 401);
-
-  const adminChallenge = await respondToAdminChallenge(challengeRequest(wallet.address), deps);
-  assert.equal(adminChallenge.status, 201);
-  const { challengeId, message } = await adminChallenge.json();
-  const learnerResult = await createWalletSessionFromChallenge(deps.store, {
-    challengeId,
-    signature: wallet.signMessageBase64(message),
-  }, options);
-  assert.equal(learnerResult.ok, false);
-});
-
-test("an invalid origin cannot use or revoke the admin session, and sign-out revokes it", async () => {
+test("password rotation and disabling end active sessions", async () => {
   const fixture = setup();
-  const { wallet, deps } = fixture;
-  const cookie = await signIn(fixture);
-  const origin = "https://learn.example.test";
-  assert.equal((await respondToAdminChallenge(challengeRequest(wallet.address, origin), deps)).status, 400);
-  const wrongOrigin = await requireAdmin(request("/me", { cookie, origin }), undefined, deps);
-  assert.ok(wrongOrigin instanceof NextResponse);
-  assert.equal(wrongOrigin.status, 400);
-  assert.equal((await respondToAdminSessionDelete(request("/auth/session", { method: "DELETE", cookie, origin }), deps)).status, 400);
-  const current = await requireAdmin(request("/me", { cookie }), undefined, deps);
-  assert.ok(!(current instanceof NextResponse));
-
-  const logout = await respondToAdminSessionDelete(request("/auth/session", { method: "DELETE", cookie }), deps);
-  assert.equal(logout.status, 204);
-  assert.match(logout.headers.get("set-cookie") ?? "", /Max-Age=0/);
-  const signedOut = await requireAdmin(request("/me", { cookie }), undefined, deps);
-  assert.ok(signedOut instanceof NextResponse);
-  assert.equal(signedOut.status, 401);
+  const rotatedCookie = await cookieFor(fixture.deps);
+  fixture.rotate();
+  const rotated = await requireAdmin(request("/me", { cookie: rotatedCookie }), undefined, fixture.deps);
+  assert.ok(rotated instanceof NextResponse);
+  assert.equal(rotated.status, 401);
+  const disabledCookie = await cookieFor(fixture.deps);
+  fixture.disable();
+  const disabled = await requireAdmin(request("/me", { cookie: disabledCookie }), undefined, fixture.deps);
+  assert.ok(disabled instanceof NextResponse);
+  assert.equal(disabled.status, 401);
 });
 
-test("both admin sign-in operations use independent IP rate limits", async () => {
-  const { wallet, deps } = setup();
-  const allowedAttempts = 20;
-  for (let attempt = 0; attempt < allowedAttempts; attempt += 1) {
-    assert.equal((await respondToAdminChallenge(challengeRequest(wallet.address), deps)).status, 201);
-  }
-  assert.equal((await respondToAdminChallenge(challengeRequest(wallet.address), deps)).status, 429);
+test("cross-origin requests cannot log out an admin and valid logout revokes the session", async () => {
+  const { deps } = setup();
+  const cookie = await cookieFor(deps);
+  const logout = { method: "DELETE", cookie };
+  assert.equal((await respondToAdminSessionDelete(request("/auth/session", { ...logout, origin: "https://other.example" }), deps)).status, 400);
+  assert.deepEqual(await requireAdmin(request("/me", { cookie }), undefined, deps), team);
+  assert.equal((await respondToAdminSessionDelete(request("/auth/session", logout), deps)).status, 204);
+  const me = await requireAdmin(request("/me", { cookie }), undefined, deps);
+  assert.ok(me instanceof NextResponse);
+  assert.equal(me.status, 401);
+});
 
-  for (let attempt = 0; attempt < allowedAttempts; attempt += 1) {
-    assert.equal((await respondToAdminSessionCreate(request("/auth/session", { method: "POST", body: {} }), deps)).status, 400);
-  }
-  assert.equal((await respondToAdminSessionCreate(request("/auth/session", { method: "POST", body: {} }), deps)).status, 429);
+test("admin login limits normalized emails and IPs before checking the password", async () => {
+  const { deps } = setup();
+  const used: string[] = [];
+  deps.rateLimiter = {
+    async hit(key) {
+      used.push(key);
+      return key.startsWith("admin:login:ip:");
+    },
+  };
+  assert.equal((await login(deps)).status, 429);
+  assert.equal((await login(deps, team.email)).status, 429);
+  assert.match(used[0], /^admin:login:ip:/);
+  assert.match(used[1], /^admin:login:email:[a-f0-9]{64}$/);
+  assert.equal(used[1], used[3]);
 });

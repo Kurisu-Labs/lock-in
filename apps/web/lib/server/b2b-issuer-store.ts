@@ -95,7 +95,7 @@ export function parseIssuerAdminAction(input: unknown): { action: IssuerAdminAct
 export async function applyIssuerAdminAction(
   db: Pick<Pool, "query">,
   issuerId: string,
-  adminWallet: string,
+  adminId: string,
   { action, reason }: NonNullable<ReturnType<typeof parseIssuerAdminAction>>,
 ): Promise<"CHANGED" | "NOT_FOUND" | "CONFLICT"> {
   const { from, to } = transitions[action];
@@ -107,7 +107,7 @@ export async function applyIssuerAdminAction(
       revoked_at = CASE WHEN $3 = 'REVOKED' THEN NOW() ELSE revoked_at END
     WHERE issuer_id = $1 AND status = $2
     RETURNING issuer_id
-  `, [issuerId, from, to, adminWallet, reason]);
+  `, [issuerId, from, to, adminId, reason]);
   if (rows.length) return "CHANGED";
   const current = await db.query("SELECT 1 FROM public.b2b_issuers WHERE issuer_id = $1", [issuerId]);
   return current.rows.length ? "CONFLICT" : "NOT_FOUND";

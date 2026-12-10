@@ -27,7 +27,7 @@ export async function POST(
   try {
     const target = await getAdminReviewTarget();
     if (target) {
-      const status = await applyAdminReviewAction(target, wallet, admin.wallet, action.action, action.reason, action.submissionId);
+      const status = await applyAdminReviewAction(target, wallet, admin.id, action.action, action.reason, action.submissionId);
       if (status === "NOT_FOUND") {
         return apiError(404, "COMMITMENT_NOT_FOUND", "This learner has no commitment for the configured course.");
       }
