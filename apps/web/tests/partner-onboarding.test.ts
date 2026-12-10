@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { NextRequest } from "next/server";
-import { MemoryB2bIssuerRegistry } from "../lib/server/b2b-verifier";
+import {
+  type B2bVerifierDeps,
+  MemoryB2bAttestationStore,
+  MemoryB2bIssuerRegistry,
+  respondToB2bAttestation,
+  respondToB2bAttestationStatus,
+  verifyPerIssuerB2bApiKey,
+} from "../lib/server/b2b-verifier";
 import { MemoryRateLimitStore } from "../lib/server/http";
 import {
   MemoryPartnerConsoleStore,
@@ -203,4 +211,131 @@ test("Partner registration creates PENDING_APPROVAL organization, blocks setup/r
   assert.deepEqual(policyBody.cohortAddresses, ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"]);
   assert.deepEqual(policyBody.courseIds, ["9e3e183e-c378-47c5-a189-24a546c2ebd1"]);
   assert.equal(policyBody.setup.isComplete, true);
+});
+
+test("Per-issuer API key authorizes B2B attestation endpoints for its own active issuer only", async () => {
+  const partnerKey = "lki_live_test_partner_key_1234567890abcdef";
+  const partnerKeyHash = createHash("sha256").update(partnerKey, "utf8").digest("hex");
+  const revokedKey = "lki_live_revoked_partner_key_1234567890ab";
+  const revokedKeyHash = createHash("sha256").update(revokedKey, "utf8").digest("hex");
+
+  const registry = new MemoryB2bIssuerRegistry([
+    {
+      issuerId: "acme-academy",
+      label: "Acme Academy",
+      publicKey: "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+      status: "ACTIVE",
+      revokedAt: null,
+      allowedClusters: ["devnet"],
+      allowedCohortAddresses: ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"],
+      allowedCourseIds: ["9e3e183e-c378-47c5-a189-24a546c2ebd1"],
+      allowedPolicyVersions: ["v2"],
+      apiKeyHash: partnerKeyHash,
+    },
+    {
+      issuerId: "revoked-org",
+      label: "Revoked Org",
+      publicKey: "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+      status: "REVOKED",
+      revokedAt: "2027-01-10T00:00:00Z",
+      allowedClusters: ["devnet"],
+      allowedCohortAddresses: [],
+      allowedCourseIds: [],
+      allowedPolicyVersions: ["v2"],
+      apiKeyHash: revokedKeyHash,
+    },
+  ]);
+
+  assert.equal(
+    verifyPerIssuerB2bApiKey(
+      new Headers({ "x-lockin-internal-key": partnerKey }),
+      registry.getIssuer("acme-academy"),
+    ),
+    true,
+  );
+  assert.equal(
+    verifyPerIssuerB2bApiKey(
+      new Headers({ "x-lockin-internal-key": "wrong-key" }),
+      registry.getIssuer("acme-academy"),
+    ),
+    false,
+  );
+  assert.equal(
+    verifyPerIssuerB2bApiKey(
+      new Headers({ "x-lockin-internal-key": revokedKey }),
+      registry.getIssuer("revoked-org"),
+    ),
+    false,
+  );
+
+  const attestationStore = new MemoryB2bAttestationStore();
+  const verifierDeps: B2bVerifierDeps = {
+    cluster: "devnet",
+    issuerRegistry: registry,
+    chainClient: DUMMY_CHAIN,
+    store: attestationStore,
+    executor: {
+      verifierWallet: "",
+      async executeDecision() {
+        return { txStatus: "PENDING", txSignature: null };
+      },
+    },
+    resolveApprovedCourseIdForCohort() {
+      return "9e3e183e-c378-47c5-a189-24a546c2ebd1";
+    },
+  };
+
+  // POST with valid per-issuer key passes auth (reaches payload validation -> 400 instead of 401)
+  const postAuthed = await respondToB2bAttestation(
+    new NextRequest("http://localhost:3000/v1/internal/b2b/attestations", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lockin-internal-key": partnerKey,
+      },
+      body: JSON.stringify({ attestation: { issuerId: "acme-academy" } }),
+    }),
+    verifierDeps,
+    { internalApiKey: "different-global-internal-key" },
+  );
+  assert.equal(postAuthed.status, 400);
+
+  // POST with wrong key is rejected with 401
+  const postWrongKey = await respondToB2bAttestation(
+    new NextRequest("http://localhost:3000/v1/internal/b2b/attestations", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-lockin-internal-key": "lki_live_wrong_key",
+      },
+      body: JSON.stringify({ attestation: { issuerId: "acme-academy" } }),
+    }),
+    verifierDeps,
+    { internalApiKey: "different-global-internal-key" },
+  );
+  assert.equal(postWrongKey.status, 401);
+
+  // GET status with valid per-issuer key passes auth (reaches lookup -> 404 instead of 401)
+  const statusAuthed = await respondToB2bAttestationStatus(
+    new NextRequest(
+      "http://localhost:3000/v1/internal/b2b/attestations/acme-academy/11111111-1111-4111-8111-111111111111",
+      { headers: { "x-lockin-internal-key": partnerKey } },
+    ),
+    { issuerId: "acme-academy", decisionId: "11111111-1111-4111-8111-111111111111" },
+    attestationStore,
+    { internalApiKey: "different-global-internal-key", issuerRegistry: registry },
+  );
+  assert.equal(statusAuthed.status, 404);
+
+  // GET status for another issuer using acme-academy's key -> 401
+  const statusCrossIssuer = await respondToB2bAttestationStatus(
+    new NextRequest(
+      "http://localhost:3000/v1/internal/b2b/attestations/revoked-org/11111111-1111-4111-8111-111111111111",
+      { headers: { "x-lockin-internal-key": partnerKey } },
+    ),
+    { issuerId: "revoked-org", decisionId: "11111111-1111-4111-8111-111111111111" },
+    attestationStore,
+    { internalApiKey: "different-global-internal-key", issuerRegistry: registry },
+  );
+  assert.equal(statusCrossIssuer.status, 401);
 });

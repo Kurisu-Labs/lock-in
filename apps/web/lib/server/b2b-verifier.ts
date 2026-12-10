@@ -43,6 +43,8 @@ export interface B2bIssuerRecord {
   allowedPolicyVersions: readonly ("v1" | "v2")[];
   /** Ed25519 keys allowed to sign in to the Protocol console. Never used to sign attestations. */
   consoleKeys?: readonly string[];
+  /** SHA-256 hex hash of the partner's per-issuer API key configured in Console Setup. */
+  apiKeyHash?: string | null;
 }
 
 export interface B2bIssuerRegistry {
@@ -1247,6 +1249,40 @@ export function verifyInternalB2bApiKey(
   return { ok: true };
 }
 
+export function verifyPerIssuerB2bApiKey(
+  headers: Headers,
+  issuer: B2bIssuerRecord | null,
+): boolean {
+  if (issuer?.status !== "ACTIVE") return false;
+  const expectedHash = issuer.apiKeyHash?.trim().toLowerCase() ?? "";
+  if (expectedHash.length !== 64) return false;
+  const provided = headers.get("x-lockin-internal-key")?.trim() ?? "";
+  if (provided.length === 0) return false;
+  const providedHash = createHash("sha256").update(provided, "utf8").digest("hex");
+  const expectedBuf = Buffer.from(expectedHash, "utf8");
+  const providedBuf = Buffer.from(providedHash, "utf8");
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return timingSafeEqual(expectedBuf, providedBuf);
+}
+
+function extractBodyIssuerId(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  const att = (body as { attestation?: unknown }).attestation;
+  if (typeof att !== "object" || att === null) return null;
+  const issuerId = (att as { issuerId?: unknown }).issuerId;
+  return typeof issuerId === "string" && isValidB2bIssuerId(issuerId) ? issuerId : null;
+}
+
+function buildDefaultLiveIssuerRegistry(): B2bIssuerRegistry | null {
+  const config = getServerConfig();
+  if (!config.databaseUrl) return null;
+  const pool = getDbPool();
+  return new PostgresB2bIssuerRegistry(
+    pool,
+    parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON),
+  );
+}
+
 export function buildDefaultLiveB2bDeps(): B2bVerifierDeps | null {
   const config = getServerConfig();
   if (!config.databaseUrl) {
@@ -1290,12 +1326,18 @@ export async function respondToB2bAttestation(
   injectedDeps?: B2bVerifierDeps,
   options?: { internalApiKey?: string },
 ): Promise<NextResponse> {
-  if (!injectedDeps || options?.internalApiKey !== undefined) {
-    const keyCheck = verifyInternalB2bApiKey(
+  const requiresAuth = !injectedDeps || options?.internalApiKey !== undefined;
+  let internalAuthorized = !requiresAuth;
+  let keyCheck: InternalKeyCheckResult | null = null;
+
+  if (requiresAuth) {
+    keyCheck = verifyInternalB2bApiKey(
       request.headers,
       options?.internalApiKey ?? process.env.LOCKIN_B2B_INTERNAL_API_KEY,
     );
-    if (!keyCheck.ok) {
+    if (keyCheck.ok) {
+      internalAuthorized = true;
+    } else if ((request.headers.get("x-lockin-internal-key")?.trim() ?? "").length === 0) {
       return apiError(keyCheck.status, keyCheck.code, keyCheck.message);
     }
   }
@@ -1304,6 +1346,9 @@ export async function respondToB2bAttestation(
   try {
     body = await request.json();
   } catch {
+    if (!internalAuthorized) {
+      return apiError(401, "UNAUTHENTICATED", "Valid internal B2B API key required.");
+    }
     return apiError(400, "BAD_REQUEST", "Request body must be valid JSON.");
   }
 
@@ -1326,6 +1371,18 @@ export async function respondToB2bAttestation(
     );
   }
 
+  if (!internalAuthorized) {
+    const bodyIssuerId = extractBodyIssuerId(body);
+    try {
+      const issuer = bodyIssuerId ? await deps.issuerRegistry.getIssuer(bodyIssuerId) : null;
+      if (!verifyPerIssuerB2bApiKey(request.headers, issuer)) {
+        return apiError(401, "UNAUTHENTICATED", "Valid internal B2B API key required.");
+      }
+    } catch {
+      return apiError(503, "TEMPORARILY_UNAVAILABLE", "The B2B verifier is temporarily unavailable.");
+    }
+  }
+
   try {
     const result = await verifyAndRecordB2bAttestation(body, deps);
     if (!result.ok) return apiError(result.status, result.code, result.message);
@@ -1339,7 +1396,7 @@ export async function respondToB2bAttestationStatus(
   request: NextRequest,
   params: { issuerId: string; decisionId: string },
   injectedStore?: B2bAttestationStore,
-  options?: { internalApiKey?: string },
+  options?: { internalApiKey?: string; issuerRegistry?: B2bIssuerRegistry },
 ): Promise<NextResponse> {
   if (!injectedStore || options?.internalApiKey !== undefined) {
     const keyCheck = verifyInternalB2bApiKey(
@@ -1347,7 +1404,25 @@ export async function respondToB2bAttestationStatus(
       options?.internalApiKey ?? process.env.LOCKIN_B2B_INTERNAL_API_KEY,
     );
     if (!keyCheck.ok) {
-      return apiError(keyCheck.status, keyCheck.code, keyCheck.message);
+      const provided = request.headers.get("x-lockin-internal-key")?.trim() ?? "";
+      let issuerAuthorized = false;
+      if (provided.length > 0 && isValidB2bIssuerId(params.issuerId)) {
+        try {
+          const registry = options?.issuerRegistry ?? buildDefaultLiveIssuerRegistry();
+          if (registry) {
+            const issuer = await registry.getIssuer(params.issuerId);
+            issuerAuthorized = verifyPerIssuerB2bApiKey(request.headers, issuer);
+          }
+        } catch {
+          return apiError(503, "TEMPORARILY_UNAVAILABLE", "The B2B verifier is temporarily unavailable.");
+        }
+      }
+      if (!issuerAuthorized) {
+        if (keyCheck.status === 503 && provided.length > 0) {
+          return apiError(401, "UNAUTHENTICATED", "Valid internal B2B API key required.");
+        }
+        return apiError(keyCheck.status, keyCheck.code, keyCheck.message);
+      }
     }
   }
 
