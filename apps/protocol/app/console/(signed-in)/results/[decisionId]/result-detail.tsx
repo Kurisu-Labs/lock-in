@@ -390,12 +390,29 @@ function MoneyBreakdown({ commitment }: { commitment: CommitmentView | null }) {
           <dd className="meta">Set when the result is final</dd>
         </div>
       )}
-      {commitment.fixedReward ? (
-        <div className="kv-row">
-          <dt>Bonus {commitment.fixedReward.status === "PAID" ? "paid" : "reserved"}</dt>
-          <dd className="money">{formatTestUsdc(commitment.fixedReward.amount)}</dd>
-        </div>
-      ) : null}
+      {commitment.fixedReward ? <BonusRow reward={commitment.fixedReward} /> : null}
     </dl>
+  );
+}
+
+function BonusRow({ reward }: { reward: NonNullable<CommitmentView["fixedReward"]> }) {
+  if (reward.status === "RELEASED") {
+    return (
+      <div className="kv-row">
+        <dt>Bonus</dt>
+        <dd>
+          <span className="money">No bonus</span>
+          <span className="meta bonus-note">
+            The reserved {formatTestUsdc(reward.amount)} went back to the bonus pool.
+          </span>
+        </dd>
+      </div>
+    );
+  }
+  return (
+    <div className="kv-row">
+      <dt>{reward.status === "PAID" ? "Bonus paid" : "Bonus reserved"}</dt>
+      <dd className="money">{formatTestUsdc(reward.amount)}</dd>
+    </div>
   );
 }

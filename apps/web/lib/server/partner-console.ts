@@ -32,7 +32,7 @@ import {
   normalizeOrigin,
   verifyBrowserOrigin,
 } from "./http";
-import { type ChainClient, SolanaChainClient } from "./solana";
+import { type ChainClient, ChainUnavailableError, SolanaChainClient } from "./solana";
 
 if (typeof window !== "undefined") {
   throw new Error("apps/web/lib/server/partner-console.ts is server-only.");
@@ -499,9 +499,15 @@ export function extractPartnerSessionToken(cookieHeader: string | null): string 
   return null;
 }
 
+/**
+ * Console keys that may sign in. The attestation signing key is always excluded, even if a
+ * registry entry lists it, so a console session never shares a key with result submission.
+ */
 function consoleKeysOf(issuer: B2bIssuerRecord): string[] {
   return Array.isArray(issuer.consoleKeys)
-    ? issuer.consoleKeys.filter((key) => isValidSolanaPublicKey(key))
+    ? issuer.consoleKeys.filter(
+        (key) => isValidSolanaPublicKey(key) && key !== issuer.publicKey,
+      )
     : [];
 }
 
@@ -551,6 +557,13 @@ export async function issuePartnerChallenge(
   }
   if (issuer.status !== "ACTIVE") {
     return fail(403, "ISSUER_REVOKED", "This issuer has been revoked.");
+  }
+  if (publicKey === issuer.publicKey) {
+    return fail(
+      403,
+      "ISSUER_NOT_REGISTERED",
+      "The attestation signing key cannot sign in to the console. Use a separate console key.",
+    );
   }
   if (!consoleKeysOf(issuer).includes(publicKey)) {
     return fail(403, "ISSUER_NOT_REGISTERED", "This key is not a registered console key for the issuer.");
@@ -751,10 +764,15 @@ export async function readPartnerCommitment(
   if (chainClient.getFixedRewardReceipt) {
     const receipt = await chainClient.getFixedRewardReceipt(commitment.address);
     if (receipt) {
-      fixedReward = {
-        amount: receipt.amount.toString(),
-        status: receipt.settledAt === null ? "RESERVED" : "PAID",
-      };
+      // Same projection as Learn: settledAt also marks release of an unused reservation.
+      let status: NonNullable<PartnerCommitmentView["fixedReward"]>["status"] = "RESERVED";
+      if (receipt.settledAt !== null) {
+        if (commitment.state !== "SETTLED" || !commitment.outcome) {
+          throw new ChainUnavailableError("Fixed reward settlement does not match the commitment.");
+        }
+        status = commitment.outcome === "PASS" ? "PAID" : "RELEASED";
+      }
+      fixedReward = { amount: receipt.amount.toString(), status };
     }
   }
 

@@ -1328,6 +1328,13 @@ textarea.input {
   font-variant-numeric: tabular-nums;
 }
 
+.bonus-note {
+  display: block;
+  max-width: 28ch;
+  margin-left: auto;
+  font-weight: 400;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nav-link,
   .icon-btn,

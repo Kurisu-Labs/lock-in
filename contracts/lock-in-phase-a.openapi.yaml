@@ -1790,7 +1790,10 @@ components:
                   $ref: '#/components/schemas/Amount'
             - type: 'null'
         fixedReward:
-          description: Open-course fixed bonus receipt. Null when the commitment has none.
+          description: >-
+            Open-course fixed bonus receipt. Null when the commitment has none. RESERVED until
+            settlement, PAID for a settled PASS, and RELEASED when a settled FAIL or CANCELLED
+            returns the unused reservation to the pool.
           oneOf:
             - type: object
               required: [amount, status]
@@ -1799,7 +1802,7 @@ components:
                 amount:
                   $ref: '#/components/schemas/Amount'
                 status:
-                  enum: [RESERVED, PAID]
+                  enum: [RESERVED, PAID, RELEASED]
             - type: 'null'
         cutoffAt:
           $ref: '#/components/schemas/Timestamp'

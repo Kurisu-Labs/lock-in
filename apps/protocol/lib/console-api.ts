@@ -56,7 +56,7 @@ export interface CommitmentView {
   outcome: "PASS" | "FAIL" | "CANCELLED" | null;
   principal: string;
   funds: { refund: string; slash: string } | null;
-  fixedReward: { amount: string; status: "RESERVED" | "PAID" } | null;
+  fixedReward: { amount: string; status: "RESERVED" | "PAID" | "RELEASED" } | null;
   cutoffAt: string;
   reviewDueAt: string;
   finalizedAt: string | null;

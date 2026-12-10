@@ -793,11 +793,11 @@ export interface components {
                 refund: components["schemas"]["Amount"];
                 slash: components["schemas"]["Amount"];
             } | null;
-            /** @description Open-course fixed bonus receipt. Null when the commitment has none. */
+            /** @description Open-course fixed bonus receipt. Null when the commitment has none. RESERVED until settlement, PAID for a settled PASS, and RELEASED when a settled FAIL or CANCELLED returns the unused reservation to the pool. */
             fixedReward: {
                 amount: components["schemas"]["Amount"];
                 /** @enum {unknown} */
-                status: "RESERVED" | "PAID";
+                status: "RESERVED" | "PAID" | "RELEASED";
             } | null;
             cutoffAt: components["schemas"]["Timestamp"];
             reviewDueAt: components["schemas"]["Timestamp"];

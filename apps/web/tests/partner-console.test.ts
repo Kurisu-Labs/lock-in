@@ -206,6 +206,42 @@ describe("partner console sign-in", () => {
     assert.equal((await unknown.json()).code, "ISSUER_NOT_REGISTERED");
   });
 
+  it("never accepts the attestation signing key as a console key", async () => {
+    const { deps, registryRecords } = setup();
+    const attestationKey = createTestWallet();
+    const misconfigured = {
+      ...registryRecords[0],
+      publicKey: attestationKey.address,
+      consoleKeys: [attestationKey.address],
+    };
+    const misconfiguredDeps = { ...deps, registry: new MemoryB2bIssuerRegistry([misconfigured]) };
+    const res = await respondToPartnerChallenge(
+      request("/v1/partner/auth/challenge", {
+        method: "POST",
+        body: { issuerId: "partner-a", publicKey: attestationKey.address },
+      }),
+      misconfiguredDeps,
+    );
+    assert.equal(res.status, 403);
+    assert.match((await res.json()).message, /attestation signing key/);
+
+    // A session created before the key was reused as the attestation key also ends.
+    const consoleKey = createTestWallet();
+    const okDeps = {
+      ...deps,
+      registry: new MemoryB2bIssuerRegistry([{ ...registryRecords[0], consoleKeys: [consoleKey.address] }]),
+    };
+    const cookie = await signIn(okDeps, "partner-a", consoleKey);
+    const rotatedDeps = {
+      ...deps,
+      registry: new MemoryB2bIssuerRegistry([
+        { ...registryRecords[0], publicKey: consoleKey.address, consoleKeys: [consoleKey.address] },
+      ]),
+    };
+    const me = await respondToPartnerMe(request("/v1/partner/me", { cookie }), rotatedDeps);
+    assert.equal(me.status, 401);
+  });
+
   it("rejects a reused challenge, a bad signature, and a foreign origin", async () => {
     const { deps, keyA, keyB } = setup();
     const res = await respondToPartnerChallenge(
@@ -440,5 +476,63 @@ describe("partner console results", () => {
     );
     assert.equal(down.status, 503);
     assert.equal((await down.json()).code, "TEMPORARILY_UNAVAILABLE");
+  });
+
+  it("maps the fixed bonus to RESERVED, PAID, or RELEASED like Learn", async () => {
+    const { deps, keyA, store, chainClient, cohort } = setup();
+    const cookie = await signIn(deps, "partner-a", keyA);
+    const nowSec = Math.floor(NOW.getTime() / 1000);
+    const receipts = new Map<string, { amount: bigint; settledAt: number | null }>();
+    Object.assign(chainClient, {
+      getFixedRewardReceipt: async (address: string) => receipts.get(address) ?? null,
+    });
+
+    async function detailFor(
+      state: "ACTIVE" | "FINAL" | "SETTLED",
+      outcome: "PASS" | "FAIL" | "CANCELLED" | null,
+      settledReceipt: boolean,
+    ) {
+      const learner = createTestWallet().address;
+      const commitment = {
+        ...createActiveCommitment(cohort, learner),
+        state,
+        outcome,
+        settledAt: state === "SETTLED" ? nowSec : null,
+      };
+      chainClient.commitments.set(learner, commitment);
+      receipts.set(commitment.address, {
+        amount: cohort.principal / BigInt(10),
+        settledAt: settledReceipt ? nowSec : null,
+      });
+      const row = attestation("partner-a", {
+        learnerWallet: learner,
+        commitmentAddress: commitment.address,
+        cohortAddress: cohort.cohortAddress,
+      });
+      store.attestations.push(row);
+      return respondToPartnerAttestationDetail(
+        request(`/v1/partner/attestations/${row.decisionId}`, { cookie }),
+        row.decisionId,
+        deps,
+      );
+    }
+
+    const expectations = [
+      { state: "ACTIVE", outcome: null, settled: false, status: "RESERVED" },
+      { state: "SETTLED", outcome: "PASS", settled: true, status: "PAID" },
+      { state: "SETTLED", outcome: "FAIL", settled: true, status: "RELEASED" },
+      { state: "SETTLED", outcome: "CANCELLED", settled: true, status: "RELEASED" },
+    ] as const;
+    for (const expected of expectations) {
+      const res = await detailFor(expected.state, expected.outcome, expected.settled);
+      assert.equal(res.status, 200, expected.status);
+      const body = await res.json();
+      assertMatchesOpenApiSchema("PartnerAttestationDetail", body);
+      assert.equal(body.commitment.fixedReward.status, expected.status);
+    }
+
+    // A settled receipt on a commitment that is not settled is inconsistent chain data.
+    const inconsistent = await detailFor("FINAL", "PASS", true);
+    assert.equal(inconsistent.status, 503);
   });
 });
