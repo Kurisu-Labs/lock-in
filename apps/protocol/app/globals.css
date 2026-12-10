@@ -1328,6 +1328,11 @@ textarea.input {
   overflow-wrap: anywhere;
 }
 
+.admin-metadata dd {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .money-list .kv-row dd {
   font-variant-numeric: tabular-nums;
 }
@@ -1348,4 +1353,32 @@ textarea.input {
   .toc a {
     transition: none;
   }
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-record {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.admin-wallet {
+  overflow-wrap: anywhere;
+}
+
+.admin-metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.admin-metadata dt {
+  color: var(--ink-2);
 }

@@ -2312,6 +2312,171 @@
       }
     }
   },
+  "adminChallenge": {
+    "operationId": "createAdminChallenge",
+    "request": {
+      "body": {
+        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD"
+      }
+    },
+    "response": {
+      "status": 201,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "challengeId": "88880888-0888-4888-8888-888888888888",
+        "message": "Lock-In admin sign-in fixture",
+        "expiresAt": "2027-01-09T00:00:00Z"
+      }
+    }
+  },
+  "adminSession": {
+    "operationId": "createAdminSession",
+    "request": {
+      "body": {
+        "challengeId": "88880888-0888-4888-8888-888888888888",
+        "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store",
+        "Set-Cookie": "lockin_admin_session=synthetic; HttpOnly; Secure; SameSite=Lax"
+      },
+      "body": {
+        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD",
+        "roles": [
+          "learn",
+          "protocol"
+        ]
+      }
+    }
+  },
+  "adminSignOut": {
+    "operationId": "deleteAdminSession",
+    "response": {
+      "status": 204,
+      "headers": {
+        "Cache-Control": "no-store",
+        "Set-Cookie": "lockin_admin_session=; Max-Age=0"
+      }
+    }
+  },
+  "adminIdentity": {
+    "operationId": "getAdminIdentity",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD",
+        "roles": [
+          "learn",
+          "protocol"
+        ]
+      }
+    }
+  },
+  "adminReviewQueue": {
+    "operationId": "getAdminReviewQueue",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        "nextCursor": null,
+        "items": [
+          {
+            "wallet": "6AoTFLzqnQDWBdMWmdUTRyQjoR5zZmR6trCcscumhjpD",
+            "commitmentAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+            "state": "ACTIVE",
+            "reason": "Quiz did not meet the passing score.",
+            "cutoffAt": "2027-01-09T00:00:00Z",
+            "reviewDueAt": "2027-01-10T00:00:00Z",
+            "score": 1,
+            "total": 3,
+            "submissionId": null,
+            "artifactUrl": null,
+            "actions": [
+              "UNLOCK_RETAKE"
+            ],
+            "actionStatus": null
+          }
+        ]
+      }
+    }
+  },
+  "adminReviewAction": {
+    "operationId": "submitAdminReviewAction",
+    "request": {
+      "body": {
+        "action": "PROVISIONAL_FAIL",
+        "reason": "No eligible submission before cutoff."
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "QUEUED"
+      }
+    }
+  },
+  "adminProtocolOverview": {
+    "operationId": "getAdminProtocolOverview",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "approvalsAvailable": true,
+        "issuers": [
+          {
+            "issuerId": "devnet-smoke",
+            "label": "Devnet smoke issuer",
+            "status": "ACTIVE",
+            "description": null,
+            "managed": false,
+            "courseCount": 1,
+            "policyCount": 1,
+            "results": {
+              "pending": 0,
+              "confirmed": 1,
+              "failed": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "adminIssuerApproval": {
+    "operationId": "applyAdminIssuerAction",
+    "request": {
+      "path": {
+        "issuerId": "devnet-partner"
+      },
+      "body": {
+        "action": "APPROVE"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "APPLIED"
+      }
+    }
+  },
   "partnerRegisterCreated": {
     "operationId": "registerPartnerAccount",
     "request": {
@@ -2402,8 +2567,12 @@
         "email": "founder@acme-academy.dev",
         "status": "ACTIVE",
         "cluster": "devnet",
-        "cohortAddresses": ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"],
-        "courseIds": ["9e3e183e-c378-47c5-a189-24a546c2ebd1"],
+        "cohortAddresses": [
+          "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"
+        ],
+        "courseIds": [
+          "9e3e183e-c378-47c5-a189-24a546c2ebd1"
+        ],
         "setup": {
           "hasSigningKey": true,
           "signingPublicKey": "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",

@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import type { B2bAttestationStatusResponse } from "../b2b/attestation";
 import { isValidB2bIssuerId, isValidB2bUuid } from "../b2b/attestation";
 import type { components } from "../generated/phase-a";
+import { PostgresB2bIssuerRegistry } from "./b2b-issuer-store";
 import {
   type B2bIssuerRecord,
   type B2bIssuerRegistry,
@@ -464,7 +465,7 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
         signing_public_key, allowed_clusters, allowed_cohort_addresses,
         allowed_course_ids, allowed_policy_versions
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::uuid[], $10::text[])
+      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::text[], $10::text[])
       ON CONFLICT (issuer_id) DO NOTHING
       `,
       [
@@ -532,8 +533,8 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
             ELSE array_append(allowed_cohort_addresses, $2)
           END,
           allowed_course_ids = CASE
-            WHEN $3::uuid = ANY(allowed_course_ids) THEN allowed_course_ids
-            ELSE array_append(allowed_course_ids, $3::uuid)
+            WHEN $3::text = ANY(allowed_course_ids) THEN allowed_course_ids
+            ELSE array_append(allowed_course_ids, $3::text)
           END,
           allowed_policy_versions = CASE
             WHEN $4 = ANY(allowed_policy_versions) THEN allowed_policy_versions
@@ -1080,7 +1081,7 @@ export async function issuePartnerChallenge(
     return fail(400, "BAD_REQUEST", "publicKey must be a valid Base58 Solana public key.");
   }
 
-  const issuer = registry.getIssuer(issuerId);
+  const issuer = await registry.getIssuer(issuerId);
   if (!issuer) {
     return fail(403, "ISSUER_NOT_REGISTERED", "This issuer is not registered with Lock-In.");
   }
@@ -1150,7 +1151,7 @@ export async function createPartnerSession(
   if (!verifySolanaEd25519Signature(challenge.publicKey, challenge.message, signature)) {
     return fail(401, "CHALLENGE_INVALID", "The console key signature did not verify.");
   }
-  const issuer = registry.getIssuer(challenge.issuerId);
+  const issuer = await registry.getIssuer(challenge.issuerId);
   if (!isSignInAllowed(issuer, challenge.publicKey)) {
     return fail(401, "CHALLENGE_INVALID", "This console key is no longer allowed for the issuer.");
   }
@@ -1193,7 +1194,7 @@ async function lookupOrganization(
 ): Promise<PartnerOrganizationRecord | null> {
   const fromDb = await store.findOrganization(issuerId);
   if (fromDb) return fromDb;
-  const fromEnv = registry.getIssuer(issuerId);
+  const fromEnv = await registry.getIssuer(issuerId);
   if (!fromEnv) return null;
   return {
     issuerId: fromEnv.issuerId,
@@ -1325,7 +1326,7 @@ export async function resolvePartnerSessionContext(
     }
     return { org, issuer: orgToIssuerRecord(org), email: user.email };
   }
-  const envIssuer = registry.getIssuer(session.issuerId);
+  const envIssuer = await registry.getIssuer(session.issuerId);
   if (!session.publicKey || !envIssuer || !isSignInAllowed(envIssuer, session.publicKey)) {
     await store.revokeSession(tokenHash, now);
     return null;
@@ -1532,7 +1533,9 @@ function buildLivePartnerDeps(): PartnerRouteDeps | null {
   const pool = getDbPool();
   return {
     store: new PostgresPartnerConsoleStore(pool),
-    registry: parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON),
+    registry: new PostgresB2bIssuerRegistry(
+      pool, parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON),
+    ),
     rateLimiter: new PostgresRateLimitStore(pool),
     chainClient: new SolanaChainClient(config.rpcUrl, config.programId),
     protocolOrigin: getProtocolOrigin(),

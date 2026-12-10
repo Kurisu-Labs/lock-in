@@ -12,7 +12,254 @@ tags:
   - name: Learner
   - name: B2B
   - name: Partner
+  - name: Admin
 paths:
+  /v1/admin/auth/challenge:
+    post:
+      tags: [Admin]
+      operationId: createAdminChallenge
+      summary: Request a sign-in challenge for an authorized internal wallet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [wallet]
+              properties:
+                wallet:
+                  $ref: '#/components/schemas/PublicKey'
+      responses:
+        '201':
+          description: Short-lived admin sign-in challenge.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WalletChallenge'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '429':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/auth/session:
+    post:
+      tags: [Admin]
+      operationId: createAdminSession
+      summary: Start an internal admin session using a signed challenge.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalletSessionRequest'
+      responses:
+        '200':
+          description: Administrator identity and permitted sections.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminIdentity'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '429':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+    delete:
+      tags: [Admin]
+      operationId: deleteAdminSession
+      summary: End the current internal admin session.
+      security:
+        - adminSession: []
+      responses:
+        '204':
+          description: Session cleared.
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/me:
+    get:
+      tags: [Admin]
+      operationId: getAdminIdentity
+      summary: Read the current administrator and assigned roles.
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          description: Administrator identity and permitted sections.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminIdentity'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/learn/reviews:
+    get:
+      tags: [Admin]
+      operationId: getAdminReviewQueue
+      summary: Read the Devnet Learn queue for the configured policy.
+      security:
+        - adminSession: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            $ref: '#/components/schemas/PublicKey'
+      responses:
+        '200':
+          description: Reviewable commitments and progress on requested actions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReviewQueue'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/learn/reviews/{wallet}/actions:
+    post:
+      tags: [Admin]
+      operationId: submitAdminReviewAction
+      summary: Unlock a retake or queue a pass or provisional fail.
+      security:
+        - adminSession: []
+      parameters:
+        - name: wallet
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PublicKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, reason]
+              properties:
+                action:
+                  $ref: '#/components/schemas/AdminReviewAction'
+                submissionId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              if:
+                properties:
+                  action:
+                    const: PASS
+              then:
+                required: [submissionId]
+              else:
+                not:
+                  required: [submissionId]
+      responses:
+        '200':
+          description: The action was applied or queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    enum: [APPLIED, QUEUED]
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '409':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/protocol/overview:
+    get:
+      tags: [Admin]
+      operationId: getAdminProtocolOverview
+      summary: Inspect issuer scope and execution totals for the Devnet protocol.
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          description: Registered issuer status and attestation execution counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProtocolOverview'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+  /v1/admin/protocol/issuers/{issuerId}/actions:
+    post:
+      tags: [Admin]
+      operationId: applyAdminIssuerAction
+      summary: Approve, reject, or revoke a Devnet issuer application.
+      security:
+        - adminSession: []
+      parameters:
+        - name: issuerId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]{3,64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminIssuerAction'
+      responses:
+        '200':
+          description: The issuer status changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: APPLIED
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '409':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/learning-path:
     get:
       tags: [Learner]
@@ -840,6 +1087,10 @@ components:
       type: apiKey
       in: cookie
       name: lockin_partner_session
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: lockin_admin_session
   headers:
     NoStore:
       required: true
@@ -870,6 +1121,128 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AdminIdentity:
+      type: object
+      additionalProperties: false
+      required: [wallet, roles]
+      properties:
+        wallet:
+          $ref: '#/components/schemas/PublicKey'
+        roles:
+          type: array
+          minItems: 1
+          items:
+            enum: [learn, protocol]
+    AdminReviewAction:
+      enum: [UNLOCK_RETAKE, PASS, PROVISIONAL_FAIL]
+    AdminReviewQueue:
+      type: object
+      additionalProperties: false
+      required: [cohortAddress, items, nextCursor]
+      properties:
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        nextCursor:
+          type: [string, 'null']
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReviewItem'
+    AdminReviewItem:
+      type: object
+      additionalProperties: false
+      required: [wallet, commitmentAddress, state, reason, cutoffAt, reviewDueAt, score, total, submissionId, artifactUrl, actions, actionStatus]
+      properties:
+        wallet:
+          $ref: '#/components/schemas/PublicKey'
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        state:
+          enum: [ACTIVE, PROVISIONAL_FAIL, APPEALED, FINAL, SETTLED]
+        reason:
+          type: string
+        cutoffAt:
+          $ref: '#/components/schemas/Timestamp'
+        reviewDueAt:
+          $ref: '#/components/schemas/Timestamp'
+        score:
+          type: [integer, 'null']
+          minimum: 0
+        total:
+          type: [integer, 'null']
+          minimum: 1
+        submissionId:
+          type: [string, 'null']
+          format: uuid
+        artifactUrl:
+          type: [string, 'null']
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminReviewAction'
+        actionStatus:
+          enum: [QUEUED, CONFIRMED, FAILED, null]
+    AdminIssuerAction:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          enum: [APPROVE, REJECT, REVOKE]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      if:
+        properties:
+          action:
+            const: REJECT
+      then:
+        required: [reason]
+    AdminProtocolOverview:
+      type: object
+      additionalProperties: false
+      required: [issuers, approvalsAvailable]
+      properties:
+        approvalsAvailable:
+          type: boolean
+        issuers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [issuerId, label, status, description, managed, courseCount, policyCount, results]
+            properties:
+              issuerId:
+                type: string
+              label:
+                type: string
+              status:
+                enum: [PENDING_APPROVAL, ACTIVE, REJECTED, REVOKED]
+              description:
+                type: [string, 'null']
+              managed:
+                type: boolean
+              courseCount:
+                type: integer
+                minimum: 0
+              policyCount:
+                type: integer
+                minimum: 0
+              results:
+                type: object
+                additionalProperties: false
+                required: [pending, confirmed, failed]
+                properties:
+                  pending:
+                    type: integer
+                    minimum: 0
+                  confirmed:
+                    type: integer
+                    minimum: 0
+                  failed:
+                    type: integer
+                    minimum: 0
     Id:
       type: string
       format: uuid
@@ -2277,6 +2650,7 @@ components:
             - ISSUER_NOT_ACTIVE
             - ISSUER_NOT_REGISTERED
             - ISSUER_REVOKED
+            - ISSUER_STATUS_CONFLICT
             - POLICY_MISMATCH
             - SUBMISSION_CLOSED
             - RETAKE_NOT_AVAILABLE

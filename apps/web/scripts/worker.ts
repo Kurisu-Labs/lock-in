@@ -5,6 +5,7 @@ import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
 import { buildFixedRewardSettlementTransaction } from "../lib/client/escrow";
 import { computeLearnerBonusAmount } from "../lib/bonus-pool";
+import { processAdminReviewJobs } from "../lib/server/admin-review";
 import {
   PostgresB2bWorkerStore,
   runB2bWorkerCycle,
@@ -300,6 +301,20 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
   }
   const activeVerifier = verifier && verifierMatchesCohort ? verifier : null;
   const verifierSigned = activeVerifier ? verifierProgram : null;
+  let adminReview = { confirmed: 0, failed: 0 };
+  try {
+    adminReview = await processAdminReviewJobs({
+      pool,
+      chain,
+      cohort,
+      courseId: config.course.courseId,
+      rpcUrl: config.rpcUrl,
+      verifier: activeVerifier,
+    });
+  } catch (error) {
+    const missingJobsTable = error instanceof Error && "code" in error && error.code === "42P01";
+    if (!missingJobsTable) console.warn("[worker] Admin review cycle failed:", error);
+  }
 
   const autoPassStore = new PostgresAutoPassStore(pool);
   const syncedCommitments: OnChainCommitment[] = [];
@@ -637,7 +652,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
 
   const reconciliation = reconcileCohortCommitments(syncedCommitments);
   console.log(
-    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} b2bConfirmed=${b2bSummary.confirmed + b2bSummary.reconciled} b2bWaiting=${b2bSummary.waitingForCutoff} b2bFailed=${b2bSummary.failed} bonusClaims=${bonusClaimsRelayed} mismatches=${reconciliation.mismatchCommitments.length}`,
+    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} adminReviewConfirmed=${adminReview.confirmed} adminReviewFailed=${adminReview.failed} b2bConfirmed=${b2bSummary.confirmed + b2bSummary.reconciled} b2bWaiting=${b2bSummary.waitingForCutoff} b2bFailed=${b2bSummary.failed} bonusClaims=${bonusClaimsRelayed} mismatches=${reconciliation.mismatchCommitments.length}`,
   );
 }
 

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public.b2b_issuers (
   api_key_prefix TEXT,
   allowed_clusters TEXT[] NOT NULL DEFAULT ARRAY['devnet']::TEXT[],
   allowed_cohort_addresses TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
-  allowed_course_ids UUID[] NOT NULL DEFAULT ARRAY[]::UUID[],
+  allowed_course_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   allowed_policy_versions TEXT[] NOT NULL DEFAULT ARRAY['v2']::TEXT[],
   approved_by TEXT,
   approved_at TIMESTAMPTZ,
