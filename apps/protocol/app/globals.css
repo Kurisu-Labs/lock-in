@@ -279,7 +279,10 @@ a:hover {
   font: inherit;
   font-size: 0.9rem;
   font-weight: 600;
-  transition: background-color 150ms ease-out;
+  transition:
+    background-color 150ms ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .icon-btn {
@@ -1682,7 +1685,9 @@ a:hover {
   text-decoration: none;
   transition:
     background-color 150ms ease-out,
-    border-color 150ms ease-out;
+    border-color 150ms ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .btn:active {
@@ -2675,4 +2680,22 @@ textarea.input {
 
 .admin-metadata dt {
   color: var(--ink-2);
+}
+
+/* Capsule buttons lift on hover with a solid shadow, the same move as a course card. */
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.menu-btn:hover:not(:disabled) {
+  border-color: var(--ink);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--card-shadow);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.menu-btn:active:not(:disabled) {
+  transform: translate(0, 0);
+  box-shadow: 0 0 0 var(--card-shadow);
 }

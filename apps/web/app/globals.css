@@ -230,7 +230,9 @@ svg {
   font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out;
 }
 
 .nav-link:hover {
@@ -355,7 +357,11 @@ svg {
   color: var(--ink);
   font-size: 0.875rem;
   font-weight: 600;
-  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .wallet-chip:hover {
@@ -398,7 +404,11 @@ svg {
   color: var(--ink-2);
   font-size: 0.875rem;
   font-weight: 600;
-  transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .icon-btn:hover {
@@ -652,8 +662,12 @@ svg {
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
-  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out,
-    color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .btn:disabled {
@@ -737,7 +751,9 @@ svg {
 }
 
 .card-link {
-  transition: transform var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out,
+  transition:
+    transform var(--dur-fast) ease-out,
+    box-shadow var(--dur-fast) ease-out,
     border-color var(--dur-fast) ease-out;
 }
 
@@ -1306,7 +1322,9 @@ svg {
   color: var(--ink-2);
   font-size: 0.9375rem;
   font-weight: 600;
-  transition: color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
+  transition:
+    color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out;
 }
 
 .tab-btn:hover {
@@ -1899,7 +1917,9 @@ details[open] > .details-summary::after {
   border-radius: var(--radius-control);
   border: 1.5px solid var(--line-strong);
   background: var(--surface);
-  transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out;
+  transition:
+    border-color var(--dur-fast) ease-out,
+    background-color var(--dur-fast) ease-out;
 }
 
 .radio-option:hover {
@@ -2295,7 +2315,6 @@ details[open] > .details-summary::after {
     grid-auto-flow: row;
   }
 
-
   .catalog-row,
   .path-step-row {
     grid-template-columns: minmax(0, 1fr);
@@ -2433,4 +2452,22 @@ details[open] > .details-summary::after {
   .verify-proof-card {
     border-color: #000000;
   }
+}
+
+/* Capsule buttons lift on hover with a solid shadow, the same move as a course card. */
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.wallet-chip:hover:not(:disabled) {
+  border-color: var(--ink);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--card-shadow);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.wallet-chip:active:not(:disabled) {
+  transform: translate(0, 0);
+  box-shadow: 0 0 0 var(--card-shadow);
 }
