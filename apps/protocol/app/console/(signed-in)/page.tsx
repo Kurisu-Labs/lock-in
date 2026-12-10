@@ -10,7 +10,7 @@ export default function ConsolePage() {
   return (
     <Suspense
       fallback={
-        <section className="panel">
+        <section className="workspace-page">
           <p className="wide meta">Loading results…</p>
         </section>
       }

@@ -80,8 +80,16 @@ function buildSteps(attestation: ResultAttestation, commitment: CommitmentView |
   }
 
   const state = commitment?.state;
-  const finalStep: Step = { title: "Final result", state: "upcoming", note: "Not reached yet." };
-  const settledStep: Step = { title: "Settled", state: "upcoming", note: "Not reached yet." };
+  const finalStep: Step = {
+    title: "Final result",
+    state: "upcoming",
+    note: "Not reached yet.",
+  };
+  const settledStep: Step = {
+    title: "Settled",
+    state: "upcoming",
+    note: "Not reached yet.",
+  };
 
   if (attestation.txStatus === "FAILED") {
     finalStep.note = "Not reached. This result was not applied.";
@@ -114,14 +122,29 @@ function buildSteps(attestation: ResultAttestation, commitment: CommitmentView |
 function StepMark({ state, index }: { state: StepState; index: number }) {
   if (state === "done") {
     return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="m5 12 5 5 9-10" />
       </svg>
     );
   }
   if (state === "failed") {
     return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        aria-hidden="true"
+      >
         <path d="M7 7l10 10M17 7 7 17" />
       </svg>
     );
@@ -166,7 +189,7 @@ export function ResultDetailView({ decisionId }: { decisionId: string }) {
   }, [pending, load]);
 
   return (
-    <section className="panel" aria-labelledby="result-title">
+    <section className="workspace-page" aria-labelledby="result-title">
       <div className="wide stack-lg">
         <p>
           <Link href={back} className="back-link">
@@ -202,7 +225,11 @@ export function ResultDetailView({ decisionId }: { decisionId: string }) {
             <h1 id="result-title" className="page-title">
               Result
             </h1>
-            <RetryNotice title="This result could not load" message={state.message} onRetry={load} />
+            <RetryNotice
+              title="This result could not load"
+              message={state.message}
+              onRetry={load}
+            />
           </>
         ) : null}
 
@@ -288,7 +315,8 @@ function DetailBody({ detail, pending }: { detail: ResultDetail; pending: boolea
           </h2>
           <blockquote className="reason">{attestation.reason}</blockquote>
           <p className="meta">
-            Evaluated on <time dateTime={attestation.evaluatedAt}>{formatTime(attestation.evaluatedAt)}</time>
+            Evaluated on{" "}
+            <time dateTime={attestation.evaluatedAt}>{formatTime(attestation.evaluatedAt)}</time>
           </p>
         </section>
       </div>

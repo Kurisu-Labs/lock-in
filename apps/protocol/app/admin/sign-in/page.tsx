@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthCard } from "../../_components/auth-card";
 import { AdminSignIn } from "./sign-in";
 
 export const metadata: Metadata = {
@@ -8,12 +9,8 @@ export const metadata: Metadata = {
 
 export default function AdminSignInPage() {
   return (
-    <section className="panel" aria-labelledby="admin-sign-in">
-      <div className="narrow stack-md">
-        <h1 id="admin-sign-in" className="page-title">Admin sign-in</h1>
-        <p className="lead">Sign in with your Lock-In team account.</p>
-        <AdminSignIn />
-      </div>
-    </section>
+    <AuthCard titleId="admin-sign-in" title="Admin sign-in" lead="For the Lock-In team.">
+      <AdminSignIn />
+    </AuthCard>
   );
 }

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
 import { type PartnerMe, consoleApi, signInPath } from "../../../lib/console-api";
 import { AppSidebar } from "../../_components/app-sidebar";
-import { ChecklistIcon, SlidersIcon } from "../../_components/icons";
+import { CheckIcon, ChecklistIcon, SlidersIcon } from "../../_components/icons";
 import { RetryNotice } from "./retry-notice";
 
 interface ConsoleSessionContextValue {
@@ -57,7 +57,8 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
     else
       setState({
         kind: "error",
-        message: result.kind === "error" ? result.message : "Your organization could not be loaded.",
+        message:
+          result.kind === "error" ? result.message : "Your organization could not be loaded.",
       });
   }, [redirectToSignIn]);
 
@@ -89,7 +90,7 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
 
   if (state.kind === "loading") {
     return (
-      <section className="panel" aria-busy="true">
+      <section className="workspace-page" aria-busy="true">
         <p className="wide meta" role="status">
           Checking your console session…
         </p>
@@ -99,7 +100,7 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
 
   if (state.kind === "error") {
     return (
-      <section className="panel">
+      <section className="workspace-page">
         <div className="wide">
           <RetryNotice title="The console could not load" message={state.message} onRetry={load} />
         </div>
@@ -138,9 +139,15 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
           <div className="sidebar-card">
             <span className="meta">Organization</span>
             <span className="sidebar-card-title">
-              {partner.label && partner.label !== partner.issuerId ? partner.label : partner.issuerId}
+              {partner.label && partner.label !== partner.issuerId
+                ? partner.label
+                : partner.issuerId}
             </span>
-            {partner.email ? <span className="meta" style={{ overflowWrap: "anywhere" }}>{partner.email}</span> : null}
+            {partner.email ? (
+              <span className="meta" style={{ overflowWrap: "anywhere" }}>
+                {partner.email}
+              </span>
+            ) : null}
             <span className="tag tag-devnet">Devnet</span>
             {signOutError ? (
               <span className="meta" role="alert">
@@ -159,72 +166,87 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
         </AppSidebar>
 
         <div className="app-content">
-      {partner.status === "PENDING_APPROVAL" ? (
-        <section className="panel" aria-labelledby="pending-title">
-          <div className="narrow stack-lg">
-            <div className="stack-sm">
-              <p className="label">Partner onboarding</p>
-              <h1 id="pending-title" className="page-title">
-                Your application is under review
-              </h1>
-              <p className="lead">
-                The Lock-In team reviews every partner organization before enabling Devnet API
-                credentials and commitment policies.
-              </p>
-            </div>
-            <div className="callout callout-info stack-sm">
-              <p>
-                <strong>Organization:</strong> {partner.label} (
-                <span className="mono">{partner.issuerId}</span>)
-              </p>
-              {partner.email ? (
-                <p>
-                  <strong>Account:</strong> {partner.email}
+          {partner.status === "PENDING_APPROVAL" ? (
+            <section className="status-page" aria-labelledby="pending-title">
+              <div className="stack-xs">
+                <h1 id="pending-title" className="page-title">
+                  We&apos;re reviewing {partner.label}
+                </h1>
+                <p className="lead">
+                  You can set up keys and a policy as soon as you are approved.
                 </p>
-              ) : null}
-              <p>
-                <strong>Status:</strong> Pending approval
-              </p>
-            </div>
-            <p className="meta">
-              Once approved in the Lock-In internal admin panel, reload this page to complete your
-              3-step integration setup (signing key, Devnet policy, and SDK snippet).
-            </p>
-            <div className="btn-row">
-              <button type="button" className="btn btn-primary" onClick={refreshPartner}>
-                Check approval status
-              </button>
-              <Link href="/docs" className="btn btn-secondary">
-                Read integration docs
-              </Link>
-            </div>
-          </div>
-        </section>
-      ) : partner.status === "REJECTED" ? (
-        <section className="panel" aria-labelledby="rejected-title">
-          <div className="narrow stack-lg">
-            <div className="stack-sm">
-              <p className="label">Partner onboarding</p>
-              <h1 id="rejected-title" className="page-title">
-                Partner request was not approved
-              </h1>
-              <p className="lead">
-                Your application for <strong>{partner.label}</strong> was not approved at this time.
-              </p>
-            </div>
-            {partner.rejectionReason ? (
-              <div className="form-error" role="status">
-                <strong>Reason:</strong> {partner.rejectionReason}
               </div>
-            ) : null}
-            <p className="meta">
-              Contact the Lock-In team if you have updated details about your platform or pilot scope.
-            </p>
-          </div>
-        </section>
-      ) : (
-        children
-      )}
+              <ol className="status-timeline" aria-label="Partner onboarding">
+                <li data-state="done">
+                  <span className="status-dot" aria-hidden="true">
+                    <CheckIcon />
+                  </span>
+                  <span>
+                    <strong>Applied</strong>
+                    <span className="meta">Request received</span>
+                  </span>
+                </li>
+                <li data-state="current" aria-current="step">
+                  <span className="status-dot" aria-hidden="true">
+                    2
+                  </span>
+                  <span>
+                    <strong>Lock-In review</strong>
+                    <span className="meta">The team checks your organization</span>
+                  </span>
+                </li>
+                <li data-state="upcoming">
+                  <span className="status-dot" aria-hidden="true">
+                    3
+                  </span>
+                  <span>
+                    <strong>Set up keys and a policy</strong>
+                    <span className="meta">Three short steps in the Console</span>
+                  </span>
+                </li>
+              </ol>
+              <dl className="kv status-kv">
+                <div className="kv-row">
+                  <dt>Organization</dt>
+                  <dd>{partner.label}</dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Issuer ID</dt>
+                  <dd className="mono">{partner.issuerId}</dd>
+                </div>
+                {partner.email ? (
+                  <div className="kv-row">
+                    <dt>Account</dt>
+                    <dd>{partner.email}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              <div className="btn-row">
+                <button type="button" className="btn btn-primary" onClick={refreshPartner}>
+                  Check status
+                </button>
+                <Link href="/docs" className="btn btn-tertiary">
+                  Read the integration guide
+                </Link>
+              </div>
+            </section>
+          ) : partner.status === "REJECTED" ? (
+            <section className="status-page" aria-labelledby="rejected-title">
+              <h1 id="rejected-title" className="page-title">
+                Request not approved
+              </h1>
+              {partner.rejectionReason ? (
+                <div className="callout callout-fail" role="status">
+                  <strong>Reason:</strong> {partner.rejectionReason}
+                </div>
+              ) : null}
+              <p className="meta">
+                If your platform or pilot scope has changed, contact the Lock-In team.
+              </p>
+            </section>
+          ) : (
+            children
+          )}
         </div>
       </div>
     </SessionContext.Provider>

@@ -24,7 +24,12 @@ export function CopyKey({ value, label }: { value: string; label: string }) {
       <span className="mono" title={value}>
         {shortKey(value)}
       </span>
-      <button type="button" className="copy-key-btn" onClick={copy} aria-label={`Copy ${label} ${value}`}>
+      <button
+        type="button"
+        className="copy-key-btn"
+        onClick={copy}
+        aria-label={`Copy ${label} ${value}`}
+      >
         {copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy"}
       </button>
       <span className="sr-only" aria-live="polite">

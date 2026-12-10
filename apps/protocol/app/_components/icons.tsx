@@ -317,3 +317,38 @@ export function DashboardIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...baseProps(props)}>
+      <path d="M10 4v12M4 10h12" />
+    </svg>
+  );
+}
+
+export function KeyIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...baseProps(props)}>
+      <circle cx="6.5" cy="13.5" r="3.5" />
+      <path d="M9 11 16.5 3.5M13.5 6.5l2 2M11.5 8.5l1.5 1.5" />
+    </svg>
+  );
+}
+
+export function SendIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...baseProps(props)}>
+      <path d="M3 10 17 3.5 13 17l-3-5.5Z" />
+      <path d="m10 11.5 7-8" />
+    </svg>
+  );
+}
+
+export function UserPlusIcon(props: IconProps) {
+  return (
+    <svg aria-hidden="true" {...baseProps(props)}>
+      <circle cx="8" cy="7" r="3" />
+      <path d="M2.5 16.5c.8-3 2.7-4.5 5.5-4.5 1.5 0 2.7.4 3.6 1.2M15 11v5M12.5 13.5h5" />
+    </svg>
+  );
+}

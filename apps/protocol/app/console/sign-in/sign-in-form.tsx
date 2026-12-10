@@ -88,7 +88,10 @@ export function SignInForm() {
         </div>
 
         <div className="field">
-          <div className="btn-row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <div
+            className="btn-row"
+            style={{ justifyContent: "space-between", alignItems: "baseline" }}
+          >
             <label htmlFor={passwordFieldId} className="field-label">
               Password
             </label>
@@ -115,20 +118,22 @@ export function SignInForm() {
           />
         </div>
 
-        <div className="btn-row">
-          <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-        </div>
+        <button
+          type="submit"
+          className="btn btn-primary btn-block"
+          disabled={busy}
+          aria-busy={busy}
+        >
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
       </form>
 
       <div ref={errorRef} tabIndex={-1} role="alert" className="form-error" hidden={!error}>
         {error}
       </div>
 
-      <p className="meta">
-        New organization? <Link href="/console/sign-up">Request partner access</Link>. See{" "}
-        <Link href="/docs#quickstart">the integration guide</Link> for how signed results are sent.
+      <p className="meta auth-foot">
+        New organization? <Link href="/console/sign-up">Request partner access</Link>
       </p>
     </div>
   );

@@ -1,21 +1,103 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { CURL_SNIPPET, REPO_URL, buildSdkSnippet, repoDoc } from "../../lib/site";
 import { CodeBlock } from "../_components/code-block";
-import { REPO_URL, repoDoc } from "../../lib/site";
+import {
+  BookIcon,
+  ChecklistIcon,
+  ClipboardIcon,
+  KeyIcon,
+  RouteIcon,
+  ScaleIcon,
+  SendIcon,
+  SlidersIcon,
+  UserPlusIcon,
+} from "../_components/icons";
 
 export const metadata: Metadata = {
-	title: "Integration guide",
-	description:
-		"How a platform sends signed learner results to Lock-In, with a repo-local quickstart and the response contract.",
+  title: "Integration guide",
+  description:
+    "How a learning platform sends signed learner results to Lock-In: account, keys, policy, and the response contract.",
 };
 
-const SECTIONS = [
-	{ id: "overview", label: "Overview" },
-	{ id: "lifecycle", label: "Commitment lifecycle" },
-	{ id: "quickstart", label: "Quickstart" },
-	{ id: "signed-results", label: "Signed results" },
-	{ id: "responses", label: "Responses and retries" },
-	{ id: "reference", label: "Reference" },
+const SECTIONS: readonly { id: string; label: string; icon: ReactNode }[] = [
+  {
+    id: "start",
+    label: "Quick start",
+    icon: <RouteIcon width={16} height={16} />,
+  },
+  {
+    id: "lifecycle",
+    label: "How a commitment moves",
+    icon: <ScaleIcon width={16} height={16} />,
+  },
+  {
+    id: "auth",
+    label: "Authenticate",
+    icon: <KeyIcon width={16} height={16} />,
+  },
+  {
+    id: "send",
+    label: "Send a result",
+    icon: <SendIcon width={16} height={16} />,
+  },
+  {
+    id: "fields",
+    label: "Signed fields",
+    icon: <ClipboardIcon width={16} height={16} />,
+  },
+  {
+    id: "responses",
+    label: "Responses and retries",
+    icon: <ChecklistIcon width={16} height={16} />,
+  },
+  {
+    id: "track",
+    label: "Track results",
+    icon: <SlidersIcon width={16} height={16} />,
+  },
+  {
+    id: "demo",
+    label: "Local demo",
+    icon: <BookIcon width={16} height={16} />,
+  },
+];
+
+const START = [
+  {
+    icon: <UserPlusIcon />,
+    tint: "tint-sky",
+    title: "Create a partner account",
+    line: "The Lock-In team approves each organization.",
+    href: "/console/sign-up",
+    cta: "Request access",
+  },
+  {
+    icon: <KeyIcon />,
+    tint: "tint-butter",
+    title: "Add keys and a policy",
+    line: "Signing key, API key, and the Devnet policy you send for.",
+    href: "/console/setup",
+    cta: "Open setup",
+  },
+  {
+    icon: <SendIcon />,
+    tint: "tint-mint",
+    title: "Send a signed result",
+    line: "One SDK call per learner decision.",
+    href: "#send",
+    cta: "See the code",
+  },
 ] as const;
+
+const SDK_EXAMPLE = buildSdkSnippet({
+  issuerId: "your-issuer-id",
+  organization: "your platform",
+  cohortAddress: "<COHORT_POLICY_ADDRESS>",
+  courseId: "<COURSE_UUID>",
+  policyVersion: "v2",
+});
 
 const QUICKSTART = `git clone ${REPO_URL}.git
 cd lock-in
@@ -54,411 +136,357 @@ issuedAt:<issuedAt>
 expiresAt:<expiresAt>`;
 
 const STATES = [
-	{
-		state: "ACTIVE",
-		meaning: "Deposit locked. The learner can submit work until the deadline.",
-	},
-	{
-		state: "PROVISIONAL_FAIL",
-		meaning:
-			"Work did not pass. The deposit stays locked while the appeal window is open.",
-	},
-	{
-		state: "APPEALED",
-		meaning: "A different reviewer is deciding the appeal.",
-	},
-	{
-		state: "FINAL",
-		meaning:
-			"The outcome is PASS, FAIL, or CANCELLED, and the refund and deduction are fixed.",
-	},
-	{
-		state: "SETTLED",
-		meaning: "Funds have moved. Any later settlement is rejected.",
-	},
+  {
+    state: "ACTIVE",
+    meaning: "Deposit locked. The learner can submit work until the deadline.",
+  },
+  {
+    state: "PROVISIONAL_FAIL",
+    meaning: "Work did not pass. The deposit stays locked while the appeal window is open.",
+  },
+  {
+    state: "APPEALED",
+    meaning: "A different reviewer is deciding the appeal.",
+  },
+  {
+    state: "FINAL",
+    meaning: "The outcome is PASS, FAIL, or CANCELLED, and the refund and deduction are fixed.",
+  },
+  {
+    state: "SETTLED",
+    meaning: "Funds have moved. Any later settlement is rejected.",
+  },
 ] as const;
 
 const FIELDS = [
-	{
-		field: "issuerId",
-		rule: "Your registered issuer ID. Lock-In maps it to your Ed25519 public key and allowed cohorts.",
-	},
-	{
-		field: "decisionId",
-		rule: "A UUID you choose once per evaluation. Retries reuse it.",
-	},
-	{
-		field: "commitmentAddress",
-		rule: "The learner's commitment account on Solana.",
-	},
-	{
-		field: "learnerWallet, cohortAddress, cohortId",
-		rule: "Must match the commitment on-chain.",
-	},
-	{
-		field: "courseId, policyVersion, rubricVersion",
-		rule: "Must match the approved course and cohort policy.",
-	},
-	{ field: "outcome", rule: "PASS or PROVISIONAL_FAIL." },
-	{
-		field: "reason",
-		rule: "One line, up to 240 characters. Stored off-chain for the learner and audit.",
-	},
-	{
-		field: "evaluatedAt",
-		rule: "When you checked the work. A PASS must be evaluated before the commitment cutoff.",
-	},
-	{
-		field: "issuedAt, expiresAt",
-		rule: "RFC 3339 UTC. At most 24 hours apart, and not yet expired when received.",
-	},
+  {
+    field: "issuerId",
+    rule: "Your registered issuer ID. Lock-In maps it to your Ed25519 public key and allowed cohorts.",
+  },
+  {
+    field: "decisionId",
+    rule: "A UUID you choose once per evaluation. Retries reuse it.",
+  },
+  {
+    field: "commitmentAddress",
+    rule: "The learner's commitment account on Solana.",
+  },
+  {
+    field: "learnerWallet, cohortAddress, cohortId",
+    rule: "Must match the commitment on-chain.",
+  },
+  {
+    field: "courseId, policyVersion, rubricVersion",
+    rule: "Must match the approved course and cohort policy.",
+  },
+  { field: "outcome", rule: "PASS or PROVISIONAL_FAIL." },
+  {
+    field: "reason",
+    rule: "One line, up to 240 characters. Stored off-chain for the learner and audit.",
+  },
+  {
+    field: "evaluatedAt",
+    rule: "When you checked the work. A PASS must be evaluated before the commitment cutoff.",
+  },
+  {
+    field: "issuedAt, expiresAt",
+    rule: "RFC 3339 UTC. At most 24 hours apart, and not yet expired when received.",
+  },
 ] as const;
 
 const RESPONSES = [
-	{
-		status: "201 ACCEPTED",
-		meaning: "Verified and recorded once.",
-		retry: "Do not retry. Keep the reviewDecisionId.",
-	},
-	{
-		status: "200 REPLAYED",
-		meaning: "The same signed result was already recorded.",
-		retry: "Treat as success.",
-	},
-	{
-		status: "400 BAD_REQUEST",
-		meaning: "A field is missing, malformed, or contains a line break.",
-		retry: "Fix the payload.",
-	},
-	{
-		status: "401 INVALID_ATTESTATION_SIGNATURE",
-		meaning: "The signature does not match your registered key.",
-		retry: "Fix the key or the signed bytes.",
-	},
-	{
-		status: "403 ISSUER_NOT_REGISTERED or ISSUER_REVOKED",
-		meaning: "Lock-In does not accept results from this issuer.",
-		retry: "Ask the Lock-In operators to register or restore the issuer.",
-	},
-	{
-		status: "409 ATTESTATION_CONFLICT",
-		meaning: "The decisionId was used before with different content.",
-		retry: "Never reuse a decisionId for another result.",
-	},
-	{
-		status: "409 COMMITMENT_NOT_ACTIVE or COMMITMENT_ALREADY_DECIDED",
-		meaning: "The commitment already has a result or is no longer active.",
-		retry: "Read its state; do not retry.",
-	},
-	{
-		status: "422 ATTESTATION_EXPIRED or POLICY_MISMATCH",
-		meaning:
-			"Expired, wrong cluster or policy, or a PASS evaluated after cutoff.",
-		retry: "Issue a fresh result only if the scope is correct.",
-	},
-	{
-		status: "503 TEMPORARILY_UNAVAILABLE",
-		meaning: "RPC, database, or verifier outage.",
-		retry: "Retry with the same decisionId and signature.",
-	},
+  {
+    status: "201 ACCEPTED",
+    meaning: "Verified and recorded once.",
+    retry: "Do not retry. Keep the reviewDecisionId.",
+  },
+  {
+    status: "200 REPLAYED",
+    meaning: "The same signed result was already recorded.",
+    retry: "Treat as success.",
+  },
+  {
+    status: "400 BAD_REQUEST",
+    meaning: "A field is missing, malformed, or contains a line break.",
+    retry: "Fix the payload.",
+  },
+  {
+    status: "401 UNAUTHENTICATED",
+    meaning: "The x-lockin-internal-key header is missing or does not match your organization key.",
+    retry: "Use the API key from Console setup. Rotate it there if it leaked.",
+  },
+  {
+    status: "401 INVALID_ATTESTATION_SIGNATURE",
+    meaning: "The signature does not match your registered key.",
+    retry: "Fix the key or the signed bytes.",
+  },
+  {
+    status: "403 ISSUER_NOT_REGISTERED or ISSUER_REVOKED",
+    meaning: "Lock-In does not accept results from this issuer.",
+    retry: "Check your Console status. A pending or revoked organization cannot send results.",
+  },
+  {
+    status: "409 ATTESTATION_CONFLICT",
+    meaning: "The decisionId was used before with different content.",
+    retry: "Never reuse a decisionId for another result.",
+  },
+  {
+    status: "409 COMMITMENT_NOT_ACTIVE or COMMITMENT_ALREADY_DECIDED",
+    meaning: "The commitment already has a result or is no longer active.",
+    retry: "Read its state; do not retry.",
+  },
+  {
+    status: "422 ATTESTATION_EXPIRED or POLICY_MISMATCH",
+    meaning: "Expired, wrong cluster or policy, or a PASS evaluated after cutoff.",
+    retry: "Issue a fresh result only if the scope is correct.",
+  },
+  {
+    status: "503 TEMPORARILY_UNAVAILABLE",
+    meaning: "RPC, database, or verifier outage.",
+    retry: "Retry with the same decisionId and signature.",
+  },
 ] as const;
 
-function AlertIcon() {
-	return (
-		<svg
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2"
-			strokeLinecap="round"
-			aria-hidden="true"
-		>
-			<path d="M12 3 2 20h20L12 3Z" />
-			<path d="M12 10v4M12 17h.01" />
-		</svg>
-	);
-}
-
-function InfoIcon() {
-	return (
-		<svg
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2"
-			strokeLinecap="round"
-			aria-hidden="true"
-		>
-			<circle cx="12" cy="12" r="9" />
-			<path d="M12 11v5M12 8h.01" />
-		</svg>
-	);
-}
-
 export default function DocsPage() {
-	return (
-		<>
-			<section className="panel panel-hero" aria-labelledby="docs-title">
-				<div className="docs-layout">
-					<span className="docs-hero-spacer" aria-hidden="true" />
-					<div className="stack-md">
-						<h1 id="docs-title" className="page-title">
-							Integration guide
-						</h1>
-						<p className="lead">
-							Send a signed pass or fail for a learner&apos;s commitment, and
-							Lock-In records it through the same review path its own reviewers
-							use. This is a Devnet prototype.
-						</p>
-					</div>
-				</div>
-			</section>
+  return (
+    <>
+      <section className="page-head" aria-labelledby="docs-title">
+        <h1 id="docs-title" className="page-title">
+          Integration guide
+        </h1>
+        <p className="lead">From a partner account to a confirmed learner result on Devnet.</p>
+      </section>
 
-			<div className="panel">
-				<div className="docs-layout">
-					<nav className="toc" aria-label="On this page">
-						<span className="label">On this page</span>
-						<ol>
-							{SECTIONS.map((section) => (
-								<li key={section.id}>
-									<a href={`#${section.id}`}>{section.label}</a>
-								</li>
-							))}
-						</ol>
-					</nav>
+      <div className="docs-layout">
+        <nav className="toc" aria-label="On this page">
+          <p className="label">On this page</p>
+          <ol>
+            {SECTIONS.map((section) => (
+              <li key={section.id}>
+                <a href={`#${section.id}`}>
+                  <span className="toc-icon" aria-hidden="true">
+                    {section.icon}
+                  </span>
+                  {section.label}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
 
-					<article className="stack-xl">
-						<section
-							id="overview"
-							className="doc-section stack-md"
-							aria-labelledby="overview-h"
-						>
-							<h2 id="overview-h" className="h2">
-								Overview
-							</h2>
-							<p className="prose">
-								An organizer publishes commitment terms. A learner locks a
-								deposit against those terms. A verifier records whether the
-								learner passed, and the program settles the deposit by the
-								terms. Your platform can act as the verifier by sending signed
-								results.
-							</p>
-							<ul className="prose">
-								<li>
-									<strong>Runs today:</strong> the escrow program, settlement,
-									and appeals on Solana Devnet, used by Lock-In Learn.
-								</li>
-								<li>
-									<strong>Runs in the repo:</strong> the signed-result format,
-									the TypeScript client, and the verifier, in an in-memory
-									simulation.
-								</li>
-								<li>
-									<strong>Not live yet:</strong> sending signed results to a
-									deployed environment.
-								</li>
-							</ul>
-							<div className="callout callout-warn" role="note">
-								<AlertIcon />
-								<p>
-									The deployed endpoint{" "}
-									<code>POST /v1/internal/b2b/attestations</code> returns{" "}
-									<code>503</code> until the verifier worker can execute its
-									decisions on-chain. Use the quickstart below to try the full
-									flow locally.
-								</p>
-							</div>
-						</section>
+        <article className="docs-article">
+          <section id="start" className="doc-section stack-md" aria-labelledby="start-h">
+            <h2 id="start-h" className="h2">
+              Quick start
+            </h2>
+            <ol className="start-grid">
+              {START.map((step, index) => (
+                <li key={step.title} className={`start-card ${step.tint}`}>
+                  <span className="icon-chip" aria-hidden="true">
+                    {step.icon}
+                  </span>
+                  <span className="mono meta">Step {index + 1}</span>
+                  <h3 className="h3">{step.title}</h3>
+                  <p className="meta">{step.line}</p>
+                  <Link href={step.href} className="btn btn-secondary btn-small">
+                    {step.cta}
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </section>
 
-						<section
-							id="lifecycle"
-							className="doc-section stack-md"
-							aria-labelledby="lifecycle-h"
-						>
-							<h2 id="lifecycle-h" className="h2">
-								Commitment lifecycle
-							</h2>
-							<p className="prose">
-								Every commitment moves through these states. Actions before a
-								deadline must happen strictly before it; timeouts and unappealed
-								fails can be finalized at or after it.
-							</p>
-							<div className="table-wrap">
-								<table className="ref-table">
-									<thead>
-										<tr>
-											<th scope="col">State</th>
-											<th scope="col">Meaning</th>
-										</tr>
-									</thead>
-									<tbody>
-										{STATES.map((row) => (
-											<tr key={row.state}>
-												<td>
-													<code>{row.state}</code>
-												</td>
-												<td>{row.meaning}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						</section>
+          <section id="lifecycle" className="doc-section stack-md" aria-labelledby="lifecycle-h">
+            <h2 id="lifecycle-h" className="h2">
+              How a commitment moves
+            </h2>
+            <ol className="state-line" aria-label="Commitment states in order">
+              {STATES.map((item) => (
+                <li key={item.state}>
+                  <span className="state-chip mono">{item.state}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="meta">
+              A PASS goes from ACTIVE straight to FINAL. A late review or appeal review cancels the
+              commitment, and the learner gets the full deposit back.
+            </p>
+            <div className="table-wrap">
+              <table className="ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">State</th>
+                    <th scope="col">Meaning</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {STATES.map((item) => (
+                    <tr key={item.state}>
+                      <td className="mono">{item.state}</td>
+                      <td>{item.meaning}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-						<section
-							id="quickstart"
-							className="doc-section stack-md"
-							aria-labelledby="quickstart-h"
-						>
-							<h2 id="quickstart-h" className="h2">
-								Quickstart
-							</h2>
-							<p className="prose">
-								This runs a simulated partner against the real verifier code, in
-								memory. Nothing is sent to Devnet and no wallet is needed. You
-								need Node.js 24 and npm 11.
-							</p>
-							<CodeBlock label="Terminal" code={QUICKSTART} copyable />
-							<p className="prose">
-								The demo signs results with a test key, sends them through the
-								TypeScript client, and prints how the verifier answered each
-								one:
-							</p>
-							<CodeBlock label="Example output" code={DEMO_OUTPUT} />
-							<div className="callout callout-info" role="note">
-								<InfoIcon />
-								<p>
-									The client lives at <code>apps/web/lib/b2b/sdk.ts</code> and
-									is not published as a package yet. It signs, checks a result
-									locally, and retries a <code>503</code> with the same
-									decisionId.
-								</p>
-							</div>
-						</section>
+          <section id="auth" className="doc-section stack-md" aria-labelledby="auth-h">
+            <h2 id="auth-h" className="h2">
+              Authenticate
+            </h2>
+            <ul className="auth-list">
+              <li>
+                <span className="icon-chip tint-butter" aria-hidden="true">
+                  <KeyIcon />
+                </span>
+                <span>
+                  <strong>API key</strong>
+                  <span className="meta">
+                    Sent as <code>x-lockin-internal-key</code>. Generate or rotate it in Console
+                    setup. It is shown once.
+                  </span>
+                </span>
+              </li>
+              <li>
+                <span className="icon-chip tint-lilac" aria-hidden="true">
+                  <ClipboardIcon />
+                </span>
+                <span>
+                  <strong>Ed25519 signature</strong>
+                  <span className="meta">
+                    Signs every result. Register the public key in Console setup and keep the
+                    private key on your server.
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
 
-						<section
-							id="signed-results"
-							className="doc-section stack-md"
-							aria-labelledby="signed-h"
-						>
-							<h2 id="signed-h" className="h2">
-								Signed results
-							</h2>
-							<p className="prose">
-								Each request carries an <code>attestation</code> object and an
-								Ed25519 <code>signature</code> in standard Base64. Lock-In
-								checks these fields against its issuer registry and the
-								commitment on-chain:
-							</p>
-							<div className="table-wrap">
-								<table className="ref-table">
-									<thead>
-										<tr>
-											<th scope="col">Field</th>
-											<th scope="col">Rule</th>
-										</tr>
-									</thead>
-									<tbody>
-										{FIELDS.map((row) => (
-											<tr key={row.field}>
-												<td>
-													<code>{row.field}</code>
-												</td>
-												<td>{row.rule}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-							<p className="prose">
-								Sign these exact lines, joined by a single line feed with no
-								trailing newline, in UTF-8:
-							</p>
-							<CodeBlock label="Signed bytes" code={CANONICAL} />
-						</section>
+          <section id="send" className="doc-section stack-md" aria-labelledby="send-h">
+            <h2 id="send-h" className="h2">
+              Send a result
+            </h2>
+            <p className="meta">
+              The SDK builds the canonical bytes, signs them, sends them, and retries safe failures.
+              The client lives at <code>apps/web/lib/b2b/sdk.ts</code>.
+            </p>
+            <CodeBlock label="TypeScript SDK" code={SDK_EXAMPLE} copyable />
+            <CodeBlock
+              label="curl, with a payload you signed yourself"
+              code={CURL_SNIPPET}
+              copyable
+            />
+          </section>
 
-						<section
-							id="responses"
-							className="doc-section stack-md"
-							aria-labelledby="responses-h"
-						>
-							<h2 id="responses-h" className="h2">
-								Responses and retries
-							</h2>
-							<p className="prose">
-								A rejected result never creates a decision. Only a{" "}
-								<code>503</code> is safe to retry as is.
-							</p>
-							<div className="table-wrap">
-								<table className="ref-table">
-									<thead>
-										<tr>
-											<th scope="col">Status</th>
-											<th scope="col">Meaning</th>
-											<th scope="col">What to do</th>
-										</tr>
-									</thead>
-									<tbody>
-										{RESPONSES.map((row) => (
-											<tr key={row.status}>
-												<td>
-													<code>{row.status}</code>
-												</td>
-												<td>{row.meaning}</td>
-												<td>{row.retry}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						</section>
+          <section id="fields" className="doc-section stack-md" aria-labelledby="fields-h">
+            <h2 id="fields-h" className="h2">
+              Signed fields
+            </h2>
+            <div className="table-wrap">
+              <table className="ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Field</th>
+                    <th scope="col">Rule</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {FIELDS.map((item) => (
+                    <tr key={item.field}>
+                      <td className="mono">{item.field}</td>
+                      <td>{item.rule}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details className="details-box">
+              <summary className="details-summary">Canonical bytes that get signed</summary>
+              <CodeBlock label="Signed bytes, one field per line" code={CANONICAL} />
+            </details>
+          </section>
 
-						<section
-							id="reference"
-							className="doc-section stack-md"
-							aria-labelledby="reference-h"
-						>
-							<h2 id="reference-h" className="h2">
-								Reference
-							</h2>
-							<ul className="prose">
-								<li>
-									<a
-										href={repoDoc(
-											"docs/lock-in-b4-01-b2b-attestation-contract.md",
-										)}
-									>
-										Signed attestation contract
-									</a>
-									: validation order, replay rules, and issuer revocation.
-								</li>
-								<li>
-									<a
-										href={repoDoc(
-											"docs/lock-in-b4-03-b2b-integrator-guide-and-phase-c-notes.md",
-										)}
-									>
-										Internal integrator guide
-									</a>
-									: client usage and what remains before a partner pilot.
-								</li>
-								<li>
-									<a href={repoDoc("contracts/lock-in-phase-a.openapi.yaml")}>
-										OpenAPI contract
-									</a>
-									: request and response schemas, including the learner API.
-								</li>
-								<li>
-									<a href={repoDoc("contracts/anchor/lock_in.json")}>
-										Program IDL
-									</a>
-									: accounts and instructions of the escrow program.
-								</li>
-							</ul>
-						</section>
-					</article>
-				</div>
-			</div>
-		</>
-	);
+          <section id="responses" className="doc-section stack-md" aria-labelledby="responses-h">
+            <h2 id="responses-h" className="h2">
+              Responses and retries
+            </h2>
+            <div className="table-wrap">
+              <table className="ref-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Status</th>
+                    <th scope="col">Meaning</th>
+                    <th scope="col">What to do</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {RESPONSES.map((item) => (
+                    <tr key={item.status}>
+                      <td>
+                        <span
+                          className={`tag ${item.status.startsWith("2") ? "tag-ok" : item.status.startsWith("503") ? "tag-warn" : "tag-fail"}`}
+                        >
+                          <span className="mono">{item.status}</span>
+                        </span>
+                      </td>
+                      <td>{item.meaning}</td>
+                      <td>{item.retry}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="track" className="doc-section stack-md" aria-labelledby="track-h">
+            <h2 id="track-h" className="h2">
+              Track results
+            </h2>
+            <p className="meta">
+              Every result you send appears in the Console with its execution status, the on-chain
+              commitment, and where the deposit went. To check one from your server, call{" "}
+              <code>
+                GET /v1/internal/b2b/attestations/{"{issuerId}"}/{"{decisionId}"}
+              </code>{" "}
+              with the same API key.
+            </p>
+            <div className="btn-row">
+              <Link href="/console" className="btn btn-secondary btn-small">
+                Open Console results
+              </Link>
+            </div>
+          </section>
+
+          <section id="demo" className="doc-section stack-md" aria-labelledby="demo-h">
+            <h2 id="demo-h" className="h2">
+              Local demo
+            </h2>
+            <p className="meta">Runs the signed-result flow in memory, with no account or keys.</p>
+            <CodeBlock label="Terminal" code={QUICKSTART} copyable />
+            <details className="details-box">
+              <summary className="details-summary">Example output</summary>
+              <CodeBlock label="Output" code={DEMO_OUTPUT} />
+            </details>
+            <ul className="ref-links">
+              <li>
+                <a href={repoDoc("docs/lock-in-b4-01-b2b-attestation-contract.md")}>
+                  Attestation contract
+                </a>
+              </li>
+              <li>
+                <a href={repoDoc("contracts/lock-in-phase-a.openapi.yaml")}>OpenAPI contract</a>
+              </li>
+              <li>
+                <a href={repoDoc("contracts/anchor/lock_in.json")}>Program IDL</a>
+              </li>
+              <li>
+                <a href={REPO_URL}>Source on GitHub</a>
+              </li>
+            </ul>
+          </section>
+        </article>
+      </div>
+    </>
+  );
 }

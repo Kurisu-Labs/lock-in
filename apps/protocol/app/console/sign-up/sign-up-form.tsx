@@ -114,7 +114,10 @@ export function SignUpForm() {
         </div>
 
         <div className="field">
-          <div className="btn-row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <div
+            className="btn-row"
+            style={{ justifyContent: "space-between", alignItems: "baseline" }}
+          >
             <label htmlFor={passwordFieldId} className="field-label">
               Password
             </label>
@@ -136,56 +139,65 @@ export function SignUpForm() {
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            placeholder="At least 8 characters"
+            aria-describedby={`${passwordFieldId}-hint`}
             disabled={busy}
           />
+          <p id={`${passwordFieldId}-hint`} className="meta">
+            At least 8 characters.
+          </p>
         </div>
 
-        <div className="field">
-          <label htmlFor={websiteFieldId} className="field-label">
-            Website (optional)
-          </label>
-          <input
-            id={websiteFieldId}
-            className="input"
-            type="url"
-            name="websiteUrl"
-            value={websiteUrl}
-            onChange={(event) => setWebsiteUrl(event.target.value)}
-            placeholder="https://organization.com"
-            disabled={busy}
-          />
-        </div>
+        <fieldset className="field-group">
+          <legend className="field-legend">About your platform (optional)</legend>
+          <div className="field">
+            <label htmlFor={websiteFieldId} className="field-label">
+              Website
+            </label>
+            <input
+              id={websiteFieldId}
+              className="input"
+              type="url"
+              name="websiteUrl"
+              value={websiteUrl}
+              onChange={(event) => setWebsiteUrl(event.target.value)}
+              placeholder="https://organization.com"
+              disabled={busy}
+            />
+          </div>
 
-        <div className="field">
-          <label htmlFor={descFieldId} className="field-label">
-            How will your platform use Lock-In? (optional)
-          </label>
-          <textarea
-            id={descFieldId}
-            className="input"
-            rows={3}
-            maxLength={400}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="e.g. Cohort-based developer bootcamp with refundable completion stakes."
-            disabled={busy}
-          />
-        </div>
+          <div className="field">
+            <label htmlFor={descFieldId} className="field-label">
+              How you will use Lock-In
+            </label>
+            <textarea
+              id={descFieldId}
+              className="input"
+              rows={3}
+              maxLength={400}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="e.g. Cohort-based developer bootcamp with refundable completion stakes."
+              disabled={busy}
+            />
+          </div>
+        </fieldset>
 
-        <div className="btn-row">
-          <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy}>
-            {busy ? "Submitting request…" : "Submit partner request"}
-          </button>
-        </div>
+        <button
+          type="submit"
+          className="btn btn-primary btn-block"
+          disabled={busy}
+          aria-busy={busy}
+        >
+          {busy ? "Sending request…" : "Request partner access"}
+        </button>
       </form>
 
       <div ref={errorRef} tabIndex={-1} role="alert" className="form-error" hidden={!error}>
         {error}
       </div>
 
-      <p className="meta">
-        Already have an account? <Link href="/console/sign-in">Sign in to the console</Link>.
+      <p className="meta auth-foot">
+        Already have an account? <Link href="/console/sign-in">Sign in</Link>
       </p>
     </div>
   );

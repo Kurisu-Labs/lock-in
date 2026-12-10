@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <section className="panel" aria-labelledby="nf-title">
+    <section className="page-head" aria-labelledby="nf-title">
       <div className="narrow stack-md">
         <h1 id="nf-title" className="page-title">
           Page not found
@@ -10,10 +10,10 @@ export default function NotFound() {
         <p className="lead">This address does not match a page on the Protocol site.</p>
         <div className="btn-row">
           <Link href="/" className="btn btn-primary">
-            Go to the Protocol home
+            Go home
           </Link>
           <Link href="/docs" className="btn btn-secondary">
-            Open the integration guide
+            Read the docs
           </Link>
         </div>
       </div>

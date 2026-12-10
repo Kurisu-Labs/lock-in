@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AuthCard } from "../../_components/auth-card";
 import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = {
@@ -10,21 +11,14 @@ export const metadata: Metadata = {
 
 export default function ConsoleSignInPage() {
   return (
-    <section className="panel" aria-labelledby="sign-in-title">
-      <div className="narrow stack-lg">
-        <div className="stack-sm">
-          <h1 id="sign-in-title" className="page-title">
-            Sign in to the console
-          </h1>
-          <p className="lead">
-            See every result your platform sent to Lock-In and what happened on Devnet. Sign in with
-            your partner email and password.
-          </p>
-        </div>
-        <Suspense fallback={<p className="meta">Loading the sign-in form…</p>}>
-          <SignInForm />
-        </Suspense>
-      </div>
-    </section>
+    <AuthCard
+      titleId="sign-in-title"
+      title="Sign in to the Console"
+      lead="Track every result you send to Lock-In."
+    >
+      <Suspense fallback={<p className="meta">Loading the sign-in form…</p>}>
+        <SignInForm />
+      </Suspense>
+    </AuthCard>
   );
 }

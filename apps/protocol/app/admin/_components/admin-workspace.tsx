@@ -62,7 +62,12 @@ export function AdminWorkspace({ section }: { section?: AdminRole }) {
           <div className="sidebar-card">
             <span className="meta">Signed in as</span>
             <span className="sidebar-card-title admin-wallet">{identity.email}</span>
-            <button type="button" className="btn btn-secondary btn-small" onClick={signOut} disabled={signingOut}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={signOut}
+              disabled={signingOut}
+            >
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
@@ -88,10 +93,14 @@ export function AdminWorkspace({ section }: { section?: AdminRole }) {
             </p>
           )}
           {identity && active && !identity.roles.includes(active) && (
-            <p role="status">Your account does not have access to {names[active]} administration.</p>
+            <p role="status">
+              Your account does not have access to {names[active]} administration.
+            </p>
           )}
         </section>
-        {active === "learn" && identity?.roles.includes(active) && <LearnReviews onSessionEnd={redirectToLogin} />}
+        {active === "learn" && identity?.roles.includes(active) && (
+          <LearnReviews onSessionEnd={redirectToLogin} />
+        )}
         {active === "protocol" && identity?.roles.includes(active) && (
           <ProtocolOverview onSessionEnd={redirectToLogin} />
         )}
