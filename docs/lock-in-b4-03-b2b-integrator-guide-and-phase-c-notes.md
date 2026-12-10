@@ -60,10 +60,11 @@ The response includes `txStatus` (`PENDING`, `CONFIRMED`, or `FAILED`), `txSigna
 | HTTP Status | `status` / `code` | Meaning | Retry Behavior |
 | --- | --- | --- | --- |
 | `201 Created` | `ACCEPTED` | Attestation verified and recorded once in `review_decisions`. | Do not retry. Persist `reviewDecisionId`. |
-| `200 OK` | `REPLAYED` | Identical `(issuerId, decisionId, canonicalHash)` already recorded. | Safe terminal success. Same `reviewDecisionId` returned. |
+| `200 OK` | `REPLAYED` | Identical `(issuerId, decisionId, canonicalHash)` already `PENDING` or `CONFIRMED`. | Safe terminal success. Same `reviewDecisionId` returned. |
 | `400` | `BAD_REQUEST` | Schema violation, invalid UUID/pubkey/timestamp, or CR/LF injection. | Fix payload; do not auto-retry. |
 | `401` | `INVALID_ATTESTATION_SIGNATURE` | Ed25519 signature does not verify against registered issuer key. | Fix key/canonical serialization; do not retry. |
 | `403` | `ISSUER_NOT_REGISTERED` / `ISSUER_REVOKED` | Issuer unknown or revoked in Lock-In registry. | Escalate to Lock-In ops; do not retry. |
+| `409` | `ATTESTATION_EXECUTION_FAILED` | Identical `(issuerId, decisionId)` previously reached terminal `FAILED` in the worker. | Do not retry with this `decisionId`; inspect `GET .../attestations/{issuerId}/{decisionId}` for `errorCode` and `errorMessage`. |
 | `409` | `ATTESTATION_CONFLICT` | Same `decisionId` submitted with different payload fields. | Never reuse a `decisionId` across different outcomes. |
 | `409` | `COMMITMENT_NOT_ACTIVE` / `COMMITMENT_ALREADY_DECIDED` | Commitment is already decided or no longer `ACTIVE` on-chain. | Reconcile state from chain; do not retry. |
 | `422` | `ATTESTATION_EXPIRED` / `POLICY_MISMATCH` | Expired TTL, wrong cluster/cohort/course/policy, or post-cutoff PASS. | Re-issue fresh valid attestation only if policy scope is right. |

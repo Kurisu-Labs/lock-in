@@ -806,7 +806,7 @@ export type B2bVerificationOutcome =
     };
 
 function buildReplayResponse(
-  record: B2bStoredAttestationRecord,
+  record: B2bStoredAttestationRecord & { txStatus: "PENDING" | "CONFIRMED" },
 ): B2bAttestationDecisionResponse {
   return {
     status: "REPLAYED",
@@ -925,10 +925,21 @@ export async function verifyAndRecordB2bAttestation(
 
   if (existingReplay) {
     if (existingReplay.canonicalHash === canonicalHash) {
+      if (existingReplay.txStatus === "FAILED") {
+        return {
+          ok: false,
+          status: 409,
+          code: "ATTESTATION_EXECUTION_FAILED",
+          message:
+            "Decision ID previously failed on-chain execution. Query the status endpoint for failure details.",
+        };
+      }
       return {
         ok: true,
         status: 200,
-        body: buildReplayResponse(existingReplay),
+        body: buildReplayResponse(
+          existingReplay as B2bStoredAttestationRecord & { txStatus: "PENDING" | "CONFIRMED" },
+        ),
       };
     }
     return {
@@ -1097,10 +1108,21 @@ export async function verifyAndRecordB2bAttestation(
   }
 
   if (reservation.kind === "REPLAYED") {
+    if (reservation.record.txStatus === "FAILED") {
+      return {
+        ok: false,
+        status: 409,
+        code: "ATTESTATION_EXECUTION_FAILED",
+        message:
+          "Decision ID previously failed on-chain execution. Query the status endpoint for failure details.",
+      };
+    }
     return {
       ok: true,
       status: 200,
-      body: buildReplayResponse(reservation.record),
+      body: buildReplayResponse(
+        reservation.record as B2bStoredAttestationRecord & { txStatus: "PENDING" | "CONFIRMED" },
+      ),
     };
   }
   if (reservation.kind === "ATTESTATION_CONFLICT") {

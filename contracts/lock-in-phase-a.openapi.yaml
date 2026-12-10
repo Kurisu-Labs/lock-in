@@ -1419,7 +1419,7 @@ components:
         action:
           enum: [RECORD_PASS, RECORD_PROVISIONAL_FAIL]
         txStatus:
-          enum: [PENDING, CONFIRMED, FAILED]
+          enum: [PENDING, CONFIRMED]
         txSignature:
           type: [string, 'null']
         canonicalHash:
@@ -1553,6 +1553,7 @@ components:
             - BAD_REQUEST
             - UNAUTHENTICATED
             - ATTESTATION_CONFLICT
+            - ATTESTATION_EXECUTION_FAILED
             - ATTESTATION_EXPIRED
             - ATTESTATION_NOT_FOUND
             - CHALLENGE_INVALID

@@ -208,66 +208,89 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     (entry) => entry.policyAddress,
   );
   const b2bStore = new PostgresB2bWorkerStore(pool);
-  const b2bSummary = await runB2bWorkerCycle({
-    cohortAddresses: approvedCohortAddresses.length > 0 ? approvedCohortAddresses : undefined,
-    chainClient: chain,
-    store: b2bStore,
-    verifierWallet: verifier ? verifier.publicKey.toBase58() : null,
-    sender:
-      verifier && verifierProgram
-        ? {
-            async sendRecordPass({ cohort: targetCohort, commitment: targetCommitment, evaluatedAtSec }) {
-              const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
-              const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
-              if (targetCohort.policyVersion === "v2") {
+  let b2bSummary = {
+    processed: 0,
+    confirmed: 0,
+    reconciled: 0,
+    waitingForCutoff: 0,
+    failed: 0,
+    retryScheduled: 0,
+    skipped: 0,
+  };
+  try {
+    b2bSummary = await runB2bWorkerCycle({
+      cohortAddresses: approvedCohortAddresses.length > 0 ? approvedCohortAddresses : undefined,
+      chainClient: chain,
+      store: b2bStore,
+      verifierWallet: verifier ? verifier.publicKey.toBase58() : null,
+      sender:
+        verifier && verifierProgram
+          ? {
+              async sendRecordPass({
+                cohort: targetCohort,
+                commitment: targetCommitment,
+                evaluatedAtSec,
+              }) {
+                const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
+                const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
+                if (targetCohort.policyVersion === "v2") {
+                  return verifierProgram.program.methods
+                    .recordPassV2(new BN(evaluatedAtSec))
+                    .accountsStrict({
+                      verifier: verifier.publicKey,
+                      policy: targetPolicyPubkey,
+                      commitment: targetCommitmentPubkey,
+                      bonusPool: deriveBonusPoolPda(
+                        new PublicKey(targetCohort.programId),
+                        targetPolicyPubkey,
+                      ),
+                    })
+                    .rpc();
+                }
                 return verifierProgram.program.methods
-                  .recordPassV2(new BN(evaluatedAtSec))
+                  .recordPass(new BN(evaluatedAtSec))
                   .accountsStrict({
                     verifier: verifier.publicKey,
                     policy: targetPolicyPubkey,
                     commitment: targetCommitmentPubkey,
-                    bonusPool: deriveBonusPoolPda(
-                      new PublicKey(targetCohort.programId),
-                      targetPolicyPubkey,
-                    ),
                   })
                   .rpc();
-              }
-              return verifierProgram.program.methods
-                .recordPass(new BN(evaluatedAtSec))
-                .accountsStrict({
-                  verifier: verifier.publicKey,
-                  policy: targetPolicyPubkey,
-                  commitment: targetCommitmentPubkey,
-                })
-                .rpc();
-            },
-            async sendRecordProvisionalFail({ cohort: targetCohort, commitment: targetCommitment }) {
-              const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
-              const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
-              if (targetCohort.policyVersion === "v2") {
+              },
+              async sendRecordProvisionalFail({
+                cohort: targetCohort,
+                commitment: targetCommitment,
+              }) {
+                const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
+                const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
+                if (targetCohort.policyVersion === "v2") {
+                  return verifierProgram.program.methods
+                    .recordProvisionalFailV2()
+                    .accountsStrict({
+                      verifier: verifier.publicKey,
+                      policy: targetPolicyPubkey,
+                      commitment: targetCommitmentPubkey,
+                    })
+                    .rpc();
+                }
                 return verifierProgram.program.methods
-                  .recordProvisionalFailV2()
+                  .recordProvisionalFail()
                   .accountsStrict({
                     verifier: verifier.publicKey,
                     policy: targetPolicyPubkey,
                     commitment: targetCommitmentPubkey,
                   })
                   .rpc();
-              }
-              return verifierProgram.program.methods
-                .recordProvisionalFail()
-                .accountsStrict({
-                  verifier: verifier.publicKey,
-                  policy: targetPolicyPubkey,
-                  commitment: targetCommitmentPubkey,
-                })
-                .rpc();
-            },
-          }
-        : null,
-    cycleNow: new Date(),
-  });
+              },
+            }
+          : null,
+      cycleNow: new Date(),
+    });
+  } catch (error) {
+    console.warn(
+      "[worker] B2B decision pass skipped due to error:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 
   const verifierMatchesCohort = verifier?.publicKey.toBase58() === cohort.verifier;
   if (verifier && !verifierMatchesCohort) {

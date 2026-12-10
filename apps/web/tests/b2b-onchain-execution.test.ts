@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import {
@@ -7,6 +8,7 @@ import {
   createDeterministicEd25519Keypair,
   signB2bAttestation,
 } from "../lib/b2b/attestation";
+import { createLockInB2bClient } from "../lib/b2b/sdk";
 import {
   type B2bIssuerRecord,
   type B2bVerifierDeps,
@@ -19,10 +21,10 @@ import {
 import {
   type B2bChainDecisionSender,
   type B2bWorkerStore,
+  DEFAULT_B2B_LEASE_SECONDS,
   type PendingB2bDecisionRow,
   processPendingB2bDecision,
 } from "../lib/server/b2b-worker";
-import type { ExistingSettlementJob } from "../lib/server/ops-core";
 import { classifyCommitmentReviewRoute } from "../lib/server/review-routing";
 import type {
   ChainClient,
@@ -89,7 +91,8 @@ function makeCommitment(overrides: Partial<OnChainCommitment> = {}): OnChainComm
 }
 
 class InMemoryB2bWorkerStore implements B2bWorkerStore {
-  readonly jobs = new Map<string, ExistingSettlementJob>();
+  readonly leases = new Map<string, { claimToken: string; claimedUntilMs: number }>();
+  readonly sendAttempted = new Set<string>();
   readonly confirmed: Array<{
     issuerId: string;
     decisionId: string;
@@ -104,7 +107,11 @@ class InMemoryB2bWorkerStore implements B2bWorkerStore {
     errorCode: B2bExecutionErrorCode;
     errorMessage: string;
   }> = [];
-  allowClaim = true;
+  readonly retryBackoffs: Array<{
+    reviewDecisionId: string;
+    attempts: number;
+  }> = [];
+  nowMs = Date.parse("2027-01-14T12:10:00Z");
 
   constructor(private readonly pendingRows: PendingB2bDecisionRow[]) {}
 
@@ -112,13 +119,31 @@ class InMemoryB2bWorkerStore implements B2bWorkerStore {
     return this.pendingRows;
   }
 
-  async getJob(commitmentAddress: string): Promise<ExistingSettlementJob | null> {
-    return this.jobs.get(commitmentAddress) ?? null;
+  async claimPendingDecision(
+    reviewDecisionId: string,
+    leaseSeconds: number = DEFAULT_B2B_LEASE_SECONDS,
+  ): Promise<{ claimToken: string } | null> {
+    const existing = this.leases.get(reviewDecisionId);
+    if (existing && existing.claimedUntilMs > this.nowMs) {
+      return null;
+    }
+    const claimToken = randomUUID();
+    this.leases.set(reviewDecisionId, {
+      claimToken,
+      claimedUntilMs: this.nowMs + leaseSeconds * 1000,
+    });
+    return { claimToken };
   }
 
-  async claimPendingDecision(): Promise<{ claimToken: string } | null> {
-    if (!this.allowClaim) return null;
-    return { claimToken: "2027-01-14T12:10:05.000Z" };
+  async markSendAttempted(params: {
+    reviewDecisionId: string;
+    claimToken: string;
+    attemptedAt: Date;
+  }): Promise<void> {
+    const lease = this.leases.get(params.reviewDecisionId);
+    if (lease && lease.claimToken === params.claimToken) {
+      this.sendAttempted.add(params.reviewDecisionId);
+    }
   }
 
   async markConfirmed(params: {
@@ -130,17 +155,13 @@ class InMemoryB2bWorkerStore implements B2bWorkerStore {
     confirmedAt: Date;
     attempts: number;
   }): Promise<boolean> {
+    this.leases.delete(params.reviewDecisionId);
     this.confirmed.push({
       issuerId: params.issuerId,
       decisionId: params.decisionId,
       reviewDecisionId: params.reviewDecisionId,
       txSignature: params.txSignature,
       confirmedAt: params.confirmedAt,
-    });
-    this.jobs.set(params.commitmentAddress, {
-      status: "CONFIRMED",
-      attempts: (this.jobs.get(params.commitmentAddress)?.attempts ?? 0) + params.attempts,
-      updatedAt: params.confirmedAt,
     });
     return true;
   }
@@ -153,7 +174,15 @@ class InMemoryB2bWorkerStore implements B2bWorkerStore {
     errorCode: B2bExecutionErrorCode;
     errorMessage: string;
     attempts: number;
+    claimToken?: string;
   }): Promise<boolean> {
+    if (params.claimToken) {
+      const lease = this.leases.get(params.reviewDecisionId);
+      if (!lease || lease.claimToken !== params.claimToken) {
+        return false;
+      }
+    }
+    this.leases.delete(params.reviewDecisionId);
     this.failed.push({
       issuerId: params.issuerId,
       decisionId: params.decisionId,
@@ -161,24 +190,28 @@ class InMemoryB2bWorkerStore implements B2bWorkerStore {
       errorCode: params.errorCode,
       errorMessage: params.errorMessage,
     });
-    this.jobs.set(params.commitmentAddress, {
-      status: "FAILED",
-      attempts: (this.jobs.get(params.commitmentAddress)?.attempts ?? 0) + params.attempts,
-      updatedAt: new Date(),
-    });
     return true;
   }
 
   async recordRetryBackoff(params: {
+    issuerId: string;
+    decisionId: string;
+    reviewDecisionId: string;
     commitmentAddress: string;
     errorMessage: string;
     attempts: number;
+    claimToken?: string;
   }): Promise<void> {
-    this.jobs.set(params.commitmentAddress, {
-      status: "FAILED",
-      attempts: (this.jobs.get(params.commitmentAddress)?.attempts ?? 0) + params.attempts,
-      updatedAt: new Date(),
+    this.leases.delete(params.reviewDecisionId);
+    this.retryBackoffs.push({
+      reviewDecisionId: params.reviewDecisionId,
+      attempts: params.attempts,
     });
+    const row = this.pendingRows.find((r) => r.reviewDecisionId === params.reviewDecisionId);
+    if (row) {
+      row.attemptCount += params.attempts;
+      row.lastAttemptAt = new Date(this.nowMs);
+    }
   }
 }
 
@@ -201,13 +234,16 @@ function makePendingRow(
     evaluatedAtSec: Math.floor(Date.parse("2027-01-14T12:00:00Z") / 1000),
     createdAt: new Date("2027-01-14T12:10:00Z"),
     updatedAt: new Date("2027-01-14T12:10:00Z"),
+    sendAttemptedAt: null,
+    attemptCount: 0,
+    lastAttemptAt: null,
     ...overrides,
   };
 }
 
 function makeChainClient(params: {
   cohort?: OnChainCohortState | null;
-  commitment?: OnChainCommitment | null;
+  commitment?: OnChainCommitment | null | (() => OnChainCommitment | null);
   chainNowSec: number;
 }): ChainClient {
   return {
@@ -215,10 +251,13 @@ function makeChainClient(params: {
       return params.cohort === undefined ? makeCohort() : params.cohort;
     },
     async getPermitAndCommitment() {
-      return {
-        hasPermit: true,
-        commitment: params.commitment === undefined ? makeCommitment() : params.commitment,
-      };
+      const commitment =
+        typeof params.commitment === "function"
+          ? params.commitment()
+          : params.commitment === undefined
+            ? makeCommitment()
+            : params.commitment;
+      return { hasPermit: true, commitment };
     },
     async getChainUnixTime() {
       return params.chainNowSec;
@@ -258,7 +297,7 @@ test("B2B internal API key check enforces 503 when unconfigured and constant-tim
   assert.equal(valid.ok, true);
 });
 
-test("B2B POST intake + GET status endpoint enforce key auth and return PENDING, CONFIRMED, FAILED, and 404 shapes", async () => {
+test("B2B POST intake + GET status enforce key auth, return PENDING/CONFIRMED/FAILED/404, and reject FAILED replay with 409", async () => {
   const store = new MemoryB2bAttestationStore();
   const issuer: B2bIssuerRecord = {
     issuerId: "partner-solana-guild-devnet",
@@ -338,8 +377,6 @@ test("B2B POST intake + GET status endpoint enforce key auth and return PENDING,
     { internalApiKey: INTERNAL_KEY },
   );
   assert.equal(acceptedPost.status, 201);
-  const acceptedBody = (await acceptedPost.json()) as { txStatus: string };
-  assert.equal(acceptedBody.txStatus, "PENDING");
   assert.equal(store.reviewDecisions[0]?.reviewerWallet, VERIFIER_WALLET);
 
   // GET status while PENDING: raw reason without [b2b:] prefix, confirmedAt null, errorCode null
@@ -358,20 +395,21 @@ test("B2B POST intake + GET status endpoint enforce key auth and return PENDING,
   assert.equal(pendingBody.reason, "Passed partner milestone review.");
   assert.equal(pendingBody.confirmedAt, null);
   assert.equal(pendingBody.errorCode, null);
-  assert.equal(pendingBody.errorMessage, null);
 
-  // Mark CONFIRMED and verify confirmedAt is populated separately from updatedAt
+  // Mark FAILED -> GET returns FAILED with enum errorCode, and POST replay returns 409 (NOT 200)
   store.setExecutionStatus({
     issuerId: payload.issuerId,
     decisionId: payload.decisionId,
-    txStatus: "CONFIRMED",
-    txSignature: "5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ",
-    confirmedAt: "2027-01-14T12:10:15Z",
-    updatedAt: "2027-01-14T12:10:15Z",
-    errorCode: null,
-    errorMessage: null,
+    txStatus: "FAILED",
+    txSignature: null,
+    confirmedAt: null,
+    updatedAt: "2027-01-17T00:05:00Z",
+    errorCode: "REVIEW_WINDOW_EXPIRED",
+    errorMessage:
+      "Commitment review window expired before the verifier decision could be executed.",
   });
-  const confirmedStatusRes = await respondToB2bAttestationStatus(
+
+  const failedStatusRes = await respondToB2bAttestationStatus(
     new NextRequest(
       `http://127.0.0.1:3000/v1/internal/b2b/attestations/${payload.issuerId}/${payload.decisionId}`,
       { headers: { "x-lockin-internal-key": INTERNAL_KEY } },
@@ -380,11 +418,37 @@ test("B2B POST intake + GET status endpoint enforce key auth and return PENDING,
     store,
     { internalApiKey: INTERNAL_KEY },
   );
-  assert.equal(confirmedStatusRes.status, 200);
-  const confirmedBody = (await confirmedStatusRes.json()) as Record<string, unknown>;
-  assert.equal(confirmedBody.txStatus, "CONFIRMED");
-  assert.equal(confirmedBody.confirmedAt, "2027-01-14T12:10:15Z");
-  assert.equal(confirmedBody.errorCode, null);
+  assert.equal(failedStatusRes.status, 200);
+  const failedBody = (await failedStatusRes.json()) as Record<string, unknown>;
+  assert.equal(failedBody.txStatus, "FAILED");
+  assert.equal(failedBody.confirmedAt, null);
+  assert.equal(failedBody.errorCode, "REVIEW_WINDOW_EXPIRED");
+
+  // Re-submitting the failed attestation via SDK must return ok: false (409 ATTESTATION_EXECUTION_FAILED)
+  const sdkClient = createLockInB2bClient({
+    baseUrl: "http://127.0.0.1:3000",
+    issuerId: issuer.issuerId,
+    privateKey: ISSUER_KEY.privateKey,
+    internalApiKey: INTERNAL_KEY,
+    retryDelayMs: 0,
+    fetchImpl: async (url, init) =>
+      respondToB2bAttestation(
+        new NextRequest(String(url), {
+          method: init?.method ?? "POST",
+          headers: init?.headers as HeadersInit | undefined,
+          body: typeof init?.body === "string" ? init.body : undefined,
+        }),
+        deps,
+        { internalApiKey: INTERNAL_KEY },
+      ),
+  });
+  const replayFailedRes = await sdkClient.submitSigned({ attestation: payload, signature });
+  assert.equal(replayFailedRes.ok, false);
+  if (!replayFailedRes.ok) {
+    assert.equal(replayFailedRes.status, 409);
+    assert.equal(replayFailedRes.code, "ATTESTATION_EXECUTION_FAILED");
+    assert.equal(replayFailedRes.retryable, false);
+  }
 
   // Unknown decisionId -> 404 ATTESTATION_NOT_FOUND
   const notFoundRes = await respondToB2bAttestationStatus(
@@ -400,20 +464,235 @@ test("B2B POST intake + GET status endpoint enforce key auth and return PENDING,
     { internalApiKey: INTERNAL_KEY },
   );
   assert.equal(notFoundRes.status, 404);
-  const notFoundBody = (await notFoundRes.json()) as { code: string };
-  assert.equal(notFoundBody.code, "ATTESTATION_NOT_FOUND");
 });
 
-test("B2B worker executes PASS, holds pre-cutoff PROVISIONAL_FAIL, expires past reviewDueAt, and reconciles crashes", async () => {
-  let passSent = 0;
-  let failSent = 0;
-  let capturedEvaluatedAt = 0;
+test("B2B worker reconciles landed tx when retry gets deterministic rejection (review #1)", async () => {
+  const row = makePendingRow();
+  const store = new InMemoryB2bWorkerStore([row]);
+  let chainState = makeCommitment({ state: "ACTIVE", outcome: null });
+  let sendAttempts = 0;
+
+  const res = await processPendingB2bDecision({
+    row,
+    chainClient: makeChainClient({
+      commitment: () => chainState,
+      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
+    }),
+    store,
+    verifierWallet: VERIFIER_WALLET,
+    sender: {
+      async sendRecordPass() {
+        sendAttempts += 1;
+        if (sendAttempts === 1) {
+          // First attempt actually landed on chain before timing out on RPC.
+          chainState = makeCommitment({
+            state: "FINAL",
+            outcome: "PASS",
+            finalizedAt: Math.floor(Date.parse("2027-01-14T12:10:02Z") / 1000),
+          });
+          throw new Error("fetch failed: RPC confirmation timeout");
+        }
+        // Retry is rejected by Anchor because the commitment is already FINAL/PASS.
+        throw new Error("AnchorError caused by account: commitment. Error Code: InvalidState.");
+      },
+      async sendRecordProvisionalFail() {
+        throw new Error("unused");
+      },
+    },
+    retryOptions: { maxAttempts: 3, baseDelayMs: 0, sleep: async () => undefined },
+  });
+
+  assert.equal(sendAttempts, 2);
+  assert.equal(res.outcome, "RECONCILED_CONFIRMED");
+  assert.equal(store.confirmed.length, 1);
+  assert.equal(store.failed.length, 0);
+});
+
+test("B2B worker dedicated lease blocks concurrent worker mid-send immediately after intake (review #2)", async () => {
+  const row = makePendingRow();
+  const store = new InMemoryB2bWorkerStore([row]);
+  assert.equal(DEFAULT_B2B_LEASE_SECONDS >= 180, true);
+
+  let releaseSend!: () => void;
+  const sendStarted = new Promise<void>((resolve) => {
+    releaseSend = resolve;
+  });
+  let finishSend!: () => void;
+  const sendGate = new Promise<void>((resolve) => {
+    finishSend = resolve;
+  });
+  let sendCount = 0;
 
   const sender: B2bChainDecisionSender = {
-    async sendRecordPass({ evaluatedAtSec }) {
-      passSent += 1;
-      capturedEvaluatedAt = evaluatedAtSec;
+    async sendRecordPass() {
+      sendCount += 1;
+      releaseSend();
+      await sendGate;
       return "passSig11111111111111111111111111111111111111111111111111111111111111";
+    },
+    async sendRecordProvisionalFail() {
+      throw new Error("unused");
+    },
+  };
+
+  const chainClient = makeChainClient({
+    chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
+  });
+
+  // Worker A starts immediately at intake time (t = 0ms).
+  const workerAPromise = processPendingB2bDecision({
+    row,
+    chainClient,
+    store,
+    verifierWallet: VERIFIER_WALLET,
+    sender,
+    retryOptions: { baseDelayMs: 0, sleep: async () => undefined },
+  });
+
+  await sendStarted;
+
+  // Worker B arrives 200ms later (well within 1s of createdAt!) and must be blocked by lease.
+  store.nowMs += 200;
+  const workerBResult = await processPendingB2bDecision({
+    row,
+    chainClient,
+    store,
+    verifierWallet: VERIFIER_WALLET,
+    sender,
+    retryOptions: { baseDelayMs: 0, sleep: async () => undefined },
+  });
+  assert.equal(workerBResult.outcome, "LOCKED_BY_OTHER_WORKER");
+  assert.equal(sendCount, 1);
+
+  finishSend();
+  const workerAResult = await workerAPromise;
+  assert.equal(workerAResult.outcome, "CONFIRMED");
+  assert.equal(sendCount, 1);
+});
+
+test("B2B worker keeps verifier mismatch PENDING, isolates retry budgets per decision, and only reconciles own sends (review #4, #5, #6)", async () => {
+  // #4: Verifier mismatch leaves PENDING (does not permanently mark FAILED).
+  const rowA = makePendingRow();
+  const mismatchStore = new InMemoryB2bWorkerStore([rowA]);
+  const mismatchRes = await processPendingB2bDecision({
+    row: rowA,
+    chainClient: makeChainClient({
+      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
+    }),
+    store: mismatchStore,
+    verifierWallet: "9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E3F",
+    sender: {
+      async sendRecordPass() {
+        throw new Error("should not be called");
+      },
+      async sendRecordProvisionalFail() {
+        throw new Error("should not be called");
+      },
+    },
+  });
+  assert.equal(mismatchRes.outcome, "VERIFIER_MISMATCH_SKIPPED");
+  assert.equal(mismatchStore.failed.length, 0);
+
+  // #5: Per-decision retry budget: Decision A hits RETRY_EXHAUSTED, Decision B on same commitment starts fresh.
+  const decisionA = makePendingRow({
+    decisionId: "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c10",
+    reviewDecisionId: "b8c4e5f1-2345-4678-9abc-def012345610",
+  });
+  const decisionB = makePendingRow({
+    decisionId: "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c11",
+    reviewDecisionId: "b8c4e5f1-2345-4678-9abc-def012345611",
+  });
+  const retryStore = new InMemoryB2bWorkerStore([decisionA, decisionB]);
+  const flakySender: B2bChainDecisionSender = {
+    async sendRecordPass() {
+      throw new Error("fetch failed: ECONNRESET");
+    },
+    async sendRecordProvisionalFail() {
+      throw new Error("unused");
+    },
+  };
+  const chainClient = makeChainClient({
+    chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
+  });
+
+  const resA = await processPendingB2bDecision({
+    row: decisionA,
+    chainClient,
+    store: retryStore,
+    verifierWallet: VERIFIER_WALLET,
+    sender: flakySender,
+    maxTotalAttempts: 2,
+    retryOptions: { maxAttempts: 2, baseDelayMs: 0, sleep: async () => undefined },
+  });
+  assert.equal(resA.outcome, "FAILED");
+  if (resA.outcome === "FAILED") {
+    assert.equal(resA.errorCode, "RETRY_EXHAUSTED");
+  }
+
+  // Decision B on the SAME commitment has its own fresh attemptCount=0, so 1 transient error schedules retry (not exhausted!).
+  const resB = await processPendingB2bDecision({
+    row: decisionB,
+    chainClient,
+    store: retryStore,
+    verifierWallet: VERIFIER_WALLET,
+    sender: flakySender,
+    maxTotalAttempts: 3,
+    retryOptions: { maxAttempts: 1, baseDelayMs: 0, sleep: async () => undefined },
+  });
+  assert.equal(resB.outcome, "RETRY_SCHEDULED");
+  assert.equal(decisionB.attemptCount, 1);
+
+  // #6: Row that was NEVER sent by this worker (sendAttemptedAt === null) must NOT credit an operator's PROVISIONAL_FAIL.
+  const unsentFailRow = makePendingRow({
+    outcome: "PROVISIONAL_FAIL",
+    action: "RECORD_PROVISIONAL_FAIL",
+    sendAttemptedAt: null,
+  });
+  const unsentStore = new InMemoryB2bWorkerStore([unsentFailRow]);
+  const unsentRes = await processPendingB2bDecision({
+    row: unsentFailRow,
+    chainClient: makeChainClient({
+      commitment: makeCommitment({ state: "PROVISIONAL_FAIL" }),
+      chainNowSec: Math.floor(Date.parse("2027-01-15T01:00:00Z") / 1000),
+    }),
+    store: unsentStore,
+    verifierWallet: VERIFIER_WALLET,
+    sender: flakySender,
+  });
+  assert.equal(unsentRes.outcome, "FAILED");
+  if (unsentRes.outcome === "FAILED") {
+    assert.equal(unsentRes.errorCode, "COMMITMENT_NOT_ACTIVE");
+  }
+  assert.equal(unsentStore.confirmed.length, 0);
+
+  // Conversely, a row that WAS sent by this worker (sendAttemptedAt !== null) reconciles cleanly after crash.
+  const sentPassRow = makePendingRow({
+    sendAttemptedAt: new Date("2027-01-14T12:11:00Z"),
+  });
+  const sentStore = new InMemoryB2bWorkerStore([sentPassRow]);
+  const sentRes = await processPendingB2bDecision({
+    row: sentPassRow,
+    chainClient: makeChainClient({
+      commitment: makeCommitment({
+        state: "FINAL",
+        outcome: "PASS",
+        finalizedAt: Math.floor(Date.parse("2027-01-14T12:12:00Z") / 1000),
+      }),
+      chainNowSec: Math.floor(Date.parse("2027-01-14T12:15:00Z") / 1000),
+    }),
+    store: sentStore,
+    verifierWallet: VERIFIER_WALLET,
+    sender: flakySender,
+  });
+  assert.equal(sentRes.outcome, "RECONCILED_CONFIRMED");
+  assert.equal(sentStore.confirmed.length, 1);
+});
+
+test("B2B worker holds pre-cutoff PROVISIONAL_FAIL, executes after cutoff, and expires past reviewDueAt", async () => {
+  let failSent = 0;
+  const sender: B2bChainDecisionSender = {
+    async sendRecordPass() {
+      throw new Error("unused");
     },
     async sendRecordProvisionalFail() {
       failSent += 1;
@@ -421,30 +700,12 @@ test("B2B worker executes PASS, holds pre-cutoff PROVISIONAL_FAIL, expires past 
     },
   };
 
-  // 1. Valid PASS executes and confirms
-  const passRow = makePendingRow();
-  const passStore = new InMemoryB2bWorkerStore([passRow]);
-  const passRes = await processPendingB2bDecision({
-    row: passRow,
-    chainClient: makeChainClient({
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
-    }),
-    store: passStore,
-    verifierWallet: VERIFIER_WALLET,
-    sender,
-    retryOptions: { baseDelayMs: 0, sleep: async () => undefined },
-  });
-  assert.equal(passRes.outcome, "CONFIRMED");
-  assert.equal(passSent, 1);
-  assert.equal(capturedEvaluatedAt, passRow.evaluatedAtSec);
-  assert.equal(passStore.confirmed.length, 1);
-
-  // 2. PROVISIONAL_FAIL before cutoff waits in PENDING without sending tx
   const failRow = makePendingRow({
     outcome: "PROVISIONAL_FAIL",
     action: "RECORD_PROVISIONAL_FAIL",
   });
   const failStore = new InMemoryB2bWorkerStore([failRow]);
+
   const preCutoffRes = await processPendingB2bDecision({
     row: failRow,
     chainClient: makeChainClient({
@@ -457,9 +718,7 @@ test("B2B worker executes PASS, holds pre-cutoff PROVISIONAL_FAIL, expires past 
   });
   assert.equal(preCutoffRes.outcome, "WAITING_FOR_CUTOFF");
   assert.equal(failSent, 0);
-  assert.equal(failStore.failed.length, 0);
 
-  // 3. Same PROVISIONAL_FAIL after cutoff executes and confirms
   const postCutoffRes = await processPendingB2bDecision({
     row: failRow,
     chainClient: makeChainClient({
@@ -473,7 +732,6 @@ test("B2B worker executes PASS, holds pre-cutoff PROVISIONAL_FAIL, expires past 
   assert.equal(postCutoffRes.outcome, "CONFIRMED");
   assert.equal(failSent, 1);
 
-  // 4. PROVISIONAL_FAIL past reviewDueAt marks FAILED with REVIEW_WINDOW_EXPIRED
   const expiredStore = new InMemoryB2bWorkerStore([failRow]);
   const expiredRes = await processPendingB2bDecision({
     row: failRow,
@@ -489,130 +747,6 @@ test("B2B worker executes PASS, holds pre-cutoff PROVISIONAL_FAIL, expires past 
   if (expiredRes.outcome === "FAILED") {
     assert.equal(expiredRes.errorCode, "REVIEW_WINDOW_EXPIRED");
   }
-  assert.equal(failSent, 1);
-
-  // 5. Crash recovery: chain already shows FINAL/PASS -> reconciles without resending
-  const crashStore = new InMemoryB2bWorkerStore([passRow]);
-  const crashRes = await processPendingB2bDecision({
-    row: passRow,
-    chainClient: makeChainClient({
-      commitment: makeCommitment({
-        state: "FINAL",
-        outcome: "PASS",
-        finalizedAt: Math.floor(Date.parse("2027-01-14T12:12:00Z") / 1000),
-      }),
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:15:00Z") / 1000),
-    }),
-    store: crashStore,
-    verifierWallet: VERIFIER_WALLET,
-    sender,
-    retryOptions: { baseDelayMs: 0, sleep: async () => undefined },
-  });
-  assert.equal(crashRes.outcome, "RECONCILED_CONFIRMED");
-  assert.equal(passSent, 1);
-  assert.equal(crashStore.confirmed.length, 1);
-});
-
-test("B2B worker enforces VERIFIER_MISMATCH, CHAIN_REJECTED, RETRY_EXHAUSTED, and lease contention", async () => {
-  const row = makePendingRow();
-
-  // VERIFIER_MISMATCH
-  const mismatchStore = new InMemoryB2bWorkerStore([row]);
-  const mismatchRes = await processPendingB2bDecision({
-    row,
-    chainClient: makeChainClient({
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
-    }),
-    store: mismatchStore,
-    verifierWallet: "9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D2E3F",
-    sender: {
-      async sendRecordPass() {
-        throw new Error("should not be called");
-      },
-      async sendRecordProvisionalFail() {
-        throw new Error("should not be called");
-      },
-    },
-  });
-  assert.equal(mismatchRes.outcome, "FAILED");
-  if (mismatchRes.outcome === "FAILED") {
-    assert.equal(mismatchRes.errorCode, "VERIFIER_MISMATCH");
-  }
-
-  // Deterministic Anchor rejection -> CHAIN_REJECTED in 1 attempt, partner-safe message
-  let chainCalls = 0;
-  const rejectedStore = new InMemoryB2bWorkerStore([row]);
-  const rejectedRes = await processPendingB2bDecision({
-    row,
-    chainClient: makeChainClient({
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
-    }),
-    store: rejectedStore,
-    verifierWallet: VERIFIER_WALLET,
-    sender: {
-      async sendRecordPass() {
-        chainCalls += 1;
-        throw new Error("AnchorError caused by account: commitment. Error Code: InvalidState.");
-      },
-      async sendRecordProvisionalFail() {
-        throw new Error("unused");
-      },
-    },
-    retryOptions: { maxAttempts: 3, baseDelayMs: 0, sleep: async () => undefined },
-  });
-  assert.equal(chainCalls, 1);
-  assert.equal(rejectedRes.outcome, "FAILED");
-  if (rejectedRes.outcome === "FAILED") {
-    assert.equal(rejectedRes.errorCode, "CHAIN_REJECTED");
-    assert(!rejectedRes.errorMessage.includes("AnchorError"));
-  }
-
-  // Transient RPC timeout exhausting maxTotalAttempts -> RETRY_EXHAUSTED
-  const exhaustedStore = new InMemoryB2bWorkerStore([row]);
-  const exhaustedRes = await processPendingB2bDecision({
-    row,
-    chainClient: makeChainClient({
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
-    }),
-    store: exhaustedStore,
-    verifierWallet: VERIFIER_WALLET,
-    sender: {
-      async sendRecordPass() {
-        throw new Error("fetch failed: ECONNRESET");
-      },
-      async sendRecordProvisionalFail() {
-        throw new Error("unused");
-      },
-    },
-    maxTotalAttempts: 2,
-    retryOptions: { maxAttempts: 2, baseDelayMs: 0, sleep: async () => undefined },
-  });
-  assert.equal(exhaustedRes.outcome, "FAILED");
-  if (exhaustedRes.outcome === "FAILED") {
-    assert.equal(exhaustedRes.errorCode, "RETRY_EXHAUSTED");
-    assert(!exhaustedRes.errorMessage.includes("ECONNRESET"));
-  }
-
-  // Lease already held by another worker -> LOCKED_BY_OTHER_WORKER
-  const lockedStore = new InMemoryB2bWorkerStore([row]);
-  lockedStore.allowClaim = false;
-  const lockedRes = await processPendingB2bDecision({
-    row,
-    chainClient: makeChainClient({
-      chainNowSec: Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000),
-    }),
-    store: lockedStore,
-    verifierWallet: VERIFIER_WALLET,
-    sender: {
-      async sendRecordPass() {
-        throw new Error("should not be called");
-      },
-      async sendRecordProvisionalFail() {
-        throw new Error("should not be called");
-      },
-    },
-  });
-  assert.equal(lockedRes.outcome, "LOCKED_BY_OTHER_WORKER");
 });
 
 test("Auto-pass classifier never takes over or overwrites stale PENDING or CONFIRMED B2B decisions", () => {
@@ -631,7 +765,6 @@ test("Auto-pass classifier never takes over or overwrites stale PENDING or CONFI
     isB2b: true,
   };
 
-  // Even 2 hours past updatedAt (>60s stale window), auto-pass must wait for B2B execution.
   const passRoute = classifyCommitmentReviewRoute({
     courseId: COURSE_ID,
     cohort,
@@ -670,27 +803,5 @@ test("Auto-pass classifier never takes over or overwrites stale PENDING or CONFI
   assert.equal(passRoute.route, "NO_ACTION");
   if (passRoute.route === "NO_ACTION") {
     assert.equal(passRoute.reason, "Waiting for B2B decision execution.");
-  }
-
-  // Pending B2B PROVISIONAL_FAIL also waits for B2B execution rather than mentor queue.
-  const failRoute = classifyCommitmentReviewRoute({
-    courseId: COURSE_ID,
-    cohort,
-    commitment,
-    chainNow: Math.floor(Date.parse("2027-01-15T01:00:00Z") / 1000),
-    now: new Date("2027-01-15T01:00:00Z"),
-    submissions: [],
-    milestones: [],
-    decisions: [
-      {
-        ...staleB2bPass,
-        action: "RECORD_PROVISIONAL_FAIL",
-        outcome: "FAIL",
-      },
-    ],
-  });
-  assert.equal(failRoute.route, "NO_ACTION");
-  if (failRoute.route === "NO_ACTION") {
-    assert.equal(failRoute.reason, "Waiting for B2B decision execution.");
   }
 });

@@ -3,7 +3,6 @@ import type { Pool } from "pg";
 import type { B2bExecutionErrorCode } from "../b2b/attestation";
 import type { B2bDecisionAction } from "./b2b-verifier";
 import {
-  type ExistingSettlementJob,
   RetryExhaustedError,
   executeWithRetry,
   shouldAttemptJobNow,
@@ -16,7 +15,9 @@ if (typeof window !== "undefined") {
   );
 }
 
-export const DEFAULT_B2B_LEASE_SECONDS = 60;
+// Longer than worst-case 3 send retries + Solana confirmation waits so two workers
+// cannot overlap mid-send.
+export const DEFAULT_B2B_LEASE_SECONDS = 180;
 export const DEFAULT_B2B_MAX_TOTAL_ATTEMPTS = 5;
 
 export interface PendingB2bDecisionRow {
@@ -35,15 +36,22 @@ export interface PendingB2bDecisionRow {
   evaluatedAtSec: number;
   createdAt: Date;
   updatedAt: Date;
+  sendAttemptedAt: Date | null;
+  attemptCount: number;
+  lastAttemptAt: Date | null;
 }
 
 export interface B2bWorkerStore {
   listPendingDecisions(cohortAddresses?: readonly string[]): Promise<PendingB2bDecisionRow[]>;
-  getJob(commitmentAddress: string): Promise<ExistingSettlementJob | null>;
   claimPendingDecision(
     reviewDecisionId: string,
     leaseSeconds?: number,
   ): Promise<{ claimToken: string } | null>;
+  markSendAttempted(params: {
+    reviewDecisionId: string;
+    claimToken: string;
+    attemptedAt: Date;
+  }): Promise<void>;
   markConfirmed(params: {
     issuerId: string;
     decisionId: string;
@@ -64,9 +72,13 @@ export interface B2bWorkerStore {
     claimToken?: string;
   }): Promise<boolean>;
   recordRetryBackoff(params: {
+    issuerId: string;
+    decisionId: string;
+    reviewDecisionId: string;
     commitmentAddress: string;
     errorMessage: string;
     attempts: number;
+    claimToken?: string;
   }): Promise<void>;
 }
 
@@ -93,6 +105,9 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
       evaluated_at: Date | string;
       created_at: Date | string;
       updated_at: Date | string;
+      send_attempted_at: Date | string | null;
+      attempt_count: number;
+      last_attempt_at: Date | string | null;
     }>(
       hasFilter
         ? `
@@ -111,7 +126,10 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
             a.reason,
             a.evaluated_at,
             a.created_at,
-            COALESCE(rd.updated_at, rd.created_at) AS updated_at
+            COALESCE(rd.updated_at, rd.created_at) AS updated_at,
+            a.send_attempted_at,
+            a.attempt_count,
+            a.last_attempt_at
           FROM b2b_attestations AS a
           JOIN review_decisions AS rd ON rd.id = a.review_decision_id
           WHERE rd.tx_status = 'PENDING'
@@ -134,7 +152,10 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
             a.reason,
             a.evaluated_at,
             a.created_at,
-            COALESCE(rd.updated_at, rd.created_at) AS updated_at
+            COALESCE(rd.updated_at, rd.created_at) AS updated_at,
+            a.send_attempted_at,
+            a.attempt_count,
+            a.last_attempt_at
           FROM b2b_attestations AS a
           JOIN review_decisions AS rd ON rd.id = a.review_decision_id
           WHERE rd.tx_status = 'PENDING'
@@ -159,37 +180,18 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
       evaluatedAtSec: Math.floor(new Date(row.evaluated_at).getTime() / 1000),
       createdAt: new Date(row.created_at),
       updatedAt: new Date(row.updated_at),
+      sendAttemptedAt: row.send_attempted_at ? new Date(row.send_attempted_at) : null,
+      attemptCount: Number(row.attempt_count ?? 0),
+      lastAttemptAt: row.last_attempt_at ? new Date(row.last_attempt_at) : null,
     }));
-  }
-
-  async getJob(commitmentAddress: string): Promise<ExistingSettlementJob | null> {
-    const result = await this.pool.query<{
-      status: string;
-      attempts: number;
-      updated_at: Date | string;
-    }>(
-      `
-      SELECT status, attempts, updated_at
-      FROM settlement_jobs
-      WHERE commitment_address = $1 AND job_type = 'B2B_DECISION'
-      LIMIT 1
-      `,
-      [commitmentAddress],
-    );
-    const row = result.rows[0];
-    if (!row) return null;
-    return {
-      status: row.status,
-      attempts: Number(row.attempts),
-      updatedAt: new Date(row.updated_at),
-    };
   }
 
   async claimPendingDecision(
     reviewDecisionId: string,
     leaseSeconds: number = DEFAULT_B2B_LEASE_SECONDS,
   ): Promise<{ claimToken: string } | null> {
-    const staleSec = Math.max(0, Math.floor(leaseSeconds));
+    const leaseSec = Math.max(1, Math.floor(leaseSeconds));
+    const nextClaimToken = randomUUID();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -199,21 +201,17 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
 
       const claimed = await client.query<{ claim_token: string }>(
         `
-        UPDATE review_decisions
-        SET updated_at = clock_timestamp()
-        WHERE id = $1
-          AND tx_status = 'PENDING'
-          AND EXISTS (
-            SELECT 1 FROM b2b_attestations AS ba
-            WHERE ba.review_decision_id = review_decisions.id
-          )
-          AND (
-            updated_at <= created_at + INTERVAL '1 second'
-            OR updated_at <= clock_timestamp() - ($2::double precision * INTERVAL '1 second')
-          )
-        RETURNING updated_at::text AS claim_token
+        UPDATE b2b_attestations AS a
+        SET claim_token = $2::uuid,
+            claimed_until = clock_timestamp() + ($3::double precision * INTERVAL '1 second')
+        FROM review_decisions AS rd
+        WHERE a.review_decision_id = $1
+          AND rd.id = a.review_decision_id
+          AND rd.tx_status = 'PENDING'
+          AND (a.claimed_until IS NULL OR a.claimed_until <= clock_timestamp())
+        RETURNING a.claim_token::text AS claim_token
         `,
-        [reviewDecisionId, staleSec],
+        [reviewDecisionId, nextClaimToken, leaseSec],
       );
 
       await client.query("COMMIT");
@@ -225,6 +223,22 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
     } finally {
       client.release();
     }
+  }
+
+  async markSendAttempted(params: {
+    reviewDecisionId: string;
+    claimToken: string;
+    attemptedAt: Date;
+  }): Promise<void> {
+    await this.pool.query(
+      `
+      UPDATE b2b_attestations
+      SET send_attempted_at = COALESCE(send_attempted_at, $3::timestamptz)
+      WHERE review_decision_id = $1
+        AND claim_token = $2::uuid
+      `,
+      [params.reviewDecisionId, params.claimToken, params.attemptedAt.toISOString()],
+    );
   }
 
   async markConfirmed(params: {
@@ -255,16 +269,27 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
         [params.reviewDecisionId, params.txSignature],
       );
 
-      await client.query(
+      const attUpdated = await client.query<{ attempt_count: number }>(
         `
         UPDATE b2b_attestations
         SET confirmed_at = COALESCE(confirmed_at, $3::timestamptz),
             error_code = NULL,
-            error_message = NULL
+            error_message = NULL,
+            claim_token = NULL,
+            claimed_until = NULL,
+            attempt_count = attempt_count + $4,
+            last_attempt_at = clock_timestamp()
         WHERE issuer_id = $1 AND decision_id = $2
+        RETURNING attempt_count
         `,
-        [params.issuerId, params.decisionId, params.confirmedAt.toISOString()],
+        [
+          params.issuerId,
+          params.decisionId,
+          params.confirmedAt.toISOString(),
+          Math.max(1, params.attempts),
+        ],
       );
+      const totalAttempts = Number(attUpdated.rows[0]?.attempt_count ?? Math.max(1, params.attempts));
 
       await client.query(
         `
@@ -272,22 +297,12 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
         VALUES ($1, $2, 'B2B_DECISION', 'CONFIRMED', $3, $4, NULL, clock_timestamp())
         ON CONFLICT (commitment_address, job_type) DO UPDATE SET
           status = 'CONFIRMED',
-          attempts = settlement_jobs.attempts + $3,
+          attempts = EXCLUDED.attempts,
           tx_signature = COALESCE(EXCLUDED.tx_signature, settlement_jobs.tx_signature),
           last_error = NULL,
           updated_at = clock_timestamp()
-        WHERE settlement_jobs.status <> 'CONFIRMED'
-           OR (
-             settlement_jobs.tx_signature IS NULL
-             AND EXCLUDED.tx_signature IS NOT NULL
-           )
         `,
-        [
-          randomUUID(),
-          params.commitmentAddress,
-          Math.max(1, params.attempts),
-          params.txSignature,
-        ],
+        [randomUUID(), params.commitmentAddress, totalAttempts, params.txSignature],
       );
 
       await client.query("COMMIT");
@@ -315,13 +330,15 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
       await client.query("BEGIN");
       const updated = await client.query<{ id: string }>(
         `
-        UPDATE review_decisions
+        UPDATE review_decisions AS rd
         SET tx_status = 'FAILED',
             updated_at = clock_timestamp()
-        WHERE id = $1
-          AND tx_status = 'PENDING'
-          AND ($2::timestamptz IS NULL OR updated_at = $2::timestamptz)
-        RETURNING id
+        FROM b2b_attestations AS a
+        WHERE rd.id = $1
+          AND a.review_decision_id = rd.id
+          AND rd.tx_status = 'PENDING'
+          AND ($2::uuid IS NULL OR a.claim_token = $2::uuid)
+        RETURNING rd.id
         `,
         [params.reviewDecisionId, params.claimToken ?? null],
       );
@@ -331,16 +348,28 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
         return false;
       }
 
-      await client.query(
+      const attUpdated = await client.query<{ attempt_count: number }>(
         `
         UPDATE b2b_attestations
         SET confirmed_at = NULL,
             error_code = $3,
-            error_message = $4
+            error_message = $4,
+            claim_token = NULL,
+            claimed_until = NULL,
+            attempt_count = attempt_count + $5,
+            last_attempt_at = clock_timestamp()
         WHERE issuer_id = $1 AND decision_id = $2
+        RETURNING attempt_count
         `,
-        [params.issuerId, params.decisionId, params.errorCode, params.errorMessage],
+        [
+          params.issuerId,
+          params.decisionId,
+          params.errorCode,
+          params.errorMessage,
+          Math.max(1, params.attempts),
+        ],
       );
+      const totalAttempts = Number(attUpdated.rows[0]?.attempt_count ?? Math.max(1, params.attempts));
 
       await client.query(
         `
@@ -348,7 +377,7 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
         VALUES ($1, $2, 'B2B_DECISION', 'FAILED', $3, NULL, $4, clock_timestamp())
         ON CONFLICT (commitment_address, job_type) DO UPDATE SET
           status = 'FAILED',
-          attempts = settlement_jobs.attempts + $3,
+          attempts = EXCLUDED.attempts,
           last_error = EXCLUDED.last_error,
           updated_at = clock_timestamp()
         WHERE settlement_jobs.status <> 'CONFIRMED'
@@ -356,7 +385,7 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
         [
           randomUUID(),
           params.commitmentAddress,
-          Math.max(1, params.attempts),
+          totalAttempts,
           `${params.errorCode}: ${params.errorMessage}`,
         ],
       );
@@ -372,28 +401,68 @@ export class PostgresB2bWorkerStore implements B2bWorkerStore {
   }
 
   async recordRetryBackoff(params: {
+    issuerId: string;
+    decisionId: string;
+    reviewDecisionId: string;
     commitmentAddress: string;
     errorMessage: string;
     attempts: number;
+    claimToken?: string;
   }): Promise<void> {
-    await this.pool.query(
-      `
-      INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
-      VALUES ($1, $2, 'B2B_DECISION', 'FAILED', $3, NULL, $4, clock_timestamp())
-      ON CONFLICT (commitment_address, job_type) DO UPDATE SET
-        status = 'FAILED',
-        attempts = settlement_jobs.attempts + $3,
-        last_error = EXCLUDED.last_error,
-        updated_at = clock_timestamp()
-      WHERE settlement_jobs.status <> 'CONFIRMED'
-      `,
-      [
-        randomUUID(),
-        params.commitmentAddress,
-        Math.max(1, params.attempts),
-        params.errorMessage,
-      ],
-    );
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const attUpdated = await client.query<{ attempt_count: number }>(
+        `
+        UPDATE b2b_attestations
+        SET attempt_count = attempt_count + $3,
+            last_attempt_at = clock_timestamp(),
+            claim_token = NULL,
+            claimed_until = NULL
+        WHERE issuer_id = $1
+          AND decision_id = $2
+          AND ($4::uuid IS NULL OR claim_token = $4::uuid)
+        RETURNING attempt_count
+        `,
+        [
+          params.issuerId,
+          params.decisionId,
+          Math.max(1, params.attempts),
+          params.claimToken ?? null,
+        ],
+      );
+      const totalAttempts = Number(attUpdated.rows[0]?.attempt_count ?? Math.max(1, params.attempts));
+
+      await client.query(
+        `
+        UPDATE review_decisions
+        SET updated_at = clock_timestamp()
+        WHERE id = $1 AND tx_status = 'PENDING'
+        `,
+        [params.reviewDecisionId],
+      );
+
+      await client.query(
+        `
+        INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
+        VALUES ($1, $2, 'B2B_DECISION', 'FAILED', $3, NULL, $4, clock_timestamp())
+        ON CONFLICT (commitment_address, job_type) DO UPDATE SET
+          status = 'FAILED',
+          attempts = EXCLUDED.attempts,
+          last_error = EXCLUDED.last_error,
+          updated_at = clock_timestamp()
+        WHERE settlement_jobs.status <> 'CONFIRMED'
+        `,
+        [randomUUID(), params.commitmentAddress, totalAttempts, params.errorMessage],
+      );
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 
@@ -404,6 +473,7 @@ export type B2bExecutionResult =
   | { outcome: "BACKOFF"; reviewDecisionId: string }
   | { outcome: "LOCKED_BY_OTHER_WORKER"; reviewDecisionId: string }
   | { outcome: "NO_VERIFIER_CONFIGURED"; reviewDecisionId: string }
+  | { outcome: "VERIFIER_MISMATCH_SKIPPED"; reviewDecisionId: string }
   | { outcome: "RPC_UNAVAILABLE"; reviewDecisionId: string }
   | { outcome: "RETRY_SCHEDULED"; reviewDecisionId: string; attempts: number }
   | {
@@ -425,15 +495,7 @@ export interface B2bChainDecisionSender {
   }): Promise<string>;
 }
 
-class DeterministicChainRejectionError extends Error {
-  constructor(message: string, cause?: unknown) {
-    super(message, { cause });
-    this.name = "DeterministicChainRejectionError";
-  }
-}
-
 export function isDeterministicChainRejection(error: unknown): boolean {
-  if (error instanceof DeterministicChainRejectionError) return true;
   const text =
     error instanceof Error
       ? `${error.name} ${error.message}`
@@ -464,10 +526,44 @@ function chainAlreadyReflectsDecision(
   );
 }
 
+async function tryReconcileAfterSend(params: {
+  row: PendingB2bDecisionRow;
+  chainClient: ChainClient;
+  store: B2bWorkerStore;
+  attempts: number;
+}): Promise<boolean> {
+  try {
+    const refreshed = await params.chainClient.getPermitAndCommitment(
+      params.row.cohortAddress,
+      params.row.learnerWallet,
+    );
+    if (!chainAlreadyReflectsDecision(params.row.action, refreshed.commitment)) {
+      return false;
+    }
+    const confirmedAt =
+      refreshed.commitment?.finalizedAt !== null &&
+      refreshed.commitment?.finalizedAt !== undefined
+        ? new Date(refreshed.commitment.finalizedAt * 1000)
+        : new Date();
+    await params.store.markConfirmed({
+      issuerId: params.row.issuerId,
+      decisionId: params.row.decisionId,
+      reviewDecisionId: params.row.reviewDecisionId,
+      commitmentAddress: params.row.commitmentAddress,
+      txSignature: null,
+      confirmedAt,
+      attempts: params.attempts,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Executes a single pending B2B verifier decision against Solana while enforcing
- * program window rules, lease isolation, crash-recovery reconciliation, and
- * partner-safe error codes.
+ * program window rules, dedicated lease isolation, per-decision retry budgets,
+ * send-owned crash-recovery reconciliation, and partner-safe error codes.
  */
 export async function processPendingB2bDecision(params: {
   row: PendingB2bDecisionRow;
@@ -492,9 +588,16 @@ export async function processPendingB2bDecision(params: {
     params.maxTotalAttempts ?? DEFAULT_B2B_MAX_TOTAL_ATTEMPTS,
   );
 
-  const priorJob = await store.getJob(row.commitmentAddress);
-  if (!shouldAttemptJobNow(priorJob, cycleNow)) {
-    return { outcome: "BACKOFF", reviewDecisionId: row.reviewDecisionId };
+  // Per-decision backoff check (never shared across distinct decisions on a commitment).
+  if (row.attemptCount > 0 && row.lastAttemptAt !== null) {
+    const decisionJob = {
+      status: "FAILED",
+      attempts: row.attemptCount,
+      updatedAt: row.lastAttemptAt,
+    };
+    if (!shouldAttemptJobNow(decisionJob, cycleNow)) {
+      return { outcome: "BACKOFF", reviewDecisionId: row.reviewDecisionId };
+    }
   }
 
   let cohort: OnChainCohortState | null;
@@ -513,8 +616,8 @@ export async function processPendingB2bDecision(params: {
     return { outcome: "RPC_UNAVAILABLE", reviewDecisionId: row.reviewDecisionId };
   }
 
-  // 1. Crash recovery: if chain already shows the expected decision, reconcile without resending.
-  if (chainAlreadyReflectsDecision(row.action, commitment)) {
+  // 1. Crash recovery: only reconcile rows that this worker previously attempted to send.
+  if (row.sendAttemptedAt !== null && chainAlreadyReflectsDecision(row.action, commitment)) {
     const confirmedAt =
       commitment?.finalizedAt !== null && commitment?.finalizedAt !== undefined
         ? new Date(commitment.finalizedAt * 1000)
@@ -532,7 +635,12 @@ export async function processPendingB2bDecision(params: {
   }
 
   // 2. Commitment missing or no longer ACTIVE -> terminal COMMITMENT_NOT_ACTIVE.
-  if (!cohort || !commitment || commitment.address !== row.commitmentAddress || commitment.state !== "ACTIVE") {
+  if (
+    !cohort ||
+    !commitment ||
+    commitment.address !== row.commitmentAddress ||
+    commitment.state !== "ACTIVE"
+  ) {
     const errorMessage =
       "Commitment is no longer active on-chain and cannot accept a verifier decision.";
     await store.markFailed({
@@ -579,30 +687,15 @@ export async function processPendingB2bDecision(params: {
   }
 
   // 5. Require configured verifier signer matching policy.verifier.
+  //    If this worker holds a different cohort's verifier key, leave PENDING for the right worker.
   if (!params.verifierWallet || !params.sender) {
     return { outcome: "NO_VERIFIER_CONFIGURED", reviewDecisionId: row.reviewDecisionId };
   }
   if (params.verifierWallet !== cohort.verifier) {
-    const errorMessage =
-      "Configured worker verifier signer does not match the cohort policy verifier.";
-    await store.markFailed({
-      issuerId: row.issuerId,
-      decisionId: row.decisionId,
-      reviewDecisionId: row.reviewDecisionId,
-      commitmentAddress: row.commitmentAddress,
-      errorCode: "VERIFIER_MISMATCH",
-      errorMessage,
-      attempts: 1,
-    });
-    return {
-      outcome: "FAILED",
-      reviewDecisionId: row.reviewDecisionId,
-      errorCode: "VERIFIER_MISMATCH",
-      errorMessage,
-    };
+    return { outcome: "VERIFIER_MISMATCH_SKIPPED", reviewDecisionId: row.reviewDecisionId };
   }
 
-  // 6. Claim lease atomically so concurrent workers never double-send.
+  // 6. Claim dedicated lease atomically so concurrent workers never overlap mid-send.
   const claim = await store.claimPendingDecision(row.reviewDecisionId, params.leaseSeconds);
   if (!claim) {
     return { outcome: "LOCKED_BY_OTHER_WORKER", reviewDecisionId: row.reviewDecisionId };
@@ -612,38 +705,55 @@ export async function processPendingB2bDecision(params: {
   const activeCommitment = commitment;
   const activeSender = params.sender;
 
+  // Record send ownership before transmitting so crash recovery can distinguish our tx
+  // from an unrelated operator decision.
+  await store.markSendAttempted({
+    reviewDecisionId: row.reviewDecisionId,
+    claimToken: claim.claimToken,
+    attemptedAt: new Date(),
+  });
+
   try {
     const { value: txOutcome, attempts } = await executeWithRetry<
       | { kind: "OK"; txSignature: string }
       | { kind: "DETERMINISTIC_ERROR"; error: unknown }
-    >(async () => {
-      try {
-        const txSignature =
-          row.action === "RECORD_PASS"
-            ? await activeSender.sendRecordPass({
-                cohort: activeCohort,
-                commitment: activeCommitment,
-                evaluatedAtSec: row.evaluatedAtSec,
-              })
-            : await activeSender.sendRecordProvisionalFail({
-                cohort: activeCohort,
-                commitment: activeCommitment,
-              });
-        return { kind: "OK", txSignature };
-      } catch (error) {
-        if (isDeterministicChainRejection(error)) {
-          return { kind: "DETERMINISTIC_ERROR", error };
+    >(
+      async () => {
+        try {
+          const txSignature =
+            row.action === "RECORD_PASS"
+              ? await activeSender.sendRecordPass({
+                  cohort: activeCohort,
+                  commitment: activeCommitment,
+                  evaluatedAtSec: row.evaluatedAtSec,
+                })
+              : await activeSender.sendRecordProvisionalFail({
+                  cohort: activeCohort,
+                  commitment: activeCommitment,
+                });
+          return { kind: "OK", txSignature };
+        } catch (error) {
+          if (isDeterministicChainRejection(error)) {
+            return { kind: "DETERMINISTIC_ERROR", error };
+          }
+          throw error;
         }
-        throw error;
-      }
-    }, {
-      maxAttempts: params.retryOptions?.maxAttempts ?? 3,
-      baseDelayMs: params.retryOptions?.baseDelayMs,
-      maxDelayMs: params.retryOptions?.maxDelayMs,
-      sleep: params.retryOptions?.sleep,
-    });
+      },
+      {
+        maxAttempts: params.retryOptions?.maxAttempts ?? 3,
+        baseDelayMs: params.retryOptions?.baseDelayMs,
+        maxDelayMs: params.retryOptions?.maxDelayMs,
+        sleep: params.retryOptions?.sleep,
+      },
+    );
 
     if (txOutcome.kind === "DETERMINISTIC_ERROR") {
+      // Re-read chain before marking CHAIN_REJECTED: an earlier attempt may have landed
+      // before timing out, causing the retry to be rejected as no longer ACTIVE.
+      if (await tryReconcileAfterSend({ row, chainClient, store, attempts })) {
+        return { outcome: "RECONCILED_CONFIRMED", reviewDecisionId: row.reviewDecisionId };
+      }
+
       const errorMessage = "On-chain verifier instruction was rejected by the Lock-In program.";
       await store.markFailed({
         issuerId: row.issuerId,
@@ -680,35 +790,14 @@ export async function processPendingB2bDecision(params: {
       attempts,
     };
   } catch (error) {
+    const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
+
     // Re-read chain once in case the transaction landed right before a timeout.
-    try {
-      const refreshed = await chainClient.getPermitAndCommitment(
-        row.cohortAddress,
-        row.learnerWallet,
-      );
-      if (chainAlreadyReflectsDecision(row.action, refreshed.commitment)) {
-        const confirmedAt =
-          refreshed.commitment?.finalizedAt !== null &&
-          refreshed.commitment?.finalizedAt !== undefined
-            ? new Date(refreshed.commitment.finalizedAt * 1000)
-            : new Date();
-        await store.markConfirmed({
-          issuerId: row.issuerId,
-          decisionId: row.decisionId,
-          reviewDecisionId: row.reviewDecisionId,
-          commitmentAddress: row.commitmentAddress,
-          txSignature: null,
-          confirmedAt,
-          attempts: 1,
-        });
-        return { outcome: "RECONCILED_CONFIRMED", reviewDecisionId: row.reviewDecisionId };
-      }
-    } catch {
-      // Fall through to error handling below.
+    if (await tryReconcileAfterSend({ row, chainClient, store, attempts })) {
+      return { outcome: "RECONCILED_CONFIRMED", reviewDecisionId: row.reviewDecisionId };
     }
 
-    const attempts = error instanceof RetryExhaustedError ? error.attempts : 1;
-    const totalAttempts = (priorJob?.attempts ?? 0) + attempts;
+    const totalAttempts = row.attemptCount + attempts;
     if (totalAttempts >= maxTotalAttempts) {
       const errorMessage =
         "Verifier transaction could not be confirmed after maximum retry attempts.";
@@ -731,9 +820,13 @@ export async function processPendingB2bDecision(params: {
     }
 
     await store.recordRetryBackoff({
+      issuerId: row.issuerId,
+      decisionId: row.decisionId,
+      reviewDecisionId: row.reviewDecisionId,
       commitmentAddress: row.commitmentAddress,
       errorMessage: "Transient RPC failure while submitting verifier transaction.",
       attempts,
+      claimToken: claim.claimToken,
     });
     return {
       outcome: "RETRY_SCHEDULED",
