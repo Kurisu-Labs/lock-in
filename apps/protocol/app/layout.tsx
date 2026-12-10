@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Archivo, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
+import lockInSymbol from "../../../design-system/assets/lock-in-symbol-1x1.png";
 import { SiteFooter } from "./_components/site-footer";
 import { SiteHeader } from "./_components/site-header";
 import "./globals.css";
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
   },
   description:
     "Escrowed study commitments on Solana that settle by the rules an organizer publishes before learners join.",
+  icons: { icon: { url: lockInSymbol.src, type: "image/png" } },
 };
 
 // Pre-paint theme selection prevents a light flash when dark mode is stored or preferred.

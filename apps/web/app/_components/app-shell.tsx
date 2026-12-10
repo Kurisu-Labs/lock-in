@@ -1,9 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import lockInLogo from "../../../../design-system/assets/lock-in-logo.png";
 import {
   formatDurationFriendly,
   formatSlashPercent,
@@ -94,9 +96,7 @@ function SiteHeader({ onOpenMenu, menuOpen }: { onOpenMenu: () => void; menuOpen
     <header className="site-header">
       <div className="header-inner">
         <Link href="/" className="brand-link" aria-label="Lock-In home">
-          <span className="brand-wordmark" aria-hidden="true">
-            LOCK-IN
-          </span>
+          <Image src={lockInLogo} className="brand-logo" alt="" sizes="144px" loading="eager" />
         </Link>
 
         <div className="header-actions">

@@ -257,12 +257,15 @@ svg {
   color: var(--ink);
 }
 
-.brand-wordmark {
-  white-space: nowrap;
-  font-size: 1.125rem;
-  font-weight: 800;
-  font-stretch: 118%;
-  letter-spacing: 0.02em;
+.brand-logo {
+  display: block;
+  width: clamp(112px, 30vw, 144px);
+  height: auto;
+  margin-inline-start: -9px;
+}
+
+:root[data-theme="dark"] .brand-logo {
+  filter: brightness(0) invert(1);
 }
 
 .nav-link {
