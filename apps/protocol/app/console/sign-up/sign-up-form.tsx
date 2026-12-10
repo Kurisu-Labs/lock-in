@@ -177,9 +177,6 @@ export function SignUpForm() {
           <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy}>
             {busy ? "Submitting request…" : "Submit partner request"}
           </button>
-          <Link href="/console/sign-in" className="btn btn-secondary">
-            Sign in
-          </Link>
         </div>
       </form>
 

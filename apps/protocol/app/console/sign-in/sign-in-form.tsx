@@ -119,9 +119,6 @@ export function SignInForm() {
           <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
-          <Link href="/console/sign-up" className="btn btn-secondary">
-            Sign up
-          </Link>
         </div>
       </form>
 
@@ -130,7 +127,7 @@ export function SignInForm() {
       </div>
 
       <p className="meta">
-        New to Lock-In? Register your organization to request partner access. See{" "}
+        New organization? <Link href="/console/sign-up">Request partner access</Link>. See{" "}
         <Link href="/docs#quickstart">the integration guide</Link> for how signed results are sent.
       </p>
     </div>
