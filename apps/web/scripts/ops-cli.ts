@@ -127,6 +127,8 @@ Commands:
       const chainNow = await chain.getChainUnixTime();
       const wallets = filterWallet
         ? [filterWallet]
+        : cohort.openCourse
+          ? await chain.listOpenCourseLearnerWallets(cohort.cohortAddress)
         : (
             await pool.query<{ wallet: string }>(
               `
@@ -591,13 +593,15 @@ Commands:
     }
 
     if (command === "reconcile") {
-      const invites = await pool.query<{ wallet: string }>(
+      const wallets = cohort.openCourse
+        ? await chain.listOpenCourseLearnerWallets(cohort.cohortAddress)
+        : (await pool.query<{ wallet: string }>(
         "SELECT wallet FROM invitations WHERE cohort_id = $1",
         [cohort.cohortId],
-      );
+      )).rows.map(({ wallet }) => wallet);
       const commitments: OnChainCommitment[] = [];
-      for (const row of invites.rows) {
-        const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, row.wallet);
+      for (const wallet of wallets) {
+        const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
         if (commitment) commitments.push(commitment);
       }
       const summary = reconcileCohortCommitments(commitments);

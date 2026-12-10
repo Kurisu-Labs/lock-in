@@ -6,8 +6,8 @@ use anchor_spl::{
 
 use crate::{
     program::LockIn, BonusClaim, CohortBonusPool, CohortConfigV2, CohortEnrollment, CohortPolicyV2,
-    Commitment, CommitmentExtension, EnrollmentPermit, LockInError, ProtocolConfig,
-    SelfPacedSchedule,
+    Commitment, CommitmentExtension, EnrollmentPermit, FixedRewardPool, FixedRewardReceipt,
+    LockInError, ProtocolConfig, SelfPacedSchedule,
 };
 
 #[derive(Accounts)]
@@ -86,6 +86,37 @@ pub struct InitializeSelfPacedCohortV2<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(config: CohortConfigV2)]
+pub struct InitializeOpenCourseV2<'info> {
+    #[account(mut)]
+    pub operator: Signer<'info>,
+    #[account(seeds = [b"protocol_config"], bump)]
+    pub protocol_config: Account<'info, ProtocolConfig>,
+    pub mint: Account<'info, Mint>,
+    #[account(init, payer = operator, space = 8 + CohortPolicyV2::INIT_SPACE,
+        seeds = [b"cohort_open_v2", operator.key().as_ref(), config.cohort_id.as_ref()], bump)]
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(init, payer = operator, space = 8 + CohortEnrollment::INIT_SPACE,
+        seeds = [b"enrollment", policy.key().as_ref()], bump)]
+    pub enrollment: Account<'info, CohortEnrollment>,
+    #[account(init, payer = operator, space = 8 + CohortBonusPool::INIT_SPACE,
+        seeds = [b"bonus_pool", policy.key().as_ref()], bump)]
+    pub bonus_pool: Account<'info, CohortBonusPool>,
+    #[account(init_if_needed, payer = operator, associated_token::mint = mint,
+        associated_token::authority = bonus_pool, associated_token::token_program = token_program)]
+    pub bonus_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+    #[account(init, payer = operator, space = 8 + SelfPacedSchedule::INIT_SPACE,
+        seeds = [b"self_paced_schedule", policy.key().as_ref()], bump)]
+    pub schedule: Account<'info, SelfPacedSchedule>,
+    #[account(init, payer = operator, space = 8 + FixedRewardPool::INIT_SPACE,
+        seeds = [b"fixed_reward_pool", policy.key().as_ref()], bump)]
+    pub reward_pool: Account<'info, FixedRewardPool>,
+}
+
+#[derive(Accounts)]
 #[instruction(learner: Pubkey)]
 pub struct GrantPermitV2<'info> {
     #[account(mut)]
@@ -144,6 +175,39 @@ pub struct OpenSelfPacedCommitmentV2<'info> {
     pub system_program: Program<'info, System>,
     #[account(seeds = [b"self_paced_schedule", policy.key().as_ref()], bump, has_one = policy)]
     pub schedule: Account<'info, SelfPacedSchedule>,
+}
+
+#[derive(Accounts)]
+pub struct OpenCourseCommitmentV2<'info> {
+    #[account(mut)]
+    pub learner: Signer<'info>,
+    #[account(seeds = [b"cohort_open_v2", policy.operator.as_ref(), policy.config.cohort_id.as_ref()], bump)]
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(mut, seeds = [b"enrollment", policy.key().as_ref()], bump)]
+    pub enrollment: Account<'info, CohortEnrollment>,
+    #[account(address = policy.mint @ LockInError::WrongMint)]
+    pub mint: Account<'info, Mint>,
+    #[account(mut, token::mint = mint, token::authority = learner)]
+    pub learner_token: Account<'info, TokenAccount>,
+    #[account(init, payer = learner, space = 8 + Commitment::INIT_SPACE,
+        seeds = [b"commitment", policy.key().as_ref(), learner.key().as_ref()], bump)]
+    pub commitment: Account<'info, Commitment>,
+    #[account(init, payer = learner, seeds = [b"vault", commitment.key().as_ref()], bump,
+        token::mint = mint, token::authority = commitment)]
+    pub vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+    #[account(seeds = [b"self_paced_schedule", policy.key().as_ref()], bump, has_one = policy)]
+    pub schedule: Account<'info, SelfPacedSchedule>,
+    #[account(seeds = [b"bonus_pool", policy.key().as_ref()], bump, has_one = policy)]
+    pub bonus_pool: Account<'info, CohortBonusPool>,
+    #[account(associated_token::mint = mint, associated_token::authority = bonus_pool)]
+    pub bonus_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"fixed_reward_pool", policy.key().as_ref()], bump, has_one = policy)]
+    pub reward_pool: Account<'info, FixedRewardPool>,
+    #[account(init, payer = learner, space = 8 + FixedRewardReceipt::INIT_SPACE,
+        seeds = [b"fixed_reward_receipt", commitment.key().as_ref()], bump)]
+    pub reward_receipt: Account<'info, FixedRewardReceipt>,
 }
 
 #[derive(Accounts)]
@@ -245,6 +309,31 @@ pub struct SettleCommitmentV2<'info> {
     pub bonus_pool: Account<'info, CohortBonusPool>,
     #[account(mut, associated_token::mint = mint, associated_token::authority = bonus_pool)]
     pub bonus_vault: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct SettleFixedRewardV2<'info> {
+    #[account(seeds = [b"cohort_open_v2", policy.operator.as_ref(), policy.config.cohort_id.as_ref()], bump)]
+    pub policy: Account<'info, CohortPolicyV2>,
+    #[account(has_one = policy, has_one = learner,
+        seeds = [b"commitment", policy.key().as_ref(), learner.key().as_ref()], bump)]
+    pub commitment: Account<'info, Commitment>,
+    #[account(seeds = [b"bonus_pool", policy.key().as_ref()], bump, has_one = policy)]
+    pub bonus_pool: Account<'info, CohortBonusPool>,
+    #[account(mut, associated_token::mint = mint, associated_token::authority = bonus_pool)]
+    pub bonus_vault: Account<'info, TokenAccount>,
+    #[account(mut, seeds = [b"fixed_reward_pool", policy.key().as_ref()], bump, has_one = policy)]
+    pub reward_pool: Account<'info, FixedRewardPool>,
+    #[account(mut, seeds = [b"fixed_reward_receipt", commitment.key().as_ref()], bump,
+        has_one = commitment)]
+    pub reward_receipt: Account<'info, FixedRewardReceipt>,
+    #[account(address = policy.mint @ LockInError::WrongMint)]
+    pub mint: Account<'info, Mint>,
+    /// CHECK: The commitment binds the wallet, and learner_token must be its ATA.
+    pub learner: UncheckedAccount<'info>,
+    #[account(mut, associated_token::mint = mint, associated_token::authority = learner)]
+    pub learner_token: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
 }
 

@@ -312,8 +312,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!isSignedIn ? (
           <div className="stack-md">
             <p className="prose">
-              Sign in with Phantom to check your class invite, lock your deposit, and track your
-              progress.
+              {course?.cohort.openCourse
+                ? "Sign in with Phantom to start the course or track your progress."
+                : "Sign in with Phantom to check your class invite, lock your deposit, and track your progress."}
             </p>
             {actionError && (
               <div className="callout-danger" role="alert">

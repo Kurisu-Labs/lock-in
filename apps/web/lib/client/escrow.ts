@@ -31,6 +31,13 @@ function getIdlDiscriminator(instructionName: string): Uint8Array {
   return Uint8Array.from(ix.discriminator);
 }
 
+function deriveFixedRewardAccounts(programId: PublicKey, policy: PublicKey, commitment: PublicKey) {
+  return {
+    pool: PublicKey.findProgramAddressSync([seedBytes("fixed_reward_pool"), policy.toBytes()], programId)[0],
+    receipt: PublicKey.findProgramAddressSync([seedBytes("fixed_reward_receipt"), commitment.toBytes()], programId)[0],
+  };
+}
+
 export function isV2Cohort(cohort: Cohort): boolean {
   return cohort.policyVersion === "v2" || Boolean(cohort.bonusPool);
 }
@@ -138,8 +145,19 @@ export async function buildOpenCommitmentTransaction(
 
   const schedule = cohort.selfPaced ? deriveSelfPacedSchedule(pdas.programId, pdas.policy) : null;
   const hybrid = cohort.hybrid ? deriveHybridClientAccounts(pdas.programId, pdas.policy, pdas.commitment) : null;
-  if (schedule && hybrid) throw new Error("Choose a single class mode.");
-  const modeAccounts = hybrid
+  const reward = cohort.openCourse
+    ? deriveFixedRewardAccounts(pdas.programId, pdas.policy, pdas.commitment)
+    : null;
+  if ((schedule && hybrid) || (reward && !schedule)) throw new Error("Invalid class policy.");
+  const modeAccounts = reward && schedule
+    ? [
+        { pubkey: schedule, isSigner: false, isWritable: false },
+        { pubkey: pdas.bonusPool, isSigner: false, isWritable: false },
+        { pubkey: pdas.bonusVault, isSigner: false, isWritable: false },
+        { pubkey: reward.pool, isSigner: false, isWritable: true },
+        { pubkey: reward.receipt, isSigner: false, isWritable: true },
+      ]
+    : hybrid
     ? [
         { pubkey: hybrid.offer, isSigner: false, isWritable: false },
         { pubkey: hybrid.purchaseVault, isSigner: false, isWritable: true },
@@ -149,6 +167,7 @@ export async function buildOpenCommitmentTransaction(
   let instructionName = isV2Cohort(cohort) ? "open_commitment_v2" : "open_commitment";
   if (schedule) instructionName = "open_self_paced_commitment_v2";
   if (hybrid) instructionName = "open_hybrid_commitment_v2";
+  if (reward) instructionName = "open_course_commitment_v2";
 
   const instruction = new TransactionInstruction({
     programId: pdas.programId,
@@ -156,7 +175,7 @@ export async function buildOpenCommitmentTransaction(
       { pubkey: learner, isSigner: true, isWritable: true },
       { pubkey: pdas.policy, isSigner: false, isWritable: false },
       { pubkey: pdas.enrollment, isSigner: false, isWritable: true },
-      { pubkey: pdas.permit, isSigner: false, isWritable: false },
+      ...(reward ? [] : [{ pubkey: pdas.permit, isSigner: false, isWritable: false }]),
       { pubkey: pdas.mint, isSigner: false, isWritable: false },
       { pubkey: pdas.learnerToken, isSigner: false, isWritable: true },
       { pubkey: pdas.commitment, isSigner: false, isWritable: true },
@@ -402,6 +421,9 @@ export function buildSettleCommitmentTransaction(
     if (cohort.hybrid) {
       tx.add(...buildHybridPaymentSettlementTransaction(cohort, learnerAddress, payerAddress, false).instructions);
     }
+    if (cohort.openCourse) {
+      tx.add(...buildFixedRewardSettlementTransaction(cohort, learnerAddress, payerAddress, false).instructions);
+    }
     return tx;
   }
 
@@ -439,6 +461,50 @@ export function buildSettleCommitmentTransaction(
   );
 
   return tx;
+}
+
+export function buildFixedRewardSettlementTransaction(
+  cohort: Pick<Cohort, "programId" | "cohortAddress" | "testMint">,
+  learnerAddress: string,
+  payerAddress: string,
+  ensureLearnerToken = true,
+): Transaction {
+  const programId = new PublicKey(cohort.programId);
+  const policy = new PublicKey(cohort.cohortAddress);
+  const mint = new PublicKey(cohort.testMint);
+  const learner = new PublicKey(learnerAddress);
+  const payer = new PublicKey(payerAddress);
+  const [commitment] = PublicKey.findProgramAddressSync(
+    [seedBytes("commitment"), policy.toBytes(), learner.toBytes()],
+    programId,
+  );
+  const [bonusPool] = PublicKey.findProgramAddressSync(
+    [seedBytes("bonus_pool"), policy.toBytes()],
+    programId,
+  );
+  const bonusVault = getAssociatedTokenAddressSync(mint, bonusPool, true);
+  const learnerToken = getAssociatedTokenAddressSync(mint, learner);
+  const reward = deriveFixedRewardAccounts(programId, policy, commitment);
+  const tx = new Transaction();
+  if (ensureLearnerToken) {
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, learnerToken, learner, mint));
+  }
+  return tx.add(new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: policy, isSigner: false, isWritable: false },
+      { pubkey: commitment, isSigner: false, isWritable: false },
+      { pubkey: bonusPool, isSigner: false, isWritable: false },
+      { pubkey: bonusVault, isSigner: false, isWritable: true },
+      { pubkey: reward.pool, isSigner: false, isWritable: true },
+      { pubkey: reward.receipt, isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: learner, isSigner: false, isWritable: false },
+      { pubkey: learnerToken, isSigner: false, isWritable: true },
+      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+    ],
+    data: Buffer.from(getIdlDiscriminator("settle_fixed_reward_v2")),
+  }));
 }
 
 export function buildFinalizeBonusPoolTransaction(

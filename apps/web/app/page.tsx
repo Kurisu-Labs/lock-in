@@ -27,8 +27,9 @@ export default function HomePage() {
             </h1>
 
             <p className="prose">
-              Put down a refundable deposit when you start a course. Finish your lessons before the
-              deadline and get every cent back.
+              {cohort.openCourse
+                ? "Start when you are ready. Pass before your deadline to get your deposit and a fixed bonus."
+                : "Put down a refundable deposit when you start a course. Finish your lessons before the deadline and get every cent back."}
             </p>
 
             <div className="action-row">

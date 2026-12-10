@@ -348,7 +348,7 @@ export interface components {
              * @enum {unknown}
              */
             policyVersion?: "v1" | "v2";
-            /** @description On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts. */
+            /** @description On-chain v2 cohort bonus pool summary. Omitted for open courses and null or omitted for v1 cohorts. */
             bonusPool?: components["schemas"]["CohortBonusPoolSummary"] | null;
             /** @description Schedule for a self-paced v2 cohort. Omitted for fixed-deadline cohorts. */
             selfPaced?: {
@@ -356,6 +356,13 @@ export interface components {
                 courseDurationSeconds: number;
                 /** @description Time added to the learner's cutoff if the extension is used. */
                 extensionSeconds: number;
+            };
+            /** @description Fixed reward terms for an open self-paced course. */
+            openCourse?: {
+                /** @description Test USDC bonus reserved at lock and paid on PASS, rounded down to one tenth of principal in atomic units. */
+                bonus: components["schemas"]["Amount"];
+                /** @description Whether the reward pool currently has enough unreserved Test USDC for another lock. */
+                canReserveBonus: boolean;
             };
             /** @description Test USDC terms for a hybrid devnet cohort. The price is held until settlement and paid to the creator on PASS or FAIL, or returned to the learner on CANCELLED. Cashback is paid to the learner on PASS and returned to the sponsor otherwise. */
             hybrid?: {
@@ -403,7 +410,7 @@ export interface components {
         };
         MyCommitment: {
             wallet: components["schemas"]["PublicKey"];
-            /** @description True when permit, policy, cap, timing and current enrollment permit a new lock. */
+            /** @description Whether the wallet can create a new commitment under the current policy. Open courses require an available reward and do not require a permit or an enrollment window. */
             canEnroll: boolean;
             commitment: components["schemas"]["Commitment"] | null;
         };
@@ -426,8 +433,14 @@ export interface components {
             /** @description Learner-facing decision reason if published. Null when none is available. */
             reason: string | null;
             submissionStatus: components["schemas"]["SubmissionStatus"];
-            /** @description On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts. */
+            /** @description On-chain bonus pool eligibility and claim state for legacy v2 cohorts. Omitted for open courses and null or omitted for v1 cohorts. */
             bonus?: components["schemas"]["CommitmentBonus"] | null;
+            /** @description Test USDC reward for an open-course commitment. The reward stays reserved until reward settlement, when PASS pays it and FAIL or CANCELLED releases it. */
+            fixedReward?: {
+                amount: components["schemas"]["Amount"];
+                /** @enum {unknown} */
+                status: "RESERVED" | "PAID" | "RELEASED";
+            };
             /** @description One-time extension status for self-paced commitments. */
             extension?: {
                 /** @description Whether the active learner may extend before the current cutoff. */

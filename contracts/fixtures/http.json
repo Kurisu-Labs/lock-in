@@ -1767,5 +1767,131 @@
         }
       }
     }
+  },
+  "courseOpen": {
+    "operationId": "getCourse",
+    "response": {
+      "status": 200,
+      "body": {
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "title": "Solana Foundations",
+        "description": "Practice reading Solana accounts and tracing a transaction.",
+        "rubricVersion": "solana-foundations-v1",
+        "courseUrl": "/courses/solana-foundations",
+        "cohort": {
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "cluster": "devnet",
+          "programId": "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM",
+          "cohortAddress": "4eZkuKeasCpwzd78sgDxtAr3PEbuWMhq4tiywrmcbATq",
+          "testMint": "2qs6HjDex23LnHNu3p6nzEwLiRffGKteaLvUedyGtFDC",
+          "decimals": 6,
+          "slashDestination": "834ex1R2K1ukQYjGU5vWqM7i6A37k9NZorM3WHdiWoM9",
+          "enrollmentOpensAt": "2027-01-01T00:00:00Z",
+          "enrollmentClosesAt": "2027-01-02T00:00:00Z",
+          "courseDeadlineAt": "2027-01-17T00:00:00Z",
+          "reviewSeconds": 172800,
+          "appealSeconds": 259200,
+          "appealReviewSeconds": 259200,
+          "enrollmentPaused": false,
+          "openingPreview": {
+            "principal": "20000000",
+            "passRefund": "20000000",
+            "failRefund": "10000000",
+            "failSlash": "10000000"
+          },
+          "slashBps": 5000,
+          "maxAttempts": 2,
+          "policyVersion": "v2",
+          "selfPaced": {
+            "courseDurationSeconds": 1209600,
+            "extensionSeconds": 86400
+          },
+          "openCourse": {
+            "bonus": "2000000",
+            "canReserveBonus": true
+          }
+        }
+      }
+    }
+  },
+  "openCourseRewardReserved": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "xCK7WvTZS1VSFHzJ9wbVV2T3d3rRiT9fqzfxBaD44LR",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "ACTIVE",
+          "outcome": null,
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T12:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T12:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": null,
+          "settledAt": null,
+          "funds": null,
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 0,
+            "canSubmit": true
+          },
+          "extension": {
+            "canExtend": true,
+            "usedAt": null
+          },
+          "fixedReward": {
+            "amount": "2000000",
+            "status": "RESERVED"
+          }
+        }
+      }
+    }
+  },
+  "openCourseRewardPaid": {
+    "operationId": "getMyCommitment",
+    "response": {
+      "status": 200,
+      "body": {
+        "wallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "canEnroll": false,
+        "commitment": {
+          "address": "xCK7WvTZS1VSFHzJ9wbVV2T3d3rRiT9fqzfxBaD44LR",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "lockedAt": "2027-01-01T12:00:00Z",
+          "cutoffAt": "2027-01-15T12:00:00Z",
+          "withdrawnAt": null,
+          "reviewDueAt": "2027-01-17T12:00:00Z",
+          "appealClosesAt": null,
+          "appealReviewDueAt": null,
+          "finalizedAt": "2027-01-14T12:00:00Z",
+          "settledAt": "2027-01-14T12:05:00Z",
+          "funds": {
+            "principal": "20000000",
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "reason": null,
+          "submissionStatus": {
+            "attemptsUsed": 1,
+            "canSubmit": false
+          },
+          "extension": {
+            "canExtend": false,
+            "usedAt": null
+          },
+          "fixedReward": {
+            "amount": "2000000",
+            "status": "PAID"
+          }
+        }
+      }
+    }
   }
 }

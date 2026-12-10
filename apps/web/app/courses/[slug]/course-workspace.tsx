@@ -72,6 +72,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
   const isSignedIn = scenario.status !== 401;
   const isUnavailable = scenario.status === 503;
   const canStart = mode === "live" && !enrollmentPaused &&
+    cohort.openCourse?.canReserveBonus !== false &&
     getEnrollmentWindow(cohort, Date.now()) === "open" && (!isSignedIn || scenario.data?.canEnroll);
 
   const progressPercent = Math.round((completedModules.length / COURSE_MODULES.length) * 100);
@@ -452,7 +453,9 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                 <h2 className="section-h2">Sign in to submit work</h2>
                 <p className="prose">
                   {quizOnly
-                    ? "Sign in with your invited wallet to submit the graded quiz."
+                    ? cohort.openCourse
+                      ? "Sign in with your wallet to submit the graded quiz."
+                      : "Sign in with your invited wallet to submit the graded quiz."
                     : "Sign in with your invited wallet to submit the graded quiz and project link."}
                 </p>
                 <div className="action-row">

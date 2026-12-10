@@ -1,8 +1,9 @@
-import { Program } from "@anchor-lang/core";
+import { type IdlAccounts, Program, utils } from "@anchor-lang/core";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
+  unpackAccount,
 } from "@solana/spl-token";
 import { Connection, PublicKey, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
@@ -91,6 +92,10 @@ export interface OnChainCohortState {
     courseDurationSeconds: number;
     extensionSeconds: number;
   };
+  openCourse?: {
+    bonus: bigint;
+    canReserveBonus: boolean;
+  };
   hybrid?: {
     price: bigint;
     cashback: bigint;
@@ -122,6 +127,7 @@ export interface ChainClient {
   getPermitAndCommitment(
     cohortAddress: string,
     wallet: string,
+    skipPermit?: boolean,
   ): Promise<{ hasPermit: boolean; commitment: OnChainCommitment | null }>;
   getBonusClaim?(
     cohortAddress: string,
@@ -129,6 +135,9 @@ export interface ChainClient {
   ): Promise<OnChainBonusClaim | null>;
   getCommitmentExtension?(commitmentAddress: string): Promise<{ usedAt: number } | null>;
   getHybridReceipt?(commitmentAddress: string): Promise<{ settledAt: number | null } | null>;
+  getFixedRewardReceipt?(
+    commitmentAddress: string,
+  ): Promise<{ amount: bigint; settledAt: number | null } | null>;
   getChainUnixTime(useClockSysvar?: boolean): Promise<number>;
 }
 
@@ -168,6 +177,18 @@ export function deriveSelfPacedPolicyV2Pda(
 ): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("cohort_sp_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveOpenCoursePolicyV2Pda(
+  programId: PublicKey,
+  operator: PublicKey,
+  cohortIdUuid: string,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("cohort_open_v2"), operator.toBuffer(), Buffer.from(uuidToBytes16(cohortIdUuid))],
     programId,
   );
   return pda;
@@ -239,6 +260,25 @@ export function deriveCommitmentExtensionPda(
 export function deriveBonusPoolPda(programId: PublicKey, policy: PublicKey): PublicKey {
   const [pda] = PublicKey.findProgramAddressSync(
     [Buffer.from("bonus_pool"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveFixedRewardPoolPda(programId: PublicKey, policy: PublicKey): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("fixed_reward_pool"), policy.toBuffer()],
+    programId,
+  );
+  return pda;
+}
+
+export function deriveFixedRewardReceiptPda(
+  programId: PublicKey,
+  commitment: PublicKey,
+): PublicKey {
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("fixed_reward_receipt"), commitment.toBuffer()],
     programId,
   );
   return pda;
@@ -338,6 +378,7 @@ function getAccountDiscriminator(accountName: string): Buffer {
 
 const COHORT_POLICY_V1_DISC = getAccountDiscriminator("CohortPolicy");
 const COHORT_POLICY_V2_DISC = getAccountDiscriminator("CohortPolicyV2");
+const COMMITMENT_DISC = getAccountDiscriminator("Commitment");
 
 export class SolanaChainClient implements ChainClient {
   private readonly connection: Connection;
@@ -364,14 +405,21 @@ export class SolanaChainClient implements ChainClient {
     const enrollmentPubkey = deriveEnrollmentPda(this.programId, policyPubkey);
 
     try {
-      const [policyInfo, enrollment] = await Promise.all([
+      const [policyInfo, enrollmentInfo] = await Promise.all([
         this.connection.getAccountInfo(policyPubkey, "confirmed"),
-        this.program.account.cohortEnrollment.fetchNullable(enrollmentPubkey, "confirmed"),
+        this.connection.getAccountInfo(enrollmentPubkey, "confirmed"),
       ]);
 
-      if (!policyInfo || !enrollment || policyInfo.data.length < 8) {
+      if (!policyInfo || !enrollmentInfo?.data.length || policyInfo.data.length < 8) {
         return null;
       }
+      if (!enrollmentInfo.owner.equals(this.programId)) {
+        throw new ChainUnavailableError("Cohort enrollment has an invalid owner.");
+      }
+      const enrollment = this.program.coder.accounts.decode(
+        "cohortEnrollment",
+        enrollmentInfo.data,
+      ) as IdlAccounts<LockIn>["cohortEnrollment"];
 
       const discriminator = policyInfo.data.subarray(0, 8);
 
@@ -379,7 +427,7 @@ export class SolanaChainClient implements ChainClient {
         const policy = this.program.coder.accounts.decode(
           "cohortPolicy",
           policyInfo.data,
-        ) as Awaited<ReturnType<typeof this.program.account.cohortPolicy.fetch>>;
+        ) as IdlAccounts<LockIn>["cohortPolicy"];
         const cfg = policy.config;
         return {
           programId: this.programId.toBase58(),
@@ -411,7 +459,7 @@ export class SolanaChainClient implements ChainClient {
         const policy = this.program.coder.accounts.decode(
           "cohortPolicyV2",
           policyInfo.data,
-        ) as Awaited<ReturnType<typeof this.program.account.cohortPolicyV2.fetch>>;
+        ) as IdlAccounts<LockIn>["cohortPolicyV2"];
         const cfg = policy.config;
         const cohortId = bytes16ToUuid(cfg.cohortId);
         const isSelfPaced = deriveSelfPacedPolicyV2Pda(
@@ -422,7 +470,13 @@ export class SolanaChainClient implements ChainClient {
         const isHybrid = deriveHybridPolicyV2Pda(this.programId, policy.operator, cohortId).equals(
           policyPubkey,
         );
+        const isOpenCourse = deriveOpenCoursePolicyV2Pda(
+          this.programId,
+          policy.operator,
+          cohortId,
+        ).equals(policyPubkey);
         if (
+          !isOpenCourse &&
           !isSelfPaced &&
           !isHybrid &&
           !derivePolicyV2Pda(this.programId, policy.operator, cohortId).equals(policyPubkey)
@@ -433,17 +487,6 @@ export class SolanaChainClient implements ChainClient {
           throw new ChainUnavailableError("V2 cohort policy has an invalid owner.");
         }
         const bonusPoolPubkey = deriveBonusPoolPda(this.programId, policyPubkey);
-        const [rawPool, selfPaced, hybrid] = await Promise.all([
-          this.program.account.cohortBonusPool.fetchNullable(bonusPoolPubkey, "confirmed"),
-          isSelfPaced
-            ? this.getSelfPacedSchedule(policyPubkey)
-            : Promise.resolve(undefined),
-          isHybrid ? this.getHybridOffer(policyPubkey) : Promise.resolve(undefined),
-        ]);
-        if (!rawPool) {
-          return null;
-        }
-        const poolStatus = mapAnchorBonusPoolStatus(rawPool.status as Record<string, unknown>);
         const bonusVaultPubkey = getAssociatedTokenAddressSync(
           policy.mint,
           bonusPoolPubkey,
@@ -451,6 +494,33 @@ export class SolanaChainClient implements ChainClient {
           TOKEN_PROGRAM_ID,
           ASSOCIATED_TOKEN_PROGRAM_ID,
         );
+        const principal = bnToBigInt(cfg.principal);
+        const [poolInfo, selfPaced, hybrid, openCourse] = await Promise.all([
+          this.connection.getAccountInfo(bonusPoolPubkey, "confirmed"),
+          isSelfPaced || isOpenCourse ? this.getSelfPacedSchedule(policyPubkey) : undefined,
+          isHybrid ? this.getHybridOffer(policyPubkey) : undefined,
+          isOpenCourse
+            ? this.getOpenCourseReward(
+                policyPubkey,
+                bonusPoolPubkey,
+                bonusVaultPubkey,
+                policy.mint,
+                principal,
+              )
+            : undefined,
+        ]);
+        if (!poolInfo?.data.length) return null;
+        if (!poolInfo.owner.equals(this.programId)) {
+          throw new ChainUnavailableError("Cohort bonus pool has an invalid owner.");
+        }
+        const rawPool = this.program.coder.accounts.decode(
+          "cohortBonusPool",
+          poolInfo.data,
+        ) as IdlAccounts<LockIn>["cohortBonusPool"];
+        if (!rawPool.policy.equals(policyPubkey)) {
+          throw new ChainUnavailableError("Cohort bonus pool does not match the policy.");
+        }
+        const poolStatus = mapAnchorBonusPoolStatus(rawPool.status as Record<string, unknown>);
         const rawSnapshotAt = bnToNumber(rawPool.snapshotAt);
         const rawClaimDeadlineAt = bnToNumber(rawPool.claimDeadlineAt);
 
@@ -461,7 +531,7 @@ export class SolanaChainClient implements ChainClient {
           operator: policy.operator.toBase58(),
           testMint: policy.mint.toBase58(),
           tokenProgram: policy.tokenProgram.toBase58(),
-          principal: bnToBigInt(cfg.principal),
+          principal,
           slashBps: cfg.slashBps,
           slashDestination: bonusPoolPubkey.toBase58(),
           enrollmentOpensAt: bnToNumber(cfg.enrollmentOpensAt),
@@ -478,6 +548,7 @@ export class SolanaChainClient implements ChainClient {
           enrollmentPaused: enrollment.paused,
           policyVersion: "v2",
           ...(selfPaced ? { selfPaced } : {}),
+          ...(openCourse ? { openCourse } : {}),
           ...(hybrid ? { hybrid } : {}),
           v2: {
             maxSlashBps: policy.maxSlashBps,
@@ -511,6 +582,63 @@ export class SolanaChainClient implements ChainClient {
     }
   }
 
+  private async getOpenCourseReward(
+    policy: PublicKey,
+    bonusPool: PublicKey,
+    bonusVault: PublicKey,
+    mint: PublicKey,
+    principal: bigint,
+  ): Promise<NonNullable<OnChainCohortState["openCourse"]>> {
+    const rewardPoolAddress = deriveFixedRewardPoolPda(this.programId, policy);
+    const [rewardPoolInfo, vaultInfo] = await this.connection.getMultipleAccountsInfo(
+      [rewardPoolAddress, bonusVault],
+      "confirmed",
+    );
+    if (!rewardPoolInfo?.owner.equals(this.programId)) {
+      throw new ChainUnavailableError("Fixed reward pool is unavailable.");
+    }
+    const rewardPool = this.program.coder.accounts.decode(
+      "fixedRewardPool",
+      rewardPoolInfo.data,
+    ) as IdlAccounts<LockIn>["fixedRewardPool"];
+    if (!rewardPool.policy.equals(policy)) {
+      throw new ChainUnavailableError("Fixed reward pool does not match the cohort policy.");
+    }
+    const vault = unpackAccount(bonusVault, vaultInfo ?? null, TOKEN_PROGRAM_ID);
+    if (!vault.owner.equals(bonusPool) || !vault.mint.equals(mint) || !vault.isInitialized) {
+      throw new ChainUnavailableError("Fixed reward vault does not match the cohort policy.");
+    }
+    const bonus = principal / BigInt(10);
+    return {
+      bonus,
+      canReserveBonus: !vault.isFrozen && vault.amount >= bnToBigInt(rewardPool.reserved) + bonus,
+    };
+  }
+
+  async getFixedRewardReceipt(
+    commitmentAddress: string,
+  ): Promise<{ amount: bigint; settledAt: number | null } | null> {
+    try {
+      const commitment = new PublicKey(commitmentAddress);
+      const receiptAddress = deriveFixedRewardReceiptPda(this.programId, commitment);
+      const info = await this.connection.getAccountInfo(receiptAddress, "confirmed");
+      if (!info) return null;
+      if (!info.owner.equals(this.programId)) {
+        throw new ChainUnavailableError("Fixed reward receipt has an invalid owner.");
+      }
+      const receipt = this.program.coder.accounts.decode("fixedRewardReceipt", info.data) as IdlAccounts<LockIn>["fixedRewardReceipt"];
+      if (!receipt.commitment.equals(commitment)) {
+        throw new ChainUnavailableError("Fixed reward receipt does not match the commitment.");
+      }
+      return {
+        amount: bnToBigInt(receipt.amount),
+        settledAt: receipt.settledAt === null ? null : bnToNumber(receipt.settledAt),
+      };
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to fetch fixed reward receipt from Solana RPC.", error);
+    }
+  }
+
   private async getHybridOffer(
     policyPubkey: PublicKey,
   ): Promise<NonNullable<OnChainCohortState["hybrid"]>> {
@@ -519,9 +647,7 @@ export class SolanaChainClient implements ChainClient {
     if (!info?.owner.equals(this.programId)) {
       throw new ChainUnavailableError("Hybrid offer is unavailable.");
     }
-    const offer = this.program.coder.accounts.decode("hybridOffer", info.data) as Awaited<
-      ReturnType<typeof this.program.account.hybridOffer.fetch>
-    >;
+    const offer = this.program.coder.accounts.decode("hybridOffer", info.data) as IdlAccounts<LockIn>["hybridOffer"];
     if (!offer.policy.equals(policyPubkey)) {
       throw new ChainUnavailableError("Hybrid offer does not match the cohort policy.");
     }
@@ -542,9 +668,7 @@ export class SolanaChainClient implements ChainClient {
       if (!info.owner.equals(this.programId)) {
         throw new ChainUnavailableError("Hybrid receipt has an invalid owner.");
       }
-      const receipt = this.program.coder.accounts.decode("hybridReceipt", info.data) as Awaited<
-        ReturnType<typeof this.program.account.hybridReceipt.fetch>
-      >;
+      const receipt = this.program.coder.accounts.decode("hybridReceipt", info.data) as IdlAccounts<LockIn>["hybridReceipt"];
       if (!receipt.commitment.equals(commitmentPubkey)) {
         throw new ChainUnavailableError("Hybrid receipt does not match the commitment.");
       }
@@ -562,9 +686,7 @@ export class SolanaChainClient implements ChainClient {
     if (!info?.owner.equals(this.programId)) {
       throw new ChainUnavailableError("Self-paced schedule is unavailable.");
     }
-    const schedule = this.program.coder.accounts.decode("selfPacedSchedule", info.data) as Awaited<
-      ReturnType<typeof this.program.account.selfPacedSchedule.fetch>
-    >;
+    const schedule = this.program.coder.accounts.decode("selfPacedSchedule", info.data) as IdlAccounts<LockIn>["selfPacedSchedule"];
     const courseDurationSeconds = bnToNumber(schedule.courseDurationSeconds);
     const extensionSeconds = bnToNumber(schedule.extensionSeconds);
     if (!schedule.policy.equals(policyPubkey) || courseDurationSeconds <= 0 || extensionSeconds <= 0) {
@@ -582,9 +704,7 @@ export class SolanaChainClient implements ChainClient {
       if (!info.owner.equals(this.programId)) {
         throw new ChainUnavailableError("Commitment extension receipt has an invalid owner.");
       }
-      const receipt = this.program.coder.accounts.decode("commitmentExtension", info.data) as Awaited<
-        ReturnType<typeof this.program.account.commitmentExtension.fetch>
-      >;
+      const receipt = this.program.coder.accounts.decode("commitmentExtension", info.data) as IdlAccounts<LockIn>["commitmentExtension"];
       if (!receipt.commitment.equals(commitmentPubkey)) {
         throw new ChainUnavailableError("Extension receipt does not match the commitment.");
       }
@@ -628,6 +748,7 @@ export class SolanaChainClient implements ChainClient {
   async getPermitAndCommitment(
     cohortAddress: string,
     wallet: string,
+    skipPermit = false,
   ): Promise<{ hasPermit: boolean; commitment: OnChainCommitment | null }> {
     const policyPubkey = new PublicKey(cohortAddress);
     const learnerPubkey = new PublicKey(wallet);
@@ -635,13 +756,22 @@ export class SolanaChainClient implements ChainClient {
     const commitmentPubkey = deriveCommitmentPda(this.programId, policyPubkey, learnerPubkey);
 
     try {
-      const [permit, rawCommitment] = await Promise.all([
-        this.program.account.enrollmentPermit.fetchNullable(permitPubkey, "confirmed"),
-        this.program.account.commitment.fetchNullable(commitmentPubkey, "confirmed"),
+      const [permit, info] = await Promise.all([
+        skipPermit
+          ? null
+          : this.program.account.enrollmentPermit.fetchNullable(permitPubkey, "confirmed"),
+        this.connection.getAccountInfo(commitmentPubkey, "confirmed"),
       ]);
 
-      if (!rawCommitment) {
+      if (!info?.data.length) {
         return { hasPermit: Boolean(permit), commitment: null };
+      }
+      if (!info.owner.equals(this.programId)) {
+        throw new ChainUnavailableError("Learner commitment has an invalid owner.");
+      }
+      const rawCommitment = this.program.coder.accounts.decode("commitment", info.data) as IdlAccounts<LockIn>["commitment"];
+      if (!rawCommitment.policy.equals(policyPubkey) || !rawCommitment.learner.equals(learnerPubkey)) {
+        throw new ChainUnavailableError("Learner commitment does not match the policy or wallet.");
       }
 
       return {
@@ -678,6 +808,38 @@ export class SolanaChainClient implements ChainClient {
         "Failed to fetch learner commitment state from Solana RPC.",
         error,
       );
+    }
+  }
+
+  async listOpenCourseLearnerWallets(policyAddress: string): Promise<string[]> {
+    try {
+      const policy = new PublicKey(policyAddress);
+      const accounts = await this.connection.getProgramAccounts(this.programId, {
+        commitment: "confirmed",
+        filters: [
+          { memcmp: { offset: 0, bytes: utils.bytes.bs58.encode(COMMITMENT_DISC) } },
+          { memcmp: { offset: COMMITMENT_DISC.length, bytes: policy.toBase58() } },
+        ],
+      });
+      const learners = new Set<string>();
+      for (const { pubkey, account } of accounts) {
+        if (
+          !account.owner.equals(this.programId) ||
+          !account.data.subarray(0, COMMITMENT_DISC.length).equals(COMMITMENT_DISC)
+        ) {
+          continue;
+        }
+        const raw = this.program.coder.accounts.decode("commitment", account.data) as IdlAccounts<LockIn>["commitment"];
+        if (
+          raw.policy.equals(policy) &&
+          deriveCommitmentPda(this.programId, policy, raw.learner).equals(pubkey)
+        ) {
+          learners.add(raw.learner.toBase58());
+        }
+      }
+      return [...learners];
+    } catch (error) {
+      throw new ChainUnavailableError("Failed to list open-course learners from Solana RPC.", error);
     }
   }
 

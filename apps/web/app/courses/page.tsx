@@ -70,6 +70,7 @@ export default function CoursesCatalogPage() {
             const isEnrolled = Boolean(activeCommitment);
             const enrollmentWindow = mode === "live" ? getEnrollmentWindow(cohort, Date.now()) : "open";
             const canStart = mode === "live" && !isEnrolled && !enrollmentPaused &&
+              cohort.openCourse?.canReserveBonus !== false &&
               enrollmentWindow === "open" && (scenario.status === 401 || scenario.data?.canEnroll);
 
             return (
@@ -92,7 +93,8 @@ export default function CoursesCatalogPage() {
                     {item.lessonsCount} lessons{duration && ` · ${duration}`} · {cohort.maxAttempts} tries allowed
                     {!isEnrolled && (enrollmentWindow === "closed" ? " · Enrollment closed"
                       : enrollmentWindow === "upcoming" ? " · Enrollment opens soon"
-                      : enrollmentPaused ? " · Sign-ups paused" : "")}
+                      : enrollmentPaused ? " · Course starts paused"
+                      : cohort.openCourse?.canReserveBonus === false ? " · Bonus pool needs funding" : "")}
                   </p>
                 </div>
 
@@ -102,6 +104,12 @@ export default function CoursesCatalogPage() {
                       <dt>Deposit</dt>
                       <dd className="money">{principal} Test USDC</dd>
                     </div>
+                    {cohort.openCourse && (
+                      <div className="kv-row">
+                        <dt>Bonus for passing</dt>
+                        <dd className="money">{formatUsdcAmount(cohort.openCourse.bonus, cohort.decimals)} Test USDC</dd>
+                      </div>
+                    )}
                     <div className="kv-row">
                       <dt>Submit by</dt>
                       <dd>

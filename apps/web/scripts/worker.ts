@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
+import { buildFixedRewardSettlementTransaction } from "../lib/client/escrow";
 import { computeLearnerBonusAmount } from "../lib/bonus-pool";
 import { getServerConfig } from "../lib/server/config";
 import { toRfc3339Seconds } from "../lib/server/crypto";
@@ -170,7 +171,9 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
   }
 
   const chainNow = await chain.getChainUnixTime();
-  const walletRows = await pool.query<{ wallet: string }>(
+  const wallets = cohort.openCourse
+    ? await chain.listOpenCourseLearnerWallets(cohort.cohortAddress)
+    : (await pool.query<{ wallet: string }>(
     `
     SELECT DISTINCT wallet FROM (
       SELECT wallet FROM invitations WHERE cohort_id = $1
@@ -179,7 +182,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     ) AS tracked
     `,
     [cohort.cohortId],
-  );
+  )).rows.map(({ wallet }) => wallet);
 
   const relayer = process.env.LOCKIN_RELAYER_KEYPAIR
     ? await loadKeypairFromEnv("LOCKIN_RELAYER_KEYPAIR")
@@ -207,7 +210,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
   let autoPassedCount = 0;
   let mentorQueueCount = 0;
 
-  for (const { wallet } of walletRows.rows) {
+  for (const wallet of wallets) {
     const { commitment } = await chain.getPermitAndCommitment(cohort.cohortAddress, wallet);
     if (!commitment) continue;
 
@@ -379,13 +382,19 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     }
 
     // 3. Automatic settlement with idempotent ATA creation when state reaches FINAL.
-    if (signed && current.state === "FINAL") {
+    const needsRewardRecovery = Boolean(cohort.openCourse) && current.state === "SETTLED" &&
+      (await chain.getFixedRewardReceipt(current.address))?.settledAt === null;
+    if (signed && (current.state === "FINAL" || needsRewardRecovery)) {
       const priorJob = await getSettlementJob(pool, current.address, "SETTLE");
       if (shouldAttemptJobNow(priorJob, cycleNow)) {
         try {
-          const { value: sig, attempts } = await executeWithRetry(() =>
-            sendSettleTransactionWithAtas(signed.program, signed.provider, cohort, current),
-          );
+          const { value: sig, attempts } = await executeWithRetry(() => needsRewardRecovery
+            ? signed.provider.sendAndConfirm(buildFixedRewardSettlementTransaction(
+                cohort,
+                current.learner,
+                signed.provider.wallet.publicKey.toBase58(),
+              ))
+            : sendSettleTransactionWithAtas(signed.program, signed.provider, cohort, current));
           await recordSettlementJob(
             pool,
             current.address,
@@ -454,7 +463,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
 
   // 5. Permissionless v2 bonus pool lifecycle: finalize snapshot, relay eligible claims, close pool.
   let bonusClaimsRelayed = 0;
-  if (signed && cohort.policyVersion === "v2") {
+  if (signed && cohort.policyVersion === "v2" && !cohort.openCourse) {
     let latestCohort = (await chain.getCohort(config.cohortAddress)) ?? cohort;
     const poolMeta = latestCohort.v2;
     if (

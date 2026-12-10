@@ -4,11 +4,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import anchor from "@anchor-lang/core";
 import {
 	ASSOCIATED_TOKEN_PROGRAM_ID,
-	TOKEN_PROGRAM_ID,
 	createAssociatedTokenAccountIdempotentInstruction,
 	createMintToInstruction,
 	getAssociatedTokenAddressSync,
 	getMint,
+	TOKEN_PROGRAM_ID,
 	unpackAccount,
 } from "@solana/spl-token";
 import {
@@ -599,7 +599,10 @@ async function main() {
 			mint: pub(mint),
 			rubricVersion,
 			principal: principal.toString(),
-			slashBps: basisPoints("LOCKIN_SMOKE_SLASH_BPS", liveTarget.protocolMaxSlashBps),
+			slashBps: basisPoints(
+				"LOCKIN_SMOKE_SLASH_BPS",
+				liveTarget.protocolMaxSlashBps,
+			),
 			bonusCapBps: basisPoints("LOCKIN_SMOKE_BONUS_CAP_BPS", 10_000),
 			protocolFeeBps: 0,
 			enrollmentOpensAt: now - 30,
@@ -755,7 +758,35 @@ async function main() {
 	);
 }
 
-main().catch((error) => {
-	console.error(error.message);
-	process.exitCode = 1;
-});
+export {
+	authority,
+	bn,
+	defaultMint,
+	derive,
+	feeRoles,
+	learnerLamports,
+	loadKey,
+	operatorLamports,
+	path,
+	principal,
+	programId,
+	protocolConfig,
+	pub,
+	readJson,
+	repo,
+	roleFiles,
+	rpcUrl,
+	rubricVersion,
+	seconds,
+	sha256,
+	target,
+	tokenBalance,
+	writeJson,
+};
+
+if (import.meta.main) {
+	main().catch((error) => {
+		console.error(error.message);
+		process.exitCode = 1;
+	});
+}
