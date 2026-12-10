@@ -338,6 +338,44 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /v1/partner/auth/register:
+    post:
+      tags: [Partner]
+      operationId: registerPartnerAccount
+      summary: Register a new partner organization and user account for Protocol console approval.
+      description: >-
+        Creates a partner organization in PENDING_APPROVAL status together with an active
+        email/password user account, and establishes an 8-hour console session so the applicant
+        can check approval status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerRegisterRequest'
+      responses:
+        '201':
+          description: Partner account registered and awaiting internal Lock-In approval.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerRegisterResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /v1/partner/auth/login:
     post:
       tags: [Partner]
@@ -448,6 +486,93 @@ paths:
         '400':
           $ref: '#/components/responses/Error'
         '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/setup/credentials:
+    patch:
+      tags: [Partner]
+      operationId: updatePartnerSigningKey
+      summary: Save or rotate the organization's Ed25519 signing public key.
+      security:
+        - partnerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerSigningKeyUpdateRequest'
+      responses:
+        '200':
+          description: Signing public key saved for the active organization.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerMe'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/setup/api-key:
+    post:
+      tags: [Partner]
+      operationId: rotatePartnerApiKey
+      summary: Generate or rotate a per-organization B2B API key.
+      security:
+        - partnerSession: []
+      responses:
+        '200':
+          description: New API key generated. The plaintext key is returned once.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerApiKeyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/setup/policy:
+    patch:
+      tags: [Partner]
+      operationId: updatePartnerPolicyScope
+      summary: Bind a Devnet commitment cohort policy and course ID to the active organization.
+      security:
+        - partnerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerPolicyUpdateRequest'
+      responses:
+        '200':
+          description: Policy binding saved for the active organization.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerMe'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -1733,6 +1858,102 @@ components:
         email:
           type: string
           format: email
+    PartnerRegisterRequest:
+      type: object
+      required: [email, password, organizationName]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 3
+          maxLength: 254
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        organizationName:
+          type: string
+          minLength: 2
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 400
+        websiteUrl:
+          $ref: '#/components/schemas/HttpsUrl'
+    PartnerRegisterResponse:
+      type: object
+      required: [issuerId, organizationName, email, status]
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        organizationName:
+          type: string
+          minLength: 2
+          maxLength: 80
+        email:
+          type: string
+          format: email
+        status:
+          const: PENDING_APPROVAL
+    PartnerSetupState:
+      type: object
+      required:
+        - hasSigningKey
+        - signingPublicKey
+        - hasApiKey
+        - apiKeyPrefix
+        - hasPolicy
+        - isComplete
+      additionalProperties: false
+      properties:
+        hasSigningKey:
+          type: boolean
+        signingPublicKey:
+          oneOf:
+            - $ref: '#/components/schemas/PublicKey'
+            - type: 'null'
+        hasApiKey:
+          type: boolean
+        apiKeyPrefix:
+          type: [string, 'null']
+        hasPolicy:
+          type: boolean
+        isComplete:
+          type: boolean
+    PartnerSigningKeyUpdateRequest:
+      type: object
+      required: [signingPublicKey]
+      additionalProperties: false
+      properties:
+        signingPublicKey:
+          $ref: '#/components/schemas/PublicKey'
+    PartnerApiKeyResponse:
+      type: object
+      required: [apiKey, apiKeyPrefix, rotatedAt]
+      additionalProperties: false
+      properties:
+        apiKey:
+          type: string
+          minLength: 24
+        apiKeyPrefix:
+          type: string
+          minLength: 8
+        rotatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    PartnerPolicyUpdateRequest:
+      type: object
+      required: [cohortAddress, courseId]
+      additionalProperties: false
+      properties:
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        courseId:
+          $ref: '#/components/schemas/Id'
+        policyVersion:
+          enum: [v1, v2]
     PartnerMe:
       type: object
       required: [issuerId, label, status, cluster, cohortAddresses, courseIds]
@@ -1746,8 +1967,16 @@ components:
         email:
           type: [string, 'null']
           format: email
+        description:
+          type: [string, 'null']
+        websiteUrl:
+          oneOf:
+            - $ref: '#/components/schemas/HttpsUrl'
+            - type: 'null'
+        rejectionReason:
+          type: [string, 'null']
         status:
-          enum: [ACTIVE, REVOKED]
+          enum: [PENDING_APPROVAL, ACTIVE, REJECTED, REVOKED]
         cluster:
           const: devnet
         cohortAddresses:
@@ -1758,6 +1987,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        setup:
+          $ref: '#/components/schemas/PartnerSetupState'
     PartnerAttestationListItem:
       type: object
       required:
@@ -2041,7 +2272,9 @@ components:
             - COURSE_NOT_FOUND
             - CREDENTIAL_FORBIDDEN
             - CREDENTIAL_ISSUANCE_IN_PROGRESS
+            - EMAIL_ALREADY_REGISTERED
             - INVALID_ATTESTATION_SIGNATURE
+            - ISSUER_NOT_ACTIVE
             - ISSUER_NOT_REGISTERED
             - ISSUER_REVOKED
             - POLICY_MISMATCH

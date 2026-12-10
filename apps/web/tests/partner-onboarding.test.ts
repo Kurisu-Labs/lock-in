@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { NextRequest } from "next/server";
+import { MemoryB2bIssuerRegistry } from "../lib/server/b2b-verifier";
+import { MemoryRateLimitStore } from "../lib/server/http";
+import {
+  MemoryPartnerConsoleStore,
+  type PartnerRouteDeps,
+  respondToPartnerAttestationList,
+  respondToPartnerMe,
+} from "../lib/server/partner-console";
+import {
+  respondToPartnerRegister,
+  respondToPartnerRotateApiKey,
+  respondToPartnerUpdatePolicy,
+  respondToPartnerUpdateSigningKey,
+} from "../lib/server/partner-onboarding";
+import type { ChainClient } from "../lib/server/solana";
+
+const DUMMY_CHAIN: ChainClient = {
+  async getCohort() {
+    return null;
+  },
+  async getPermitAndCommitment() {
+    return { hasPermit: false, commitment: null };
+  },
+  async getChainUnixTime() {
+    return Math.floor(Date.parse("2027-01-14T12:10:00Z") / 1000);
+  },
+};
+
+function createHarness() {
+  const store = new MemoryPartnerConsoleStore();
+  const deps: PartnerRouteDeps = {
+    store,
+    registry: new MemoryB2bIssuerRegistry([]),
+    rateLimiter: new MemoryRateLimitStore(),
+    chainClient: DUMMY_CHAIN,
+    protocolOrigin: "http://localhost:3001",
+    cluster: "devnet",
+    sessionSecret: "test-onboarding-session-secret-2026",
+    now: () => new Date("2027-01-14T12:10:00Z"),
+  };
+  return { store, deps };
+}
+
+test("Partner registration creates PENDING_APPROVAL organization, blocks setup/results until approved, then unlocks 3-step setup", async () => {
+  const { store, deps } = createHarness();
+
+  // 1. Register new business -> 201 PENDING_APPROVAL + session cookie
+  const regRes = await respondToPartnerRegister(
+    new NextRequest("http://localhost:3001/v1/partner/auth/register", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3001",
+      },
+      body: JSON.stringify({
+        email: "founder@acme-academy.dev",
+        password: "acme-password-2026",
+        organizationName: "Acme Academy",
+        description: "Cohort-based Solana bootcamp.",
+        websiteUrl: "https://acme-academy.dev",
+      }),
+    }),
+    deps,
+  );
+  assert.equal(regRes.status, 201);
+  const regCookie = regRes.headers.get("set-cookie");
+  assert(regCookie);
+  const sessionCookie = regCookie.split(";")[0];
+  const regBody = (await regRes.json()) as {
+    issuerId: string;
+    organizationName: string;
+    email: string;
+    status: string;
+  };
+  assert.equal(regBody.issuerId, "acme-academy");
+  assert.equal(regBody.status, "PENDING_APPROVAL");
+
+  // Duplicate email -> 409 EMAIL_ALREADY_REGISTERED
+  const dupRes = await respondToPartnerRegister(
+    new NextRequest("http://localhost:3001/v1/partner/auth/register", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3001",
+      },
+      body: JSON.stringify({
+        email: "founder@acme-academy.dev",
+        password: "another-password-2026",
+        organizationName: "Another Org",
+      }),
+    }),
+    deps,
+  );
+  assert.equal(dupRes.status, 409);
+  assert.equal((await dupRes.json()).code, "EMAIL_ALREADY_REGISTERED");
+
+  // 2. While PENDING_APPROVAL: /me succeeds (showing PENDING_APPROVAL), but setup & attestations return 403 ISSUER_NOT_ACTIVE
+  const mePending = await respondToPartnerMe(
+    new NextRequest("http://localhost:3001/v1/partner/me", {
+      headers: { origin: "http://localhost:3001", cookie: sessionCookie },
+    }),
+    deps,
+  );
+  assert.equal(mePending.status, 200);
+  const mePendingBody = (await mePending.json()) as {
+    status: string;
+    setup: { isComplete: boolean };
+  };
+  assert.equal(mePendingBody.status, "PENDING_APPROVAL");
+  assert.equal(mePendingBody.setup.isComplete, false);
+
+  const listBlocked = await respondToPartnerAttestationList(
+    new NextRequest("http://localhost:3001/v1/partner/attestations", {
+      headers: { origin: "http://localhost:3001", cookie: sessionCookie },
+    }),
+    deps,
+  );
+  assert.equal(listBlocked.status, 403);
+  assert.equal((await listBlocked.json()).code, "ISSUER_NOT_ACTIVE");
+
+  const keyBlocked = await respondToPartnerUpdateSigningKey(
+    new NextRequest("http://localhost:3001/v1/partner/setup/credentials", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3001",
+        cookie: sessionCookie,
+      },
+      body: JSON.stringify({
+        signingPublicKey: "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+      }),
+    }),
+    deps,
+  );
+  assert.equal(keyBlocked.status, 403);
+
+  // 3. Admin approves organization -> status becomes ACTIVE
+  const org = await store.findOrganization("acme-academy");
+  assert(org);
+  store.seedOrganization({ ...org, status: "ACTIVE" });
+
+  // Step 1a: Save signing key
+  const keyOk = await respondToPartnerUpdateSigningKey(
+    new NextRequest("http://localhost:3001/v1/partner/setup/credentials", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3001",
+        cookie: sessionCookie,
+      },
+      body: JSON.stringify({
+        signingPublicKey: "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+      }),
+    }),
+    deps,
+  );
+  assert.equal(keyOk.status, 200);
+  const keyOkBody = (await keyOk.json()) as {
+    setup: { hasSigningKey: boolean; hasApiKey: boolean; hasPolicy: boolean; isComplete: boolean };
+  };
+  assert.equal(keyOkBody.setup.hasSigningKey, true);
+  assert.equal(keyOkBody.setup.isComplete, false);
+
+  // Step 1b: Rotate API key
+  const apiKeyRes = await respondToPartnerRotateApiKey(
+    new NextRequest("http://localhost:3001/v1/partner/setup/api-key", {
+      method: "POST",
+      headers: { origin: "http://localhost:3001", cookie: sessionCookie },
+    }),
+    deps,
+  );
+  assert.equal(apiKeyRes.status, 200);
+  const apiKeyBody = (await apiKeyRes.json()) as { apiKey: string; apiKeyPrefix: string };
+  assert(apiKeyBody.apiKey.startsWith("lki_live_"));
+  assert.equal(apiKeyBody.apiKeyPrefix, apiKeyBody.apiKey.slice(0, 14));
+
+  // Step 2: Bind Devnet policy & course
+  const policyRes = await respondToPartnerUpdatePolicy(
+    new NextRequest("http://localhost:3001/v1/partner/setup/policy", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3001",
+        cookie: sessionCookie,
+      },
+      body: JSON.stringify({
+        cohortAddress: "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        courseId: "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        policyVersion: "v2",
+      }),
+    }),
+    deps,
+  );
+  assert.equal(policyRes.status, 200);
+  const policyBody = (await policyRes.json()) as {
+    cohortAddresses: string[];
+    courseIds: string[];
+    setup: { isComplete: boolean };
+  };
+  assert.deepEqual(policyBody.cohortAddresses, ["ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"]);
+  assert.deepEqual(policyBody.courseIds, ["9e3e183e-c378-47c5-a189-24a546c2ebd1"]);
+  assert.equal(policyBody.setup.isComplete, true);
+});

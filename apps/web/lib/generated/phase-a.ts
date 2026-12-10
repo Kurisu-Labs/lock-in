@@ -184,6 +184,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register a new partner organization and user account for Protocol console approval.
+         * @description Creates a partner organization in PENDING_APPROVAL status together with an active email/password user account, and establishes an 8-hour console session so the applicant can check approval status.
+         */
+        post: operations["registerPartnerAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/partner/auth/login": {
         parameters: {
             query?: never;
@@ -237,6 +257,57 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/setup/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save or rotate the organization's Ed25519 signing public key. */
+        patch: operations["updatePartnerSigningKey"];
+        trace?: never;
+    };
+    "/v1/partner/setup/api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate or rotate a per-organization B2B API key. */
+        post: operations["rotatePartnerApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/setup/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Bind a Devnet commitment cohort policy and course ID to the active organization. */
+        patch: operations["updatePartnerPolicyScope"];
         trace?: never;
     };
     "/v1/partner/attestations": {
@@ -779,17 +850,59 @@ export interface components {
             /** Format: email */
             email: string;
         };
+        PartnerRegisterRequest: {
+            /** Format: email */
+            email: string;
+            password: string;
+            organizationName: string;
+            description?: string;
+            websiteUrl?: components["schemas"]["HttpsUrl"];
+        };
+        PartnerRegisterResponse: {
+            issuerId: string;
+            organizationName: string;
+            /** Format: email */
+            email: string;
+            /** @constant */
+            status: "PENDING_APPROVAL";
+        };
+        PartnerSetupState: {
+            hasSigningKey: boolean;
+            signingPublicKey: components["schemas"]["PublicKey"] | null;
+            hasApiKey: boolean;
+            apiKeyPrefix: string | null;
+            hasPolicy: boolean;
+            isComplete: boolean;
+        };
+        PartnerSigningKeyUpdateRequest: {
+            signingPublicKey: components["schemas"]["PublicKey"];
+        };
+        PartnerApiKeyResponse: {
+            apiKey: string;
+            apiKeyPrefix: string;
+            rotatedAt: components["schemas"]["Timestamp"];
+        };
+        PartnerPolicyUpdateRequest: {
+            cohortAddress: components["schemas"]["PublicKey"];
+            courseId: components["schemas"]["Id"];
+            /** @enum {unknown} */
+            policyVersion?: "v1" | "v2";
+        };
         PartnerMe: {
             issuerId: string;
             label: string;
             /** Format: email */
             email?: string | null;
+            description?: string | null;
+            websiteUrl?: components["schemas"]["HttpsUrl"] | null;
+            rejectionReason?: string | null;
             /** @enum {unknown} */
-            status: "ACTIVE" | "REVOKED";
+            status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "REVOKED";
             /** @constant */
             cluster: "devnet";
             cohortAddresses: components["schemas"]["PublicKey"][];
             courseIds: components["schemas"]["Id"][];
+            setup?: components["schemas"]["PartnerSetupState"];
         };
         PartnerAttestationListItem: {
             decisionId: components["schemas"]["Id"];
@@ -877,7 +990,7 @@ export interface components {
         } & (unknown & unknown);
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "EMAIL_ALREADY_REGISTERED" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_ACTIVE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -1177,6 +1290,37 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    registerPartnerAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Partner account registered and awaiting internal Lock-In approval. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerRegisterResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     createPartnerEmailSession: {
         parameters: {
             query?: never;
@@ -1283,6 +1427,89 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    updatePartnerSigningKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerSigningKeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Signing public key saved for the active organization. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerMe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    rotatePartnerApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description New API key generated. The plaintext key is returned once. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerApiKeyResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    updatePartnerPolicyScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerPolicyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Policy binding saved for the active organization. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerMe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

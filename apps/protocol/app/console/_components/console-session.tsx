@@ -1,16 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
 import { type PartnerMe, consoleApi, signInPath } from "../../../lib/console-api";
 import { RetryNotice } from "./retry-notice";
 
-const SessionContext = createContext<PartnerMe | null>(null);
+interface ConsoleSessionContextValue {
+  partner: PartnerMe;
+  setPartner: (next: PartnerMe) => void;
+  refreshPartner: () => Promise<void>;
+}
+
+const SessionContext = createContext<ConsoleSessionContextValue | null>(null);
 
 export function usePartner(): PartnerMe {
-  const partner = useContext(SessionContext);
-  if (!partner) throw new Error("usePartner must be used inside ConsoleSession.");
-  return partner;
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error("usePartner must be used inside ConsoleSession.");
+  return ctx.partner;
+}
+
+export function useConsoleSession(): ConsoleSessionContextValue {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error("useConsoleSession must be used inside ConsoleSession.");
+  return ctx;
 }
 
 /** Sends the partner back to sign-in, then to the page they were on. */
@@ -29,6 +42,7 @@ type State =
 
 export function ConsoleSession({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname() ?? "/console";
   const redirectToSignIn = useSignInRedirect();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [signingOut, setSigningOut] = useState(false);
@@ -42,9 +56,19 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
     else
       setState({
         kind: "error",
-        message: result.kind === "error" ? result.message : "Your issuer could not be loaded.",
+        message: result.kind === "error" ? result.message : "Your organization could not be loaded.",
       });
   }, [redirectToSignIn]);
+
+  const refreshPartner = useCallback(async () => {
+    const result = await consoleApi.me();
+    if (result.kind === "ok") setState({ kind: "ready", partner: result.data });
+    else if (result.kind === "unauthenticated") redirectToSignIn();
+  }, [redirectToSignIn]);
+
+  const setPartner = useCallback((next: PartnerMe) => {
+    setState({ kind: "ready", partner: next });
+  }, []);
 
   useEffect(() => {
     void load();
@@ -83,9 +107,12 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
   }
 
   const { partner } = state;
+  const setupIncomplete = partner.status === "ACTIVE" && partner.setup && !partner.setup.isComplete;
+  const onSetupPage = pathname.startsWith("/console/setup");
+
   return (
-    <SessionContext.Provider value={partner}>
-      <section className="console-bar" aria-label="Signed-in issuer">
+    <SessionContext.Provider value={{ partner, setPartner, refreshPartner }}>
+      <section className="console-bar" aria-label="Signed-in organization">
         <div className="console-bar-inner">
           <div className="console-who">
             <span className="label">Organization</span>
@@ -96,6 +123,22 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
             <span className="tag tag-devnet">Devnet</span>
           </div>
           <div className="console-bar-actions">
+            {partner.status === "ACTIVE" ? (
+              <nav aria-label="Console sections" className="btn-row">
+                <Link
+                  href="/console"
+                  className={`btn btn-small ${!onSetupPage ? "btn-primary" : "btn-quiet"}`}
+                >
+                  Results
+                </Link>
+                <Link
+                  href="/console/setup"
+                  className={`btn btn-small ${onSetupPage ? "btn-primary" : "btn-quiet"}`}
+                >
+                  {setupIncomplete ? "Setup (Action needed)" : "Setup"}
+                </Link>
+              </nav>
+            ) : null}
             {signOutError ? (
               <span className="meta" role="alert">
                 {signOutError}
@@ -112,7 +155,73 @@ export function ConsoleSession({ children }: { children: ReactNode }) {
           </div>
         </div>
       </section>
-      {children}
+
+      {partner.status === "PENDING_APPROVAL" ? (
+        <section className="panel" aria-labelledby="pending-title">
+          <div className="narrow stack-lg">
+            <div className="stack-sm">
+              <p className="label">Partner onboarding</p>
+              <h1 id="pending-title" className="page-title">
+                Your application is under review
+              </h1>
+              <p className="lead">
+                The Lock-In team reviews every partner organization before enabling Devnet API
+                credentials and commitment policies.
+              </p>
+            </div>
+            <div className="callout callout-info stack-sm">
+              <p>
+                <strong>Organization:</strong> {partner.label} (
+                <span className="mono">{partner.issuerId}</span>)
+              </p>
+              {partner.email ? (
+                <p>
+                  <strong>Account:</strong> {partner.email}
+                </p>
+              ) : null}
+              <p>
+                <strong>Status:</strong> Pending approval
+              </p>
+            </div>
+            <p className="meta">
+              Once approved in the Lock-In internal admin panel, reload this page to complete your
+              3-step integration setup (signing key, Devnet policy, and SDK snippet).
+            </p>
+            <div className="btn-row">
+              <button type="button" className="btn btn-primary" onClick={refreshPartner}>
+                Check approval status
+              </button>
+              <Link href="/docs" className="btn btn-secondary">
+                Read integration docs
+              </Link>
+            </div>
+          </div>
+        </section>
+      ) : partner.status === "REJECTED" ? (
+        <section className="panel" aria-labelledby="rejected-title">
+          <div className="narrow stack-lg">
+            <div className="stack-sm">
+              <p className="label">Partner onboarding</p>
+              <h1 id="rejected-title" className="page-title">
+                Partner request was not approved
+              </h1>
+              <p className="lead">
+                Your application for <strong>{partner.label}</strong> was not approved at this time.
+              </p>
+            </div>
+            {partner.rejectionReason ? (
+              <div className="form-error" role="status">
+                <strong>Reason:</strong> {partner.rejectionReason}
+              </div>
+            ) : null}
+            <p className="meta">
+              Contact the Lock-In team if you have updated details about your platform or pilot scope.
+            </p>
+          </div>
+        </section>
+      ) : (
+        children
+      )}
     </SessionContext.Provider>
   );
 }
