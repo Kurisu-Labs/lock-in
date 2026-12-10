@@ -2052,5 +2052,206 @@
         "message": "Decision ID previously failed on-chain execution. Query the status endpoint for failure details."
       }
     }
+  },
+  "partnerChallenge": {
+    "operationId": "createPartnerChallenge",
+    "request": {
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "publicKey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
+      }
+    },
+    "response": {
+      "status": 201,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "challengeId": "5b0c3f0e-6a51-4f8e-9e3e-2a4d1c7b9f10",
+        "message": "Lock-In Protocol Console Sign-In\nDomain: lock-in.partner.console.v1",
+        "expiresAt": "2027-01-14T12:05:00Z"
+      }
+    }
+  },
+  "partnerChallengeRevoked": {
+    "operationId": "createPartnerChallenge",
+    "request": {
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "publicKey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
+      }
+    },
+    "response": {
+      "status": 403,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "ISSUER_REVOKED",
+        "message": "This issuer has been revoked."
+      }
+    }
+  },
+  "partnerSession": {
+    "operationId": "createPartnerSession",
+    "request": {
+      "body": {
+        "challengeId": "5b0c3f0e-6a51-4f8e-9e3e-2a4d1c7b9f10",
+        "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store",
+        "Set-Cookie": "lockin_partner_session=mock-session; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet"
+      }
+    }
+  },
+  "partnerSessionDeleted": {
+    "operationId": "deletePartnerSession",
+    "response": {
+      "status": 204,
+      "headers": {
+        "Set-Cookie": "lockin_partner_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+      }
+    }
+  },
+  "partnerMe": {
+    "operationId": "getPartnerMe",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "label": "Solana Guild (Devnet)",
+        "status": "ACTIVE",
+        "cluster": "devnet",
+        "cohortAddresses": [
+          "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"
+        ],
+        "courseIds": [
+          "9e3e183e-c378-47c5-a189-24a546c2ebd1"
+        ]
+      }
+    }
+  },
+  "partnerAttestationList": {
+    "operationId": "listPartnerAttestations",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "items": [
+          {
+            "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+            "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+            "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+            "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+            "outcome": "PASS",
+            "txStatus": "CONFIRMED",
+            "errorCode": null,
+            "recordedAt": "2027-01-14T12:10:00Z",
+            "updatedAt": "2027-01-14T12:10:15Z"
+          }
+        ],
+        "nextCursor": null,
+        "counts": {
+          "all": 1,
+          "PENDING": 0,
+          "CONFIRMED": 1,
+          "FAILED": 0
+        }
+      }
+    }
+  },
+  "partnerAttestationListUnauthenticated": {
+    "operationId": "listPartnerAttestations",
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Sign in to the console to continue."
+      }
+    }
+  },
+  "partnerAttestationDetail": {
+    "operationId": "getPartnerAttestation",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "attestation": {
+          "issuerId": "partner-solana-guild-devnet",
+          "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+          "reviewDecisionId": "b8c4e5f1-2345-4678-9abc-def012345678",
+          "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+          "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+          "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+          "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+          "policyVersion": "v2",
+          "outcome": "PASS",
+          "action": "RECORD_PASS",
+          "reason": "Verified milestone completion in simulated partner LMS.",
+          "txStatus": "CONFIRMED",
+          "txSignature": "43obgSbP3vTTHLNd5mgYxeAmriB1GAJUwbisy3yyhVpkyZBPR4PHCb1NVDVimNDBwmvZigYJT9UNP2DBKJRw8HmN",
+          "errorCode": null,
+          "errorMessage": null,
+          "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+          "evaluatedAt": "2027-01-14T12:00:00Z",
+          "recordedAt": "2027-01-14T12:10:00Z",
+          "confirmedAt": "2027-01-14T12:10:15Z",
+          "updatedAt": "2027-01-14T12:10:15Z"
+        },
+        "commitment": {
+          "address": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+          "state": "SETTLED",
+          "outcome": "PASS",
+          "principal": "20000000",
+          "funds": {
+            "refund": "20000000",
+            "slash": "0"
+          },
+          "fixedReward": {
+            "amount": "2000000",
+            "status": "PAID"
+          },
+          "cutoffAt": "2027-01-15T00:00:00Z",
+          "reviewDueAt": "2027-01-18T00:00:00Z",
+          "finalizedAt": "2027-01-14T12:10:15Z",
+          "settledAt": "2027-01-14T12:11:02Z",
+          "explorer": {
+            "commitment": "https://explorer.solana.com/address/7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D?cluster=devnet",
+            "decisionTx": "https://explorer.solana.com/tx/43obgSbP3vTTHLNd5mgYxeAmriB1GAJUwbisy3yyhVpkyZBPR4PHCb1NVDVimNDBwmvZigYJT9UNP2DBKJRw8HmN?cluster=devnet"
+          }
+        }
+      }
+    }
+  },
+  "partnerAttestationDetailNotFound": {
+    "operationId": "getPartnerAttestation",
+    "response": {
+      "status": 404,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "ATTESTATION_NOT_FOUND",
+        "message": "No result with this decision ID was found."
+      }
+    }
   }
 }

@@ -164,6 +164,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/auth/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a Protocol console sign-in for an issuer console key.
+         * @description Returns a single-use message bound to the lock-in.partner.console.v1 domain, the Protocol origin, the issuer, and the console key. It expires after five minutes. Console keys are separate from attestation signing keys.
+         */
+        post: operations["createPartnerChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the console key signature and start an 8-hour console session. */
+        post: operations["createPartnerSession"];
+        /** Sign out of the Protocol console and revoke the session. */
+        delete: operations["deletePartnerSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the signed-in issuer and its approved scope. */
+        get: operations["getPartnerMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/attestations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signed-in issuer's attestations, newest first.
+         * @description Reads only the database. Results are scoped to the session's issuer and ordered by (recordedAt, decisionId) descending. Counts ignore the status filter and respect cohortAddress.
+         */
+        get: operations["listPartnerAttestations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/attestations/{decisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one attestation with its on-chain commitment.
+         * @description Returns 404 for a decision that belongs to another issuer. Returns 503 when Solana cannot be read, and never a guessed commitment state. commitment is null when no account exists at the recorded commitment address.
+         */
+        get: operations["getPartnerAttestation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -636,6 +731,87 @@ export interface components {
             canonicalHash: string;
             recordedAt: components["schemas"]["Timestamp"];
         };
+        PartnerChallengeRequest: {
+            issuerId: string;
+            publicKey: components["schemas"]["PublicKey"];
+        };
+        PartnerChallenge: {
+            challengeId: components["schemas"]["Id"];
+            /** @description UTF-8 text the console key signs with Ed25519. */
+            message: string;
+            expiresAt: components["schemas"]["Timestamp"];
+        };
+        PartnerSessionRequest: {
+            challengeId: components["schemas"]["Id"];
+            /** @description Base64 64-byte Ed25519 signature over the challenge message. */
+            signature: string;
+        };
+        PartnerSession: {
+            issuerId: string;
+        };
+        PartnerMe: {
+            issuerId: string;
+            label: string;
+            /** @enum {unknown} */
+            status: "ACTIVE" | "REVOKED";
+            /** @constant */
+            cluster: "devnet";
+            cohortAddresses: components["schemas"]["PublicKey"][];
+            courseIds: components["schemas"]["Id"][];
+        };
+        PartnerAttestationListItem: {
+            decisionId: components["schemas"]["Id"];
+            learnerWallet: components["schemas"]["PublicKey"];
+            courseId: components["schemas"]["Id"];
+            cohortAddress: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            outcome: "PASS" | "PROVISIONAL_FAIL";
+            /** @enum {unknown} */
+            txStatus: "PENDING" | "CONFIRMED" | "FAILED";
+            errorCode: components["schemas"]["B2bExecutionErrorCode"] | null;
+            recordedAt: components["schemas"]["Timestamp"];
+            updatedAt: components["schemas"]["Timestamp"];
+        };
+        PartnerAttestationList: {
+            items: components["schemas"]["PartnerAttestationListItem"][];
+            nextCursor: string | null;
+            counts: {
+                all: number;
+                PENDING: number;
+                CONFIRMED: number;
+                FAILED: number;
+            };
+        };
+        PartnerCommitmentView: {
+            address: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            state: "ACTIVE" | "PROVISIONAL_FAIL" | "APPEALED" | "FINAL" | "SETTLED";
+            /** @enum {unknown} */
+            outcome: "PASS" | "FAIL" | "CANCELLED" | null;
+            principal: components["schemas"]["Amount"];
+            funds: {
+                refund: components["schemas"]["Amount"];
+                slash: components["schemas"]["Amount"];
+            } | null;
+            /** @description Open-course fixed bonus receipt. Null when the commitment has none. RESERVED until settlement, PAID for a settled PASS, and RELEASED when a settled FAIL or CANCELLED returns the unused reservation to the pool. */
+            fixedReward: {
+                amount: components["schemas"]["Amount"];
+                /** @enum {unknown} */
+                status: "RESERVED" | "PAID" | "RELEASED";
+            } | null;
+            cutoffAt: components["schemas"]["Timestamp"];
+            reviewDueAt: components["schemas"]["Timestamp"];
+            finalizedAt: components["schemas"]["NullableTimestamp"];
+            settledAt: components["schemas"]["NullableTimestamp"];
+            explorer: {
+                commitment: components["schemas"]["HttpsUrl"];
+                decisionTx: components["schemas"]["HttpsUrl"] | null;
+            };
+        };
+        PartnerAttestationDetail: {
+            attestation: components["schemas"]["B2bAttestationStatusResponse"];
+            commitment: components["schemas"]["PartnerCommitmentView"] | null;
+        };
         /** @enum {string} */
         B2bExecutionErrorCode: "COMMITMENT_NOT_ACTIVE" | "REVIEW_WINDOW_EXPIRED" | "VERIFIER_MISMATCH" | "CHAIN_REJECTED" | "RETRY_EXHAUSTED";
         B2bAttestationStatusResponse: {
@@ -938,6 +1114,168 @@ export interface operations {
             401: components["responses"]["PrivateCourseError"];
             404: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    createPartnerChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Challenge issued. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerChallenge"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    createPartnerSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Console session established for the issuer. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerSession"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    deletePartnerSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Console session cleared. */
+            204: {
+                headers: {
+                    /** @description Clears the HttpOnly lockin_partner_session cookie. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getPartnerMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed-in issuer. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerMe"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listPartnerAttestations: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "CONFIRMED" | "FAILED";
+                cohortAddress?: components["schemas"]["PublicKey"];
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of attestations. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerAttestationList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getPartnerAttestation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decisionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attestation and its commitment. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerAttestationDetail"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getCourse: {

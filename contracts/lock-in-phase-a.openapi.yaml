@@ -11,6 +11,7 @@ tags:
   - name: Auth
   - name: Learner
   - name: B2B
+  - name: Partner
 paths:
   /v1/learning-path:
     get:
@@ -304,6 +305,201 @@ paths:
           $ref: '#/components/responses/PrivateCourseError'
         '503':
           $ref: '#/components/responses/PrivateCourseError'
+  /v1/partner/auth/challenge:
+    post:
+      tags: [Partner]
+      operationId: createPartnerChallenge
+      summary: Start a Protocol console sign-in for an issuer console key.
+      description: >-
+        Returns a single-use message bound to the lock-in.partner.console.v1 domain, the
+        Protocol origin, the issuer, and the console key. It expires after five minutes.
+        Console keys are separate from attestation signing keys.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerChallengeRequest'
+      responses:
+        '201':
+          description: Challenge issued.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerChallenge'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/auth/session:
+    post:
+      tags: [Partner]
+      operationId: createPartnerSession
+      summary: Verify the console key signature and start an 8-hour console session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerSessionRequest'
+      responses:
+        '200':
+          description: Console session established for the issuer.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: HttpOnly lockin_partner_session cookie with SameSite and Secure on HTTPS.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerSession'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Partner]
+      operationId: deletePartnerSession
+      summary: Sign out of the Protocol console and revoke the session.
+      responses:
+        '204':
+          description: Console session cleared.
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+              description: Clears the HttpOnly lockin_partner_session cookie.
+        '400':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/me:
+    get:
+      tags: [Partner]
+      operationId: getPartnerMe
+      summary: Get the signed-in issuer and its approved scope.
+      security:
+        - partnerSession: []
+      responses:
+        '200':
+          description: Signed-in issuer.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerMe'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/attestations:
+    get:
+      tags: [Partner]
+      operationId: listPartnerAttestations
+      summary: List the signed-in issuer's attestations, newest first.
+      description: >-
+        Reads only the database. Results are scoped to the session's issuer and ordered by
+        (recordedAt, decisionId) descending. Counts ignore the status filter and respect
+        cohortAddress.
+      security:
+        - partnerSession: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            enum: [PENDING, CONFIRMED, FAILED]
+        - name: cohortAddress
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PublicKey'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+            pattern: '^[A-Za-z0-9_-]+$'
+      responses:
+        '200':
+          description: One page of attestations.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAttestationList'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /v1/partner/attestations/{decisionId}:
+    get:
+      tags: [Partner]
+      operationId: getPartnerAttestation
+      summary: Get one attestation with its on-chain commitment.
+      description: >-
+        Returns 404 for a decision that belongs to another issuer. Returns 503 when Solana
+        cannot be read, and never a guessed commitment state. commitment is null when no
+        account exists at the recorded commitment address.
+      security:
+        - partnerSession: []
+      parameters:
+        - name: decisionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Attestation and its commitment.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAttestationDetail'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /v1/course:
     get:
       tags: [Course]
@@ -476,6 +672,10 @@ components:
       type: apiKey
       in: cookie
       name: lockin_session
+    partnerSession:
+      type: apiKey
+      in: cookie
+      name: lockin_partner_session
   headers:
     NoStore:
       required: true
@@ -1427,6 +1627,213 @@ components:
           pattern: '^[0-9a-f]{64}$'
         recordedAt:
           $ref: '#/components/schemas/Timestamp'
+    PartnerChallengeRequest:
+      type: object
+      required: [issuerId, publicKey]
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        publicKey:
+          $ref: '#/components/schemas/PublicKey'
+    PartnerChallenge:
+      type: object
+      required: [challengeId, message, expiresAt]
+      additionalProperties: false
+      properties:
+        challengeId:
+          $ref: '#/components/schemas/Id'
+        message:
+          type: string
+          minLength: 1
+          description: UTF-8 text the console key signs with Ed25519.
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    PartnerSessionRequest:
+      type: object
+      required: [challengeId, signature]
+      additionalProperties: false
+      properties:
+        challengeId:
+          $ref: '#/components/schemas/Id'
+        signature:
+          type: string
+          pattern: '^[A-Za-z0-9+/]{86}==$'
+          description: Base64 64-byte Ed25519 signature over the challenge message.
+    PartnerSession:
+      type: object
+      required: [issuerId]
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+    PartnerMe:
+      type: object
+      required: [issuerId, label, status, cluster, cohortAddresses, courseIds]
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        label:
+          type: string
+        status:
+          enum: [ACTIVE, REVOKED]
+        cluster:
+          const: devnet
+        cohortAddresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicKey'
+        courseIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+    PartnerAttestationListItem:
+      type: object
+      required:
+        - decisionId
+        - learnerWallet
+        - courseId
+        - cohortAddress
+        - outcome
+        - txStatus
+        - errorCode
+        - recordedAt
+        - updatedAt
+      additionalProperties: false
+      properties:
+        decisionId:
+          $ref: '#/components/schemas/Id'
+        learnerWallet:
+          $ref: '#/components/schemas/PublicKey'
+        courseId:
+          $ref: '#/components/schemas/Id'
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        outcome:
+          enum: [PASS, PROVISIONAL_FAIL]
+        txStatus:
+          enum: [PENDING, CONFIRMED, FAILED]
+        errorCode:
+          oneOf:
+            - $ref: '#/components/schemas/B2bExecutionErrorCode'
+            - type: 'null'
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    PartnerAttestationList:
+      type: object
+      required: [items, nextCursor, counts]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PartnerAttestationListItem'
+        nextCursor:
+          type: [string, 'null']
+        counts:
+          type: object
+          required: [all, PENDING, CONFIRMED, FAILED]
+          additionalProperties: false
+          properties:
+            all:
+              type: integer
+              minimum: 0
+            PENDING:
+              type: integer
+              minimum: 0
+            CONFIRMED:
+              type: integer
+              minimum: 0
+            FAILED:
+              type: integer
+              minimum: 0
+    PartnerCommitmentView:
+      type: object
+      required:
+        - address
+        - state
+        - outcome
+        - principal
+        - funds
+        - fixedReward
+        - cutoffAt
+        - reviewDueAt
+        - finalizedAt
+        - settledAt
+        - explorer
+      additionalProperties: false
+      properties:
+        address:
+          $ref: '#/components/schemas/PublicKey'
+        state:
+          enum: [ACTIVE, PROVISIONAL_FAIL, APPEALED, FINAL, SETTLED]
+        outcome:
+          enum: [PASS, FAIL, CANCELLED, null]
+        principal:
+          $ref: '#/components/schemas/Amount'
+        funds:
+          oneOf:
+            - type: object
+              required: [refund, slash]
+              additionalProperties: false
+              properties:
+                refund:
+                  $ref: '#/components/schemas/Amount'
+                slash:
+                  $ref: '#/components/schemas/Amount'
+            - type: 'null'
+        fixedReward:
+          description: >-
+            Open-course fixed bonus receipt. Null when the commitment has none. RESERVED until
+            settlement, PAID for a settled PASS, and RELEASED when a settled FAIL or CANCELLED
+            returns the unused reservation to the pool.
+          oneOf:
+            - type: object
+              required: [amount, status]
+              additionalProperties: false
+              properties:
+                amount:
+                  $ref: '#/components/schemas/Amount'
+                status:
+                  enum: [RESERVED, PAID, RELEASED]
+            - type: 'null'
+        cutoffAt:
+          $ref: '#/components/schemas/Timestamp'
+        reviewDueAt:
+          $ref: '#/components/schemas/Timestamp'
+        finalizedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        settledAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        explorer:
+          type: object
+          required: [commitment, decisionTx]
+          additionalProperties: false
+          properties:
+            commitment:
+              $ref: '#/components/schemas/HttpsUrl'
+            decisionTx:
+              oneOf:
+                - $ref: '#/components/schemas/HttpsUrl'
+                - type: 'null'
+    PartnerAttestationDetail:
+      type: object
+      required: [attestation, commitment]
+      additionalProperties: false
+      properties:
+        attestation:
+          $ref: '#/components/schemas/B2bAttestationStatusResponse'
+        commitment:
+          oneOf:
+            - $ref: '#/components/schemas/PartnerCommitmentView'
+            - type: 'null'
     B2bExecutionErrorCode:
       type: string
       enum:

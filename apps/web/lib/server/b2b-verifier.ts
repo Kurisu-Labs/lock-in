@@ -40,6 +40,8 @@ export interface B2bIssuerRecord {
   allowedCohortAddresses: readonly string[];
   allowedCourseIds: readonly string[];
   allowedPolicyVersions: readonly ("v1" | "v2")[];
+  /** Ed25519 keys allowed to sign in to the Protocol console. Never used to sign attestations. */
+  consoleKeys?: readonly string[];
 }
 
 export interface B2bIssuerRegistry {
