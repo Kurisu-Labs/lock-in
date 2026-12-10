@@ -13,14 +13,14 @@ import {
   loadChallengeContent,
   mapChallengeEligibilityApiResponse,
 } from "../../../lib/reputation-challenge";
-import { TopNavBar } from "../../_components/app-shell";
 import {
   AlertIcon,
-  CheckCircleIcon,
   LockIcon,
   RefreshIcon,
+  SealIcon,
   UnlockIcon,
 } from "../../_components/icons";
+import { InfoTip } from "../../_components/info-tip";
 import { useMockApp } from "../../_components/mock-provider";
 
 type ChallengeLoadState =
@@ -177,108 +177,170 @@ export function ChallengeWorkspace() {
   ).length;
   const progressPercent = Math.round((completedCount / totalTasks) * 100);
 
+  const gateChip =
+    effectiveGate === "unlocked"
+      ? { icon: <UnlockIcon width={14} height={14} />, label: "Qualified" }
+      : effectiveGate === "locked"
+        ? { icon: <LockIcon width={14} height={14} />, label: "Locked" }
+        : effectiveGate === "unauthenticated"
+          ? { icon: <LockIcon width={14} height={14} />, label: "Sign in required" }
+          : effectiveGate === "unavailable"
+            ? { icon: <AlertIcon width={14} height={14} />, label: "Check unavailable" }
+            : null;
+
   return (
     <>
-      <section
-        className="panel panel-hero panel-hero-compact stack-md"
-        aria-labelledby="challenge-detail-heading"
-      >
-        <TopNavBar variant="hero" />
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link href="/challenges" className="breadcrumb-link">
+          Challenges
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{CHALLENGE_PUBLIC_SUMMARY.title}</span>
+      </nav>
 
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href="/challenges" className="breadcrumb-link">
-            Internal Challenges
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">{CHALLENGE_PUBLIC_SUMMARY.title}</span>
-        </nav>
-
-        <div className="stack-sm">
-          <div className="path-step-header">
-            <span className="path-step-pill">Internal Challenge</span>
-            {effectiveGate === "unauthenticated" && (
-              <span className="status-badge status-badge-neutral">
-                <LockIcon width={14} height={14} />
-                <span>Sign in required</span>
-              </span>
-            )}
-            {effectiveGate === "unavailable" && (
-              <span className="status-badge status-badge-danger">
-                <AlertIcon width={14} height={14} />
-                <span>503 · Check unavailable</span>
-              </span>
-            )}
-            {effectiveGate === "locked" && (
-              <span className="status-badge status-badge-neutral">
-                <LockIcon width={14} height={14} />
-                <span>Locked</span>
-              </span>
-            )}
-            {effectiveGate === "unlocked" && (
-              <span className="status-badge status-badge-success">
-                <UnlockIcon width={14} height={14} />
-                <span>Qualified</span>
-              </span>
-            )}
-          </div>
-
-          <h1 id="challenge-detail-heading" className="display-md">
-            {CHALLENGE_PUBLIC_SUMMARY.title}
-          </h1>
-          <p className="prose">{CHALLENGE_PUBLIC_SUMMARY.description}</p>
-        </div>
-
-        <p className="hero-meta-text" style={{ margin: 0 }}>
-          {CHALLENGE_PUBLIC_SUMMARY.taskCount} audit tasks · {CHALLENGE_PUBLIC_SUMMARY.durationLabel}{" "}
-          · Requirement: {CHALLENGE_PUBLIC_SUMMARY.requiredDistinctCourses} distinct verified course
-          PASSes
-        </p>
+      <section className="hero-block tint-apricot stack-md" aria-labelledby="challenge-detail-heading">
+        <span className="type-band">
+          <span className="type-band-tag">Challenge</span>
+          <span>
+            {CHALLENGE_PUBLIC_SUMMARY.taskCount} tasks · {CHALLENGE_PUBLIC_SUMMARY.durationLabel}
+          </span>
+          {gateChip && (
+            <span className="status-badge status-badge-neutral">
+              {gateChip.icon}
+              <span>{gateChip.label}</span>
+            </span>
+          )}
+        </span>
+        <h1 id="challenge-detail-heading" className="display-md">
+          {CHALLENGE_PUBLIC_SUMMARY.title}
+        </h1>
+        <p className="lead">{CHALLENGE_PUBLIC_SUMMARY.description}</p>
 
         {effectiveGate === "unlocked" && contentState.status === "loaded" && (
-          <div className="stack-sm">
-            <div className="path-progress-meta">
-              <span className="hero-meta-text">
-                Audit checklist: {completedCount} of {totalTasks} tasks checked
-              </span>
-              <span className="mono hero-meta-text">{progressPercent}%</span>
-            </div>
-            <div className="progress-row">
-              <div
-                className="progress-track"
-                role="progressbar"
-                aria-valuenow={progressPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Challenge audit progress"
-              >
-                <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
-              </div>
-              <span className="progress-cap">
-                {completedCount === totalTasks ? (
-                  <CheckCircleIcon width={15} height={15} />
-                ) : (
-                  <UnlockIcon width={15} height={15} />
-                )}
-              </span>
+          <div className="stack-xs" style={{ maxWidth: 520 }}>
+            <span className="hero-meta-text">
+              {completedCount} of {totalTasks} tasks checked
+            </span>
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuenow={progressPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Challenge audit progress"
+            >
+              <div className="progress-fill" style={{ width: `${progressPercent}%` }} />
             </div>
           </div>
         )}
       </section>
 
-      <section className="panel" aria-labelledby="challenge-overview-heading">
-        <div className="split-8-4">
-          <div className="stack-md">
-            <div className="stack-sm">
-              <span className="section-kicker">Public challenge overview</span>
-              <h2 id="challenge-overview-heading" className="section-h2">
-                Audit scope
-              </h2>
-              <p className="prose">
-                Restricted audit briefs and deliverables are served only after the server verifies
-                two distinct course PASS records on your active wallet.
-              </p>
-            </div>
+      {effectiveGate === "loading" && (
+        <section className="panel stack-sm" role="status" aria-busy="true">
+          <span className="meta-text">Checking your verified passes…</span>
+          <div className="skeleton-line" style={{ width: "60%" }} />
+        </section>
+      )}
 
+      {effectiveGate === "unauthenticated" && (
+        <div className="callout callout-info" role="status">
+          <LockIcon width={20} height={20} />
+          <div className="page-header-row" style={{ flex: 1, alignItems: "center" }}>
+            <span>
+              <strong>Sign in to open the tasks.</strong>{" "}
+              <InfoTip label="challenge sign-in">{statusMessage}</InfoTip>
+            </span>
+            <button type="button" className="btn btn-primary" onClick={() => openModal("connect")}>
+              Sign in with Phantom
+            </button>
+          </div>
+        </div>
+      )}
+
+      {effectiveGate === "unavailable" && (
+        <div className="callout callout-warning" role="alert">
+          <AlertIcon width={20} height={20} />
+          <div className="page-header-row" style={{ flex: 1, alignItems: "center" }}>
+            <span>
+              <strong>Devnet did not answer. Tasks stay hidden for now.</strong>{" "}
+              <InfoTip label="Devnet outage">{statusMessage}</InfoTip>
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={handleRetry} disabled={isBusy}>
+              <RefreshIcon width={16} height={16} />
+              <span>Try again</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {effectiveGate === "locked" && (
+        <div className="callout callout-info" role="status">
+          <LockIcon width={20} height={20} />
+          <div className="page-header-row" style={{ flex: 1, alignItems: "center" }}>
+            <span>
+              <strong>Pass {CHALLENGE_PUBLIC_SUMMARY.requiredDistinctCourses} different courses first.</strong>{" "}
+              <InfoTip label="challenge requirement">{statusMessage}</InfoTip>
+            </span>
+            <span className="action-row">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={handleRetry}
+                aria-label="Refresh challenge status"
+                title="Refresh status"
+              >
+                <RefreshIcon width={16} height={16} />
+              </button>
+              <Link href={LEARNING_PATH_URL} className="btn btn-primary">
+                Continue the path
+              </Link>
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="split-8-4">
+        <section className="panel stack-md" aria-labelledby="challenge-tasks-heading">
+          <h2 id="challenge-tasks-heading" className="section-h2">
+            Tasks
+          </h2>
+
+          {effectiveGate === "unlocked" && contentState.status === "loading" && (
+            <div className="stack-sm" role="status" aria-busy="true">
+              <div className="skeleton-line" style={{ width: "44%" }} />
+              <div className="skeleton-line" style={{ width: "92%" }} />
+            </div>
+          )}
+
+          {effectiveGate === "unlocked" && contentState.status === "loaded" ? (
+            <div className="stack-md">
+              {contentState.payload.tasks.map((task) => {
+                const isDone = completedTasks.includes(task.id);
+                return (
+                  <article key={task.id} className="lesson-row stack-sm">
+                    <div className="page-header-row" style={{ alignItems: "center" }}>
+                      <div className="stack-xs">
+                        <span className="meta-text mono">
+                          Task {task.number} · {task.duration}
+                        </span>
+                        <h3 className="panel-h3">{task.title}</h3>
+                      </div>
+                      <label className="check-row lab-done-toggle">
+                        <input type="checkbox" checked={isDone} onChange={() => toggleTask(task.id)} />
+                        <span>{isDone ? "Done" : "Mark done"}</span>
+                      </label>
+                    </div>
+                    <p className="prose">{task.brief}</p>
+                    <ul className="lab-check-list">
+                      {task.deliverables.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
             <ol className="lab-outline-list">
               {CHALLENGE_PUBLIC_SUMMARY.publicOutline.map((item) => (
                 <li key={item.number} className="lab-outline-row">
@@ -288,205 +350,35 @@ export function ChallengeWorkspace() {
                 </li>
               ))}
             </ol>
-          </div>
+          )}
+        </section>
 
-          <aside className="deposit-slip" aria-label="Qualification rule">
-            <div className="stack-sm" style={{ gap: 4 }}>
-              <span className="section-kicker">Reputation rule</span>
-              <h2 className="panel-h3">Qualification criteria</h2>
-            </div>
-
-            <dl className="kv-list">
-              <div className="kv-row">
-                <dt>Threshold</dt>
-                <dd className="mono">2 distinct courses</dd>
-              </div>
-              <div className="kv-row">
-                <dt>Deduplication</dt>
-                <dd>1 count per course ID</dd>
-              </div>
-              <div className="kv-row">
-                <dt>Direct route check</dt>
-                <dd>Server enforced (403)</dd>
-              </div>
-            </dl>
-
-            <Link href="/challenges" className="btn btn-secondary" style={{ width: "100%" }}>
-              Check eligibility details
-            </Link>
-          </aside>
-        </div>
-      </section>
-
-      {effectiveGate === "loading" && (
-        <section className="panel stack-md" aria-labelledby="challenge-gate-loading">
-          <h2 id="challenge-gate-loading" className="panel-h3">
-            Verifying your distinct course completions...
+        <aside className="side-card" aria-labelledby="qualify-heading">
+          <h2 id="qualify-heading" className="side-card-title">
+            <span className="icon-chip icon-chip-sm tint-mint" aria-hidden="true">
+              <SealIcon width={16} height={16} />
+            </span>
+            To qualify
+            <InfoTip label="qualification">
+              The server checks your passes before showing the tasks. A second pass in the same
+              course counts once.
+            </InfoTip>
           </h2>
-          <div
-            className="stack-md"
-            role="status"
-            aria-busy="true"
-            aria-label="Verifying challenge access"
-          >
-            <div className="skeleton-line" style={{ width: "42%" }} />
-            <div className="skeleton-line" style={{ width: "86%" }} />
-          </div>
-        </section>
-      )}
-
-      {effectiveGate === "unauthenticated" && (
-        <section className="panel stack-md" aria-labelledby="challenge-gate-signin">
-          <div className="stack-sm">
-            <span className="status-badge status-badge-neutral">
-              <LockIcon width={14} height={14} />
-              <span>401 · Restricted challenge tasks</span>
-            </span>
-            <h2 id="challenge-gate-signin" className="section-h2">
-              Sign in to verify challenge access
-            </h2>
-            <p className="prose">{statusMessage}</p>
-          </div>
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => openModal("connect")}
-            >
-              Sign in with wallet
-            </button>
-            <Link href="/challenges" className="btn btn-secondary">
-              Back to challenges
-            </Link>
-          </div>
-        </section>
-      )}
-
-      {effectiveGate === "unavailable" && (
-        <section className="panel stack-md" aria-labelledby="challenge-gate-error">
-          <div className="callout-danger stack-sm" role="alert">
-            <div className="feedback-inline-danger">
-              <AlertIcon width={18} height={18} />
-              <span>503 · Eligibility verification unavailable</span>
+          <dl className="kv-list">
+            <div className="kv-row">
+              <dt>Verified passes</dt>
+              <dd className="mono">{CHALLENGE_PUBLIC_SUMMARY.requiredDistinctCourses} courses</dd>
             </div>
-            <h2 id="challenge-gate-error" className="panel-h3">
-              Cannot verify your completion history right now
-            </h2>
-            <p className="prose" style={{ margin: 0 }}>
-              {statusMessage} Restricted audit tasks stay hidden until verification succeeds.
-            </p>
-          </div>
-          <div className="action-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleRetry}
-              disabled={isBusy}
-            >
-              <RefreshIcon width={16} height={16} />
-              <span>Retry verification</span>
-            </button>
-            <Link href="/challenges" className="btn btn-secondary">
-              Back to challenges
-            </Link>
-          </div>
-        </section>
-      )}
-
-      {effectiveGate === "locked" && (
-        <section className="panel stack-md" aria-labelledby="challenge-gate-locked">
-          <div className="stack-sm">
-            <span className="status-badge status-badge-neutral">
-              <LockIcon width={14} height={14} />
-              <span>403 · Challenge locked</span>
-            </span>
-            <h2 id="challenge-gate-locked" className="section-h2">
-              Pass 2 distinct approved courses first
-            </h2>
-            <p className="prose">{statusMessage}</p>
-          </div>
-          <div className="action-row">
-            <Link href={LEARNING_PATH_URL} className="btn btn-primary">
-              Go to learning path
-            </Link>
-            <button type="button" className="btn btn-secondary" onClick={handleRetry}>
-              <RefreshIcon width={16} height={16} />
-              <span>Refresh status</span>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {effectiveGate === "unlocked" && (
-        <section className="panel stack-lg" aria-labelledby="challenge-tasks-heading">
-          <div className="stack-md">
-            <div className="brass-seal">
-              <UnlockIcon width={18} height={18} />
-              <span>Unlocked · 2 distinct courses verified</span>
+            <div className="kv-row">
+              <dt>Same course twice</dt>
+              <dd>Counts once</dd>
             </div>
-            <div className="stack-sm">
-              <h2 id="challenge-tasks-heading" className="section-h2">
-                Restricted Devnet audit tasks
-              </h2>
-              {contentState.status === "loaded" && (
-                <p className="prose">{contentState.payload.summaryNote}</p>
-              )}
-            </div>
-          </div>
-
-          {contentState.status === "loading" && (
-            <div
-              className="stack-md"
-              role="status"
-              aria-busy="true"
-              aria-label="Loading challenge tasks"
-            >
-              <div className="skeleton-line" style={{ width: "44%" }} />
-              <div className="skeleton-line" style={{ width: "92%" }} />
-            </div>
-          )}
-
-          {contentState.status === "loaded" && (
-            <div className="stack-md">
-              {contentState.payload.tasks.map((task) => {
-                const isDone = completedTasks.includes(task.id);
-                return (
-                  <article key={task.id} className="lesson-row stack-md">
-                    <div className="page-header-row" style={{ padding: 0 }}>
-                      <div className="stack-sm" style={{ gap: 4 }}>
-                        <span className="meta-text mono">
-                          Task {task.number} · {task.duration}
-                        </span>
-                        <h3 className="section-h2">{task.title}</h3>
-                      </div>
-
-                      <label className="check-row lab-done-toggle">
-                        <input
-                          type="checkbox"
-                          checked={isDone}
-                          onChange={() => toggleTask(task.id)}
-                        />
-                        <span>{isDone ? "Checked off" : "Mark complete"}</span>
-                      </label>
-                    </div>
-
-                    <p className="prose">{task.brief}</p>
-
-                    <div className="stack-sm">
-                      <h4 className="panel-h3">Deliverables</h4>
-                      <ul className="lab-check-list">
-                        {task.deliverables.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+          </dl>
+          <Link href="/challenges" className="btn btn-secondary btn-block">
+            See your passes
+          </Link>
+        </aside>
+      </div>
     </>
   );
 }

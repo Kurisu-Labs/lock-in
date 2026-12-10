@@ -1,5 +1,5 @@
-import { LearningPathView } from "./_components/learning-path-view";
+import { PathCatalog } from "./_components/path-catalog";
 
 export default function LearningPathsIndexPage() {
-  return <LearningPathView />;
+  return <PathCatalog />;
 }

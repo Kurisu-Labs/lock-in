@@ -7,6 +7,8 @@ Dokumen ini menjadi panduan terpadu untuk seluruh alur aplikasi, arsitektur hala
 - Kontrak program & handoff A/B: [Development Handoff](./development-handoff.md)
 - Pembagian kerja A0–A6: [Backlog](./backlog.md)
 - Arah visual & guardrails UI: [DESIGN.md](../DESIGN.md)
+
+> **Catatan (Desember 2026):** layout dan komponen di dokumen ini (panel bezel, notch tab, menu "My Progress") mengikuti DESIGN v2 yang sudah diarsipkan. Learn sekarang memakai [DESIGN.md v3](../DESIGN.md): header tetap dengan menu Home, Courses, Paths, Challenges, My learning; halaman kursus dengan panel "What's on the line"; Join sebagai stepper tiga langkah; dan timeline komitmen di My learning. Peta fitur lengkap ada di DESIGN.md bagian 12. Alur data dan API di dokumen ini tetap berlaku.
 - Kontrak HTTP & fixture: [OpenAPI Phase A](../contracts/lock-in-phase-a.openapi.yaml), [HTTP Fixtures](../contracts/fixtures/http.json), [Settlement Fixtures](../contracts/fixtures/settlement.json)
 
 ---

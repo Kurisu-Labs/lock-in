@@ -14,9 +14,21 @@ import {
   getEnrolledCourses,
   isFinalOrSettled,
 } from "../../lib/policy";
-import { TopNavBar } from "../_components/app-shell";
+import { StatusChip, commitmentStatus } from "../_components/commitment-status";
+import { CommitmentTimeline } from "../_components/commitment-timeline";
 import { CoursePolicyStatus } from "../_components/course-policy-status";
-import { LockIcon, RefreshIcon, UnlockIcon } from "../_components/icons";
+import { InfoTip } from "../_components/info-tip";
+import {
+  CalendarIcon,
+  CoinsIcon,
+  LockIcon,
+  RefreshIcon,
+  RouteIcon,
+  SummitIcon,
+  UnlockIcon,
+} from "../_components/icons";
+import { CHALLENGE_URL } from "../../lib/reputation-challenge";
+import { LEARNING_PATH_TITLE, LEARNING_PATH_URL } from "../../lib/learning-path";
 import { useMockApp } from "../_components/mock-provider";
 import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../_components/ui-primitives";
 
@@ -64,7 +76,7 @@ export default function DashboardPage() {
       return () => window.clearInterval(timer);
     }
   }, [mode, updatesLiveClock]);
-  if (!liveCourse) return <CoursePolicyStatus title="My Progress" />;
+  if (!liveCourse) return <CoursePolicyStatus title="My learning" />;
   const defaultCourseItem =
     mode === "live"
       ? { ...PUBLISHED_COURSES[0], course: liveCourse }
@@ -85,10 +97,10 @@ export default function DashboardPage() {
   const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused;
 
   const heroSubtitle = !isSignedIn
-    ? "Sign in to view your active classes, submission deadlines, and refunds."
+    ? "Sign in to see your courses and deposits."
     : enrolledCourses.length > 0
-      ? "Track your active class deadlines, reviews, and deposit refunds in one place."
-      : "Check your class invites and join an open course to start tracking progress.";
+      ? "Your deadlines, reviews, and refunds."
+      : "Join a course to start tracking it here.";
 
   return (
     <>
@@ -96,14 +108,13 @@ export default function DashboardPage() {
         className="panel panel-hero panel-hero-compact stack-sm"
         aria-labelledby="dash-page-heading"
       >
-        <TopNavBar variant="hero" />
 
         <div className="page-header-row" style={{ padding: 0 }}>
           <h1 id="dash-page-heading" className="display-md">
-            My Progress
+            My learning
           </h1>
           {isSignedIn && enrolledCourses.length > 0 && (
-            <Link href="/courses" className="btn btn-primary">
+            <Link href="/courses" className="btn btn-tertiary">
               Browse courses
             </Link>
           )}
@@ -288,11 +299,25 @@ export default function DashboardPage() {
 
             return (
               <div key={commitment.address} className="split-8-4">
-                <section className="panel stack-md" aria-labelledby={headingId}>
+                <section className="panel commitment-card" aria-labelledby={headingId}>
+                  <div className="commitment-head">
+                    <span className="section-kicker">
+                      <Link href={courseItem.coursePath} className="catalog-title-link">
+                        {course.title}
+                      </Link>
+                    </span>
+                    <StatusChip status={commitmentStatus(commitment)} />
+                  </div>
+                  <CommitmentTimeline commitment={commitment} />
+                  <div className="stack-md">
                   {commitment.state === "ACTIVE" && !isWithdrawnActive && (
                     <>
                       <h2 id={headingId} className="page-h1">
-                        {course.title}
+                        {commitment.submissionStatus.attemptsUsed === 0
+                          ? "Finish and submit before your deadline"
+                          : commitment.submissionStatus.canSubmit
+                            ? "Your retake is open"
+                            : "Your work is in"}
                       </h2>
 
                       <div className={`brass-seal ${lockedJustNow ? "brass-seal-pop" : ""}`}>
@@ -364,7 +389,7 @@ export default function DashboardPage() {
                             Extend by {formatDurationFriendly(cohort.selfPaced.extensionSeconds)}
                           </button>
                         )}
-                        {isSelfPacedReviewOverdue ? (
+                        {isSelfPacedReviewOverdue && (
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -373,7 +398,18 @@ export default function DashboardPage() {
                           >
                             Prepare late-review refund
                           </button>
-                        ) : (
+                        )}
+                      </div>
+
+                      {!isSelfPacedReviewOverdue && (
+                        <div className="danger-zone">
+                          <span className="meta-text" style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                            Need to stop?
+                            <InfoTip label="leaving early">
+                              Leaving early closes new submissions now. Work you already sent is
+                              still reviewed.
+                            </InfoTip>
+                          </span>
                           <button
                             type="button"
                             className="btn btn-danger-outline"
@@ -381,15 +417,14 @@ export default function DashboardPage() {
                           >
                             Leave class early
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </>
                   )}
 
                   {isWithdrawnActive && (
                     <>
                       <div className="stack-sm" style={{ gap: 4 }}>
-                        <span className="section-kicker">{course.title}</span>
                         <h2 id={headingId} className="page-h1">
                           You left this class early
                         </h2>
@@ -424,7 +459,6 @@ export default function DashboardPage() {
                   {commitment.state === "PROVISIONAL_FAIL" && (
                     <>
                       <div className="stack-sm" style={{ gap: 4 }}>
-                        <span className="section-kicker">{course.title}</span>
                         <h2 id={headingId} className="page-h1">
                           Your work did not pass review
                         </h2>
@@ -479,7 +513,6 @@ export default function DashboardPage() {
                   {commitment.state === "APPEALED" && (
                     <>
                       <div className="stack-sm" style={{ gap: 4 }}>
-                        <span className="section-kicker">{course.title}</span>
                         <h2 id={headingId} className="page-h1">
                           A second reviewer is checking your work
                         </h2>
@@ -529,7 +562,6 @@ export default function DashboardPage() {
                   {finalized && finalized.state === "FINAL" && (
                     <>
                       <div className="stack-sm" style={{ gap: 4 }}>
-                        <span className="section-kicker">{course.title}</span>
                         <h2 id={headingId} className="page-h1">
                           {finalHeading(finalized.outcome, finalized.funds.slash === "0")}
                         </h2>
@@ -581,8 +613,7 @@ export default function DashboardPage() {
                       {isSettledPass ? (
                         <>
                           <div className="stack-sm" style={{ gap: 4 }}>
-                            <span className="section-kicker">{course.title}</span>
-                            <h2 id={headingId} className="display-md">
+                                <h2 id={headingId} className="display-md">
                               You passed.
                             </h2>
                           </div>
@@ -596,8 +627,7 @@ export default function DashboardPage() {
                         </>
                       ) : (
                         <div className="stack-sm" style={{ gap: 4 }}>
-                          <span className="section-kicker">{course.title}</span>
-                          <h2 id={headingId} className="page-h1">
+                            <h2 id={headingId} className="page-h1">
                             {isSettledFail
                               ? "Class ended · Partial refund sent"
                               : "Class cancelled · Full refund sent"}
@@ -787,9 +817,11 @@ export default function DashboardPage() {
                       </div>
                     </>
                   )}
+                  </div>
                 </section>
 
-                <aside className="panel stack-md" aria-labelledby={ledgerId}>
+                <div className="split-side">
+                <aside className="side-card" aria-labelledby={ledgerId}>
                   <div
                     style={{
                       display: "flex",
@@ -798,7 +830,10 @@ export default function DashboardPage() {
                       gap: 8,
                     }}
                   >
-                    <h3 id={ledgerId} className="panel-h3">
+                    <h3 id={ledgerId} className="side-card-title">
+                      <span className="icon-chip icon-chip-sm tint-butter" aria-hidden="true">
+                        <CoinsIcon width={16} height={16} />
+                      </span>
                       Deposit summary
                     </h3>
                     <button
@@ -891,9 +926,15 @@ export default function DashboardPage() {
                     )}
                   </dl>
 
-                  <hr className="section-rule" />
+                </aside>
 
-                  <h3 className="panel-h3">Key dates</h3>
+                <aside className="side-card" aria-label="Key dates">
+                  <h3 className="side-card-title">
+                    <span className="icon-chip icon-chip-sm tint-sky" aria-hidden="true">
+                      <CalendarIcon width={16} height={16} />
+                    </span>
+                    Key dates
+                  </h3>
                   <dl className="kv-list">
                     <div className="kv-row">
                       <dt>Joined</dt>
@@ -1001,9 +1042,40 @@ export default function DashboardPage() {
                     </div>
                   </details>
                 </aside>
+                </div>
               </div>
             );
           })}
+
+          <section className="stack-md" aria-labelledby="up-next-heading" style={{ paddingTop: 16 }}>
+            <h2 id="up-next-heading" className="section-h2">
+              Up next
+            </h2>
+            <div className="up-next-grid">
+              <article className="card card-link side-card">
+                <span className="side-card-title">
+                  <span className="icon-chip tint-lilac" aria-hidden="true">
+                    <RouteIcon width={18} height={18} />
+                  </span>
+                  <Link href={LEARNING_PATH_URL} className="stretched-link">
+                    {LEARNING_PATH_TITLE} path
+                  </Link>
+                </span>
+                <span className="meta-text">Next: Solana Transaction Lab</span>
+              </article>
+              <article className="card card-link side-card">
+                <span className="side-card-title">
+                  <span className="icon-chip tint-apricot" aria-hidden="true">
+                    <SummitIcon width={18} height={18} />
+                  </span>
+                  <Link href={CHALLENGE_URL} className="stretched-link">
+                    Challenges
+                  </Link>
+                </span>
+                <span className="meta-text">Unlocks with verified passes</span>
+              </article>
+            </div>
+          </section>
         </div>
       )}
     </>

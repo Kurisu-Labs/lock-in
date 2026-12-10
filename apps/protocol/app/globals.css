@@ -1,5 +1,6 @@
-/* Lock-In Protocol. Tokens, type, panels, and focus styles come from DESIGN.md ("Maroon Ledger, Warm Hands")
-   so Protocol and Learn read as one family. The layout is calmer: wider reading columns, no hero notch,
+/* Lock-In Protocol. Tokens, type, panels, and focus styles come from DESIGN v2 ("Maroon Ledger, Warm Hands",
+   archived at design-system/archive/DESIGN-v2-maroon-ledger.md until Protocol migrates to DESIGN.md v3)
+   The layout is calmer: wider reading columns, no hero notch,
    and no learner celebration components. */
 
 :root {

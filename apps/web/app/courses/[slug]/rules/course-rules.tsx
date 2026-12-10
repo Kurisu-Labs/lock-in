@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   formatDurationFriendly,
   formatSlashPercent,
@@ -10,12 +10,18 @@ import {
   shortenSolanaAddress,
 } from "../../../../lib/format";
 import { type CourseCatalogItem, getEnrollmentWindow } from "../../../../lib/policy";
-import { TopNavBar } from "../../../_components/app-shell";
 import { CoursePolicyStatus } from "../../../_components/course-policy-status";
-import { LockIcon } from "../../../_components/icons";
+import { ArrowLeftIcon, CheckIcon, LockIcon } from "../../../_components/icons";
 import { useMockApp } from "../../../_components/mock-provider";
 import { Modal } from "../../../_components/modal";
+import { TermsPanel } from "../../../_components/terms-panel";
 import { CopyButton, CourseSubmissionDeadline, DeadlineValue } from "../../../_components/ui-primitives";
+
+type JoinStep = "terms" | "lock" | "done";
+
+function stepFromSearch(search: string): JoinStep {
+  return new URLSearchParams(search).get("step") === "lock" ? "lock" : "terms";
+}
 
 export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const {
@@ -37,6 +43,23 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const [ackTerms, setAckTerms] = useState(false);
   const [ackPublic, setAckPublic] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [requestedStep, setRequestedStep] = useState<JoinStep>("terms");
+
+  // Join steps live in the URL (?step=) so refresh and the browser Back button keep the place.
+  useEffect(() => {
+    const read = () => setRequestedStep(stepFromSearch(window.location.search));
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+
+  const goTo = (next: JoinStep) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("step", next);
+    window.history.pushState(null, "", url);
+    setRequestedStep(next);
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+  };
 
   const course = mode === "live" ? liveCourse : courseItem.course;
   if (!course) return <CoursePolicyStatus title={`Rules & deposit for ${courseItem.course.title}`} />;
@@ -60,35 +83,68 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const enrollmentWindow = mode === "live" ? getEnrollmentWindow(cohort, Date.now()) : "open";
   const canEnroll = Boolean(scenario.data?.canEnroll) && !enrollmentPaused && enrollmentWindow === "open";
   const allChecked = ackTestMode && ackTerms && ackPublic;
+  const step: JoinStep = commitment ? "done" : requestedStep;
+
+  const steps: { id: JoinStep; title: string; note: string }[] = [
+    { id: "terms", title: "Read the terms", note: "Money, dates, and fairness rules" },
+    { id: "lock", title: "Lock deposit", note: `${checkoutTotal} Test USDC from your wallet` },
+    { id: "done", title: "Locked", note: commitment ? "You are in" : "Your course starts" },
+  ];
+  const currentIndex = steps.findIndex((item) => item.id === step);
 
   return (
     <>
-      <section className="panel panel-hero panel-hero-compact stack-sm" aria-labelledby="rules-heading">
-        <TopNavBar variant="hero" />
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link href="/courses" className="breadcrumb-link">
+          Courses
+        </Link>
+        <span aria-hidden="true">/</span>
+        <Link href={courseItem.coursePath} className="breadcrumb-link">
+          {course.title}
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">Join</span>
+      </nav>
 
-        <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href="/courses" className="breadcrumb-link">
-            Courses
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link href={courseItem.coursePath} className="breadcrumb-link">
-            {course.title}
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">Rules &amp; deposit</span>
-        </nav>
-
+      <section className="panel panel-hero panel-hero-compact stack-md" aria-labelledby="rules-heading">
         <h1 id="rules-heading" className="display-md">
-          Rules &amp; deposit for {course.title}
+          Join {course.title}
         </h1>
-        <p className="prose">
+        <p className="lead">
           {cohort.selfPaced
-            ? "Your learning time starts when you confirm your deposit in Phantom."
-            : "Read these terms before putting down your deposit. The payout rules stay fixed after you join."}
+            ? "Your timer starts when you confirm the deposit."
+            : "The rules stay fixed once you join."}
         </p>
+        <ol className="stepper" aria-label="Join steps">
+          {steps.map((item, index) => {
+            const state =
+              index < currentIndex ? "done" : index === currentIndex ? "current" : "upcoming";
+            return (
+              <li
+                key={item.id}
+                className="step"
+                data-state={state}
+                aria-current={state === "current" ? "step" : undefined}
+              >
+                <span className="step-mark" aria-hidden="true">
+                  {state === "done" ? <CheckIcon width={16} height={16} /> : index + 1}
+                </span>
+                <span className="step-text">
+                  <span className="step-title">
+                    {item.title}
+                    <span className="sr-only">
+                      {state === "done" ? " (done)" : state === "current" ? " (current step)" : ""}
+                    </span>
+                  </span>
+                  <span className="step-note">{item.note}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       </section>
 
-      <div className="split-8-4">
+      {step === "terms" && (
         <section className="panel stack-lg" aria-label="Class rules and terms">
           <div className="stack-md">
             <h2 className="section-h2">Deposit &amp; refund outcomes</h2>
@@ -171,9 +227,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
           ) : (
             <p className="meta-text" style={{ margin: 0 }}>
               {hybrid
-                ? "This class has no pooled bonus. After a final outcome, you can settle your stake and course payment from My Progress."
+                ? "This class has no pooled bonus. After a final outcome, you can settle your stake and course payment from My learning."
                 : cohort.bonusPool
-                  ? "This class has no pooled bonus. You can claim your refund from My Progress after a final outcome."
+                  ? "This class has no pooled bonus. You can claim your refund from My learning after a final outcome."
                   : "No platform fee and no pooled bonus. Refunds are sent automatically, and you can also claim manually anytime."}
             </p>
           )}
@@ -312,12 +368,25 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </div>
           </details>
         </div>
-      </section>
 
-      <aside className="panel stack-md" aria-labelledby="lock-action-heading">
-        <h2 id="lock-action-heading" className="panel-h3">
-          {commitment ? "Your course" : "Start course"}
-        </h2>
+          <div className="action-row" style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+            <button type="button" className="btn btn-primary" onClick={() => goTo("lock")}>
+              Continue to deposit
+            </button>
+            <Link href={`${courseItem.coursePath}?section=lessons`} className="btn btn-tertiary">
+              Preview lessons first
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {step !== "terms" && (
+        <div className="split-8-4">
+          <section className="panel stack-md" aria-labelledby="lock-action-heading">
+            <h2 id="lock-action-heading" className="section-h2">
+              {commitment ? "Your deposit is locked" : "Lock your deposit"}
+            </h2>
+
 
         {isLoading ? (
           <div className="stack-sm" aria-live="polite">
@@ -341,11 +410,16 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
               </div>
             )}
             <p className="prose">
-              See your deadline, submission status, or refund in My Progress.
+              Your deadline and deposit status live in My learning. Start with the first lesson.
             </p>
-            <Link href="/dashboard" className="btn btn-primary">
-              Go to My Progress
-            </Link>
+            <div className="action-row">
+              <Link href={`${courseItem.coursePath}?section=lessons`} className="btn btn-primary">
+                Start lesson 1
+              </Link>
+              <Link href="/dashboard" className="btn btn-secondary">
+                Open My learning
+              </Link>
+            </div>
           </div>
         ) : enrollmentWindow !== "open" || enrollmentPaused ? (
           <div className="stack-md">
@@ -435,7 +509,20 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </Link>
           </div>
         )}
-      </aside>
+
+            {!commitment && (
+              <div className="action-row" style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                <button type="button" className="btn btn-tertiary" onClick={() => goTo("terms")}>
+                  <ArrowLeftIcon width={16} height={16} />
+                  Back to the terms
+                </button>
+              </div>
+            )}
+          </section>
+
+          <TermsPanel cohort={cohort} cutoffAt={commitment?.cutoffAt} title={commitment ? "Terms you agreed to" : "Terms you are agreeing to"} />
+        </div>
+      )}
 
       <Modal
         open={confirmOpen && canEnroll}
@@ -516,7 +603,6 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
           </div>
         </div>
       </Modal>
-    </div>
     </>
   );
 }
