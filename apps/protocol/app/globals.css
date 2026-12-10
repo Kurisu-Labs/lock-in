@@ -569,7 +569,7 @@ a:hover {
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 600ms ease-out;
+  transition: width 350ms ease-out;
 }
 
 .demo-result {
@@ -1316,6 +1316,58 @@ a:hover {
 @media (max-width: 860px) {
   .issuer-row {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* Console result detail: what happened (main) and the technical record (aside). */
+.breadcrumb {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+}
+
+.breadcrumb li + li::before {
+  content: "›";
+  margin-right: 8px;
+  color: var(--ink-3);
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--ink-2);
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 32px;
+  align-items: start;
+}
+
+.detail-main {
+  min-width: 0;
+}
+
+.detail-aside {
+  position: sticky;
+  top: 88px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large);
+}
+
+@media (max-width: 1100px) {
+  .detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detail-aside {
+    position: static;
   }
 }
 
@@ -2438,21 +2490,13 @@ textarea.input {
 }
 
 /* Console: result detail. */
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-weight: 600;
-}
-
 .progress {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
   list-style: none;
   margin: 0;
   padding: 20px 0 0;
-  border-top: 2px solid var(--maroon);
+  border-top: 1px solid var(--line-strong);
 }
 
 .progress-step {
@@ -2508,24 +2552,6 @@ textarea.input {
 
 .progress-step[data-state="upcoming"] .progress-title {
   color: var(--ink-2);
-}
-
-@media (max-width: 860px) {
-  .progress {
-    grid-template-columns: 1fr;
-  }
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px;
-}
-
-@media (max-width: 860px) {
-  .detail-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .reason {

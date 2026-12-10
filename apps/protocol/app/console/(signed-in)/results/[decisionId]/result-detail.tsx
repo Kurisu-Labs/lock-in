@@ -12,6 +12,7 @@ import {
   consoleApi,
   formatTestUsdc,
   formatTime,
+  shortKey,
   parseStatusFilter,
 } from "../../../../../lib/console-api";
 import { useSignInRedirect } from "../../../_components/console-session";
@@ -190,12 +191,21 @@ export function ResultDetailView({ decisionId }: { decisionId: string }) {
 
   return (
     <section className="workspace-page" aria-labelledby="result-title">
-      <div className="wide stack-lg">
-        <p>
-          <Link href={back} className="back-link">
-            Back to results
-          </Link>
-        </p>
+      <div className="stack-lg">
+        <nav aria-label="Breadcrumb">
+          <ol className="breadcrumb">
+            <li>
+              <Link href={back}>Results</Link>
+            </li>
+            <li aria-current="page">
+              {state.kind === "ready" ? (
+                <span className="mono">{shortKey(state.detail.attestation.learnerWallet)}</span>
+              ) : (
+                "Result"
+              )}
+            </li>
+          </ol>
+        </nav>
 
         {state.kind === "loading" ? (
           <>
@@ -263,125 +273,131 @@ function DetailBody({ detail, pending }: { detail: ResultDetail; pending: boolea
         ) : null}
       </div>
 
-      <ol className="progress" aria-label="Result progress">
-        {steps.map((step, index) => (
-          <li
-            key={step.title}
-            className="progress-step"
-            data-state={step.state}
-            aria-current={step.state === "current" ? "step" : undefined}
-          >
-            <span className="progress-mark">
-              <StepMark state={step.state} index={index} />
-            </span>
-            <span className="progress-text">
-              <span className="progress-title">
-                {step.title}
-                <span className="sr-only">: {STEP_STATE_TEXT[step.state]}</span>
-              </span>
-              <span className="meta">{step.note}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
+      <div className="detail-layout">
+        <div className="detail-main stack-lg">
+          <ol className="progress" aria-label="Result progress">
+            {steps.map((step, index) => (
+              <li
+                key={step.title}
+                className="progress-step"
+                data-state={step.state}
+                aria-current={step.state === "current" ? "step" : undefined}
+              >
+                <span className="progress-mark">
+                  <StepMark state={step.state} index={index} />
+                </span>
+                <span className="progress-text">
+                  <span className="progress-title">
+                    {step.title}
+                    <span className="sr-only">: {STEP_STATE_TEXT[step.state]}</span>
+                  </span>
+                  <span className="meta">{step.note}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
 
-      {attestation.txStatus === "FAILED" ? (
-        <div className="callout callout-fail" role="note">
-          <div className="stack-xs">
-            <p className="callout-title">
-              {attestation.errorCode ? ERROR_LABEL[attestation.errorCode] : "Execution failed"}
-            </p>
-            {attestation.errorMessage ? <p>{attestation.errorMessage}</p> : null}
-            {attestation.errorCode ? (
+          {attestation.txStatus === "FAILED" ? (
+            <div className="callout callout-fail" role="note">
+              <div className="stack-xs">
+                <p className="callout-title">
+                  {attestation.errorCode ? ERROR_LABEL[attestation.errorCode] : "Execution failed"}
+                </p>
+                {attestation.errorMessage ? <p>{attestation.errorMessage}</p> : null}
+                {attestation.errorCode ? (
+                  <p className="meta">
+                    Error code <span className="mono">{attestation.errorCode}</span>
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="stack-lg">
+            <section className="stack-md" aria-labelledby="money-title">
+              <h2 id="money-title" className="h3">
+                Learner deposit
+              </h2>
+              <MoneyBreakdown commitment={commitment} />
+            </section>
+
+            <section className="stack-md" aria-labelledby="reason-title">
+              <h2 id="reason-title" className="h3">
+                Your reason
+              </h2>
+              <blockquote className="reason">{attestation.reason}</blockquote>
               <p className="meta">
-                Error code <span className="mono">{attestation.errorCode}</span>
+                Evaluated on{" "}
+                <time dateTime={attestation.evaluatedAt}>
+                  {formatTime(attestation.evaluatedAt)}
+                </time>
               </p>
-            ) : null}
+            </section>
           </div>
         </div>
-      ) : null}
 
-      <div className="detail-grid">
-        <section className="stack-md" aria-labelledby="money-title">
-          <h2 id="money-title" className="h3">
-            Learner deposit
+        <aside className="detail-aside stack-md" aria-labelledby="record-title">
+          <h2 id="record-title" className="h3">
+            Record
           </h2>
-          <MoneyBreakdown commitment={commitment} />
-        </section>
-
-        <section className="stack-md" aria-labelledby="reason-title">
-          <h2 id="reason-title" className="h3">
-            Your reason
-          </h2>
-          <blockquote className="reason">{attestation.reason}</blockquote>
-          <p className="meta">
-            Evaluated on{" "}
-            <time dateTime={attestation.evaluatedAt}>{formatTime(attestation.evaluatedAt)}</time>
-          </p>
-        </section>
+          <dl className="kv">
+            <div className="kv-row">
+              <dt>Learner wallet</dt>
+              <dd>
+                <CopyKey value={attestation.learnerWallet} label="learner wallet" />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Course ID</dt>
+              <dd>
+                <CopyKey value={attestation.courseId} label="course ID" />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Cohort</dt>
+              <dd>
+                <CopyKey value={attestation.cohortAddress} label="cohort address" />
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Commitment</dt>
+              <dd>
+                {commitment ? (
+                  <a href={commitment.explorer.commitment} target="_blank" rel="noreferrer">
+                    View on Explorer
+                  </a>
+                ) : (
+                  <CopyKey value={attestation.commitmentAddress} label="commitment address" />
+                )}
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Decision transaction</dt>
+              <dd>
+                {commitment?.explorer.decisionTx ? (
+                  <a href={commitment.explorer.decisionTx} target="_blank" rel="noreferrer">
+                    View on Explorer
+                  </a>
+                ) : (
+                  <span className="meta">Not sent yet</span>
+                )}
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Recorded</dt>
+              <dd>
+                <time dateTime={attestation.recordedAt}>{formatTime(attestation.recordedAt)}</time>
+              </dd>
+            </div>
+            <div className="kv-row">
+              <dt>Last update</dt>
+              <dd>
+                <time dateTime={attestation.updatedAt}>{formatTime(attestation.updatedAt)}</time>
+              </dd>
+            </div>
+          </dl>
+        </aside>
       </div>
-
-      <section className="stack-md" aria-labelledby="record-title">
-        <h2 id="record-title" className="h3">
-          Record
-        </h2>
-        <dl className="kv">
-          <div className="kv-row">
-            <dt>Learner wallet</dt>
-            <dd>
-              <CopyKey value={attestation.learnerWallet} label="learner wallet" />
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Course ID</dt>
-            <dd>
-              <CopyKey value={attestation.courseId} label="course ID" />
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Cohort</dt>
-            <dd>
-              <CopyKey value={attestation.cohortAddress} label="cohort address" />
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Commitment</dt>
-            <dd>
-              {commitment ? (
-                <a href={commitment.explorer.commitment} target="_blank" rel="noreferrer">
-                  View on Explorer
-                </a>
-              ) : (
-                <CopyKey value={attestation.commitmentAddress} label="commitment address" />
-              )}
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Decision transaction</dt>
-            <dd>
-              {commitment?.explorer.decisionTx ? (
-                <a href={commitment.explorer.decisionTx} target="_blank" rel="noreferrer">
-                  View on Explorer
-                </a>
-              ) : (
-                <span className="meta">Not sent yet</span>
-              )}
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Recorded</dt>
-            <dd>
-              <time dateTime={attestation.recordedAt}>{formatTime(attestation.recordedAt)}</time>
-            </dd>
-          </div>
-          <div className="kv-row">
-            <dt>Last update</dt>
-            <dd>
-              <time dateTime={attestation.updatedAt}>{formatTime(attestation.updatedAt)}</time>
-            </dd>
-          </div>
-        </dl>
-      </section>
     </>
   );
 }

@@ -12,47 +12,70 @@ const FRAMES = [
   { id: "refunded", label: "Refunded" },
 ] as const;
 
-const FRAME_MS = 1600;
+/** Every moment of the demo. Learning fills one lesson per tick. `ms` is how long a tick stays. */
+const TICKS: readonly { frame: number; lessons: number; ms: number }[] = [
+  { frame: 0, lessons: 0, ms: 1400 },
+  { frame: 1, lessons: 0, ms: 400 },
+  { frame: 1, lessons: 1, ms: 450 },
+  { frame: 1, lessons: 2, ms: 450 },
+  { frame: 1, lessons: 3, ms: 450 },
+  { frame: 1, lessons: 4, ms: 700 },
+  { frame: 2, lessons: LESSONS, ms: 1600 },
+  { frame: 3, lessons: LESSONS, ms: 0 },
+];
+
+const LAST = TICKS.length - 1;
+
+function firstTick(frame: number): number {
+  return TICKS.findIndex((tick) => tick.frame === frame);
+}
+
+function lastTick(frame: number): number {
+  return TICKS.findLastIndex((tick) => tick.frame === frame);
+}
 
 /**
  * Home hero asset A1: one learner's deposit moving through its lifecycle.
  * Plays once, rests on "Refunded", can be replayed or stepped, and is static under reduced motion.
  */
 export function CommitmentDemo() {
-  const [frame, setFrame] = useState(FRAMES.length - 1);
+  const [tick, setTick] = useState(LAST);
   const timer = useRef<number | null>(null);
 
   const stop = useCallback(() => {
-    if (timer.current !== null) window.clearInterval(timer.current);
+    if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
   }, []);
 
-  const play = useCallback(() => {
-    stop();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setFrame(FRAMES.length - 1);
-      return;
-    }
-    setFrame(0);
-    timer.current = window.setInterval(() => {
-      setFrame((current) => {
-        if (current >= FRAMES.length - 1) {
-          stop();
-          return current;
-        }
-        return current + 1;
-      });
-    }, FRAME_MS);
-  }, [stop]);
+  /** Plays ticks `from` through `to`, then rests on `to`. */
+  const run = useCallback(
+    (from: number, to: number) => {
+      stop();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        setTick(to);
+        return;
+      }
+      const advance = (index: number) => {
+        setTick(index);
+        if (index >= to) return;
+        timer.current = window.setTimeout(() => advance(index + 1), TICKS[index].ms);
+      };
+      advance(from);
+    },
+    [stop],
+  );
+
+  const play = useCallback(() => run(0, LAST), [run]);
 
   useEffect(() => {
     play();
     return stop;
   }, [play, stop]);
 
-  const current = FRAMES[frame].id;
-  const lessonsDone = frame === 0 ? 0 : frame === 1 ? 2 : LESSONS;
+  const frame = TICKS[tick].frame;
+  const lessonsDone = TICKS[tick].lessons;
   const progress = (lessonsDone / LESSONS) * 100;
+  const current = FRAMES[frame].id;
 
   return (
     <figure className="demo-card" aria-label="Example commitment, from deposit to refund">
@@ -108,10 +131,7 @@ export function CommitmentDemo() {
                 className="demo-step"
                 aria-current={index === frame ? "step" : undefined}
                 data-done={index < frame || undefined}
-                onClick={() => {
-                  stop();
-                  setFrame(index);
-                }}
+                onClick={() => run(firstTick(index), lastTick(index))}
               >
                 {item.label}
               </button>
