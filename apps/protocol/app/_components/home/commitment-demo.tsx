@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookIcon, CheckIcon, LockIcon, RefreshIcon, UnlockIcon } from "../icons";
 
+const LESSONS = 4;
+
 const FRAMES = [
   { id: "locked", label: "Locked" },
   { id: "learning", label: "Learning" },
@@ -49,7 +51,8 @@ export function CommitmentDemo() {
   }, [play, stop]);
 
   const current = FRAMES[frame].id;
-  const progress = frame === 0 ? 8 : frame === 1 ? 62 : 100;
+  const lessonsDone = frame === 0 ? 0 : frame === 1 ? 2 : LESSONS;
+  const progress = (lessonsDone / LESSONS) * 100;
 
   return (
     <figure className="demo-card" aria-label="Example commitment, from deposit to refund">
@@ -85,7 +88,7 @@ export function CommitmentDemo() {
         <span className="demo-bar" aria-hidden="true">
           <span className="demo-bar-fill" style={{ width: `${progress}%` }} />
         </span>
-        <span className="meta mono">{frame === 0 ? "0/4" : frame === 1 ? "3/4" : "4/4"}</span>
+        <span className="meta mono">{`${lessonsDone}/${LESSONS}`}</span>
       </div>
 
       <div className="demo-result" data-show={frame >= 2 || undefined}>
