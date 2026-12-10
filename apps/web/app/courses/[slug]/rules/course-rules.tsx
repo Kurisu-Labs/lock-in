@@ -126,7 +126,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   {failSlash} ({formatSlashPercent(cohort.slashBps)})
                 </td>
                 <td data-label="When this happens">
-                  Deadline missed, appeal upheld, or left early without passing work.
+                  The result stays a fail after the appeal window, or a reviewer confirms it on appeal.
                 </td>
               </tr>
               <tr>
@@ -148,13 +148,18 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
 
           {showPooledBonus && cohort.bonusPool ? (
             <p className="meta-text" style={{ margin: 0 }}>
-              Principal refunds and cohort bonuses settle in separate transactions. Passing learners
-              may claim a pro-rata share of slashed funds up to{" "}
-              <span className="money">{formatSlashPercent(cohort.bonusPool.bonusCapBps)}</span> of
-              their stake after the pool snapshot finalizes (claim window:{" "}
-              {formatDurationFriendly(cohort.bonusPool.claimDurationSeconds)}, protocol fee:{" "}
-              <span className="money">{formatSlashPercent(cohort.bonusPool.protocolFeeBps)}</span>
-              ). If every learner passes with no slashes, the pool bonus is 0.00 Test USDC.
+              If you pass, you may also get a share of the deposits deducted from learners who fail.
+              Your bonus is capped at{" "}
+              <span className="money">
+                {formatUsdcAmount(
+                  ((BigInt(cohort.openingPreview.principal) * BigInt(cohort.bonusPool.bonusCapBps)) / BigInt(10_000)).toString(),
+                  cohort.decimals,
+                )} Test USDC
+              </span>.
+              Bonuses open after sign-ups close and every result settles. The claim window lasts{" "}
+              {formatDurationFriendly(cohort.bonusPool.claimDurationSeconds)}.
+              {cohort.bonusPool.protocolFeeBps > 0 && ` The pool fee is ${formatSlashPercent(cohort.bonusPool.protocolFeeBps)}.`}
+              {" "}If nobody has a deduction, there is no bonus.
             </p>
           ) : (
             <p className="meta-text" style={{ margin: 0 }}>

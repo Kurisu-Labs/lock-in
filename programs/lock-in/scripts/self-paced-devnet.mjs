@@ -73,6 +73,15 @@ function seconds(env, fallback) {
 	return value;
 }
 
+function basisPoints(env, maximum) {
+	const value = Number(process.env[env] ?? 0);
+	assert(
+		Number.isSafeInteger(value) && value >= 0 && value <= maximum,
+		`${env} must be an integer between 0 and ${maximum} basis points.`,
+	);
+	return value;
+}
+
 async function target(connection, program) {
 	assert.equal(
 		await connection.getGenesisHash(),
@@ -156,7 +165,7 @@ function cohortConfig(plan, derived, roles, reserve) {
 	return {
 		cohortId: [...derived.cohortId],
 		principal: bn(principal),
-		slashBps: 0,
+		slashBps: plan.slashBps,
 		enrollmentOpensAt: bn(plan.enrollmentOpensAt),
 		enrollmentClosesAt: bn(plan.enrollmentClosesAt),
 		courseDeadlineAt: bn(plan.courseDeadlineAt),
@@ -170,7 +179,7 @@ function cohortConfig(plan, derived, roles, reserve) {
 		reserve,
 		feeDestination: null,
 		protocolFeeBps: 0,
-		bonusCapBps: 0,
+		bonusCapBps: plan.bonusCapBps,
 		poolFinalizeDeadlineAt: bn(plan.poolFinalizeDeadlineAt),
 		claimDurationSeconds: bn(plan.claimDurationSeconds),
 	};
@@ -590,8 +599,8 @@ async function main() {
 			mint: pub(mint),
 			rubricVersion,
 			principal: principal.toString(),
-			slashBps: 0,
-			bonusCapBps: 0,
+			slashBps: basisPoints("LOCKIN_SMOKE_SLASH_BPS", liveTarget.protocolMaxSlashBps),
+			bonusCapBps: basisPoints("LOCKIN_SMOKE_BONUS_CAP_BPS", 10_000),
 			protocolFeeBps: 0,
 			enrollmentOpensAt: now - 30,
 			enrollmentClosesAt,
