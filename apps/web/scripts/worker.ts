@@ -5,10 +5,15 @@ import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "pg";
 import { buildFixedRewardSettlementTransaction } from "../lib/client/escrow";
 import { computeLearnerBonusAmount } from "../lib/bonus-pool";
+import {
+  PostgresB2bWorkerStore,
+  runB2bWorkerCycle,
+} from "../lib/server/b2b-worker";
 import { getServerConfig } from "../lib/server/config";
 import { toRfc3339Seconds } from "../lib/server/crypto";
 import { createDbPool } from "../lib/server/db";
 import { loadLocalEnv } from "../lib/server/env-loader";
+import { buildApprovedCohortMappings } from "../lib/server/pass-proof";
 import {
   type ExistingSettlementJob,
   RetryExhaustedError,
@@ -194,6 +199,76 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
   const verifier = process.env.LOCKIN_VERIFIER_KEYPAIR
     ? await loadKeypairFromEnv("LOCKIN_VERIFIER_KEYPAIR")
     : null;
+  const verifierProgram = verifier
+    ? createSignedAnchorProgram(config.rpcUrl, verifier, cohort.programId)
+    : null;
+
+  // Execute pending B2B signed-attestation decisions across all approved cohorts first.
+  const approvedCohortAddresses = buildApprovedCohortMappings(config).map(
+    (entry) => entry.policyAddress,
+  );
+  const b2bStore = new PostgresB2bWorkerStore(pool);
+  const b2bSummary = await runB2bWorkerCycle({
+    cohortAddresses: approvedCohortAddresses.length > 0 ? approvedCohortAddresses : undefined,
+    chainClient: chain,
+    store: b2bStore,
+    verifierWallet: verifier ? verifier.publicKey.toBase58() : null,
+    sender:
+      verifier && verifierProgram
+        ? {
+            async sendRecordPass({ cohort: targetCohort, commitment: targetCommitment, evaluatedAtSec }) {
+              const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
+              const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
+              if (targetCohort.policyVersion === "v2") {
+                return verifierProgram.program.methods
+                  .recordPassV2(new BN(evaluatedAtSec))
+                  .accountsStrict({
+                    verifier: verifier.publicKey,
+                    policy: targetPolicyPubkey,
+                    commitment: targetCommitmentPubkey,
+                    bonusPool: deriveBonusPoolPda(
+                      new PublicKey(targetCohort.programId),
+                      targetPolicyPubkey,
+                    ),
+                  })
+                  .rpc();
+              }
+              return verifierProgram.program.methods
+                .recordPass(new BN(evaluatedAtSec))
+                .accountsStrict({
+                  verifier: verifier.publicKey,
+                  policy: targetPolicyPubkey,
+                  commitment: targetCommitmentPubkey,
+                })
+                .rpc();
+            },
+            async sendRecordProvisionalFail({ cohort: targetCohort, commitment: targetCommitment }) {
+              const targetPolicyPubkey = new PublicKey(targetCohort.cohortAddress);
+              const targetCommitmentPubkey = new PublicKey(targetCommitment.address);
+              if (targetCohort.policyVersion === "v2") {
+                return verifierProgram.program.methods
+                  .recordProvisionalFailV2()
+                  .accountsStrict({
+                    verifier: verifier.publicKey,
+                    policy: targetPolicyPubkey,
+                    commitment: targetCommitmentPubkey,
+                  })
+                  .rpc();
+              }
+              return verifierProgram.program.methods
+                .recordProvisionalFail()
+                .accountsStrict({
+                  verifier: verifier.publicKey,
+                  policy: targetPolicyPubkey,
+                  commitment: targetCommitmentPubkey,
+                })
+                .rpc();
+            },
+          }
+        : null,
+    cycleNow: new Date(),
+  });
+
   const verifierMatchesCohort = verifier?.publicKey.toBase58() === cohort.verifier;
   if (verifier && !verifierMatchesCohort) {
     console.warn(
@@ -201,9 +276,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
     );
   }
   const activeVerifier = verifier && verifierMatchesCohort ? verifier : null;
-  const verifierSigned = activeVerifier
-    ? createSignedAnchorProgram(config.rpcUrl, activeVerifier, cohort.programId)
-    : null;
+  const verifierSigned = activeVerifier ? verifierProgram : null;
 
   const autoPassStore = new PostgresAutoPassStore(pool);
   const syncedCommitments: OnChainCommitment[] = [];
@@ -541,7 +614,7 @@ async function runWorkerCycle(pool: Pool, chain: SolanaChainClient): Promise<voi
 
   const reconciliation = reconcileCohortCommitments(syncedCommitments);
   console.log(
-    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} bonusClaims=${bonusClaimsRelayed} mismatches=${reconciliation.mismatchCommitments.length}`,
+    `[worker] synced=${reconciliation.totalCommitments} active=${reconciliation.activeCount} final=${reconciliation.finalCount} settled=${reconciliation.settledCount} autoPassed=${autoPassedCount} mentorQueue=${mentorQueueCount} b2bConfirmed=${b2bSummary.confirmed + b2bSummary.reconciled} b2bWaiting=${b2bSummary.waitingForCutoff} b2bFailed=${b2bSummary.failed} bonusClaims=${bonusClaimsRelayed} mismatches=${reconciliation.mismatchCommitments.length}`,
   );
 }
 

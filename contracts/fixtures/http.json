@@ -1893,5 +1893,127 @@
         }
       }
     }
+  },
+  "b2bAttestationStatusPending": {
+    "operationId": "getB2bAttestationStatus",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+        "reviewDecisionId": "b8c4e5f1-2345-4678-9abc-def012345678",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+        "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "policyVersion": "v2",
+        "outcome": "PASS",
+        "action": "RECORD_PASS",
+        "reason": "Verified milestone completion in simulated partner LMS.",
+        "txStatus": "PENDING",
+        "txSignature": null,
+        "errorCode": null,
+        "errorMessage": null,
+        "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+        "evaluatedAt": "2027-01-14T12:00:00Z",
+        "recordedAt": "2027-01-14T12:10:00Z",
+        "confirmedAt": null,
+        "updatedAt": "2027-01-14T12:10:00Z"
+      }
+    }
+  },
+  "b2bAttestationStatusConfirmed": {
+    "operationId": "getB2bAttestationStatus",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+        "reviewDecisionId": "b8c4e5f1-2345-4678-9abc-def012345678",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+        "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "policyVersion": "v2",
+        "outcome": "PASS",
+        "action": "RECORD_PASS",
+        "reason": "Verified milestone completion in simulated partner LMS.",
+        "txStatus": "CONFIRMED",
+        "txSignature": "5MDYvuEstzyFwk4ZT62SQ2yxXpe91DLPaK81opFmcTpS8jL3zbAHj6zXXrtGirXYkgufiHoBRGPYfLpCp6Kq2viZ",
+        "errorCode": null,
+        "errorMessage": null,
+        "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+        "evaluatedAt": "2027-01-14T12:00:00Z",
+        "recordedAt": "2027-01-14T12:10:00Z",
+        "confirmedAt": "2027-01-14T12:10:15Z",
+        "updatedAt": "2027-01-14T12:10:15Z"
+      }
+    }
+  },
+  "b2bAttestationStatusFailed": {
+    "operationId": "getB2bAttestationStatus",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "partner-solana-guild-devnet",
+        "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c06",
+        "reviewDecisionId": "b8c4e5f1-2345-4678-9abc-def012345679",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+        "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        "cohortId": "d36650cf-1497-4f5a-8b15-2fc7d28db6e4",
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "learnerWallet": "AG9ZypHFV3vz2dJXomiDvyNDFkCyXHp83yFodCqFJDWM",
+        "policyVersion": "v2",
+        "outcome": "PROVISIONAL_FAIL",
+        "action": "RECORD_PROVISIONAL_FAIL",
+        "reason": "Missing final project submission in partner LMS.",
+        "txStatus": "FAILED",
+        "txSignature": null,
+        "errorCode": "REVIEW_WINDOW_EXPIRED",
+        "errorMessage": "Commitment review window expired before the verifier decision could be executed.",
+        "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+        "evaluatedAt": "2027-01-14T12:00:00Z",
+        "recordedAt": "2027-01-14T12:10:00Z",
+        "confirmedAt": null,
+        "updatedAt": "2027-01-17T00:01:00Z"
+      }
+    }
+  },
+  "b2bAttestationStatusNotFound": {
+    "operationId": "getB2bAttestationStatus",
+    "response": {
+      "status": 404,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "ATTESTATION_NOT_FOUND",
+        "message": "Attestation not found for this issuer and decision ID."
+      }
+    }
+  },
+  "b2bAttestationStatusUnauthorized": {
+    "operationId": "getB2bAttestationStatus",
+    "response": {
+      "status": 401,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "code": "UNAUTHENTICATED",
+        "message": "Valid internal B2B API key required."
+      }
+    }
   }
 }

@@ -264,6 +264,46 @@ paths:
           $ref: '#/components/responses/PrivateCourseError'
         '503':
           $ref: '#/components/responses/PrivateCourseError'
+  /v1/internal/b2b/attestations/{issuerId}/{decisionId}:
+    get:
+      tags: [B2B]
+      operationId: getB2bAttestationStatus
+      summary: Get execution status for a submitted B2B attestation.
+      description: >-
+        Internal B2B status endpoint behind the required x-lockin-internal-key header.
+        Returns the partner attestation metadata, current review decision transaction status
+        (PENDING, CONFIRMED, or FAILED), on-chain signature, confirmation timestamp, and
+        partner-safe error details when FAILED.
+      parameters:
+        - name: issuerId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        - name: decisionId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Recorded B2B attestation execution status.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2bAttestationStatusResponse'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/course:
     get:
       tags: [Course]
@@ -1379,7 +1419,7 @@ components:
         action:
           enum: [RECORD_PASS, RECORD_PROVISIONAL_FAIL]
         txStatus:
-          enum: [PENDING, CONFIRMED]
+          enum: [PENDING, CONFIRMED, FAILED]
         txSignature:
           type: [string, 'null']
         canonicalHash:
@@ -1387,6 +1427,122 @@ components:
           pattern: '^[0-9a-f]{64}$'
         recordedAt:
           $ref: '#/components/schemas/Timestamp'
+    B2bExecutionErrorCode:
+      type: string
+      enum:
+        - COMMITMENT_NOT_ACTIVE
+        - REVIEW_WINDOW_EXPIRED
+        - VERIFIER_MISMATCH
+        - CHAIN_REJECTED
+        - RETRY_EXHAUSTED
+    B2bAttestationStatusResponse:
+      type: object
+      required:
+        - issuerId
+        - decisionId
+        - reviewDecisionId
+        - commitmentAddress
+        - cohortAddress
+        - cohortId
+        - courseId
+        - learnerWallet
+        - policyVersion
+        - outcome
+        - action
+        - reason
+        - txStatus
+        - txSignature
+        - errorCode
+        - errorMessage
+        - canonicalHash
+        - evaluatedAt
+        - recordedAt
+        - confirmedAt
+        - updatedAt
+      additionalProperties: false
+      properties:
+        issuerId:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{2,63}$'
+        decisionId:
+          $ref: '#/components/schemas/Id'
+        reviewDecisionId:
+          $ref: '#/components/schemas/Id'
+        commitmentAddress:
+          $ref: '#/components/schemas/PublicKey'
+        cohortAddress:
+          $ref: '#/components/schemas/PublicKey'
+        cohortId:
+          $ref: '#/components/schemas/Id'
+        courseId:
+          $ref: '#/components/schemas/Id'
+        learnerWallet:
+          $ref: '#/components/schemas/PublicKey'
+        policyVersion:
+          enum: [v1, v2]
+        outcome:
+          enum: [PASS, PROVISIONAL_FAIL]
+        action:
+          enum: [RECORD_PASS, RECORD_PROVISIONAL_FAIL]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 240
+          description: Partner-supplied reason text without any internal prefix.
+        txStatus:
+          enum: [PENDING, CONFIRMED, FAILED]
+        txSignature:
+          type: [string, 'null']
+        errorCode:
+          oneOf:
+            - $ref: '#/components/schemas/B2bExecutionErrorCode'
+            - type: 'null'
+        errorMessage:
+          type: [string, 'null']
+          description: Single partner-safe sentence describing why execution failed. Null unless txStatus is FAILED.
+        canonicalHash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        evaluatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        recordedAt:
+          $ref: '#/components/schemas/Timestamp'
+        confirmedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+      allOf:
+        - if:
+            properties:
+              txStatus:
+                const: FAILED
+          then:
+            properties:
+              errorCode:
+                $ref: '#/components/schemas/B2bExecutionErrorCode'
+              errorMessage:
+                type: string
+                minLength: 1
+              confirmedAt:
+                type: 'null'
+          else:
+            properties:
+              errorCode:
+                type: 'null'
+              errorMessage:
+                type: 'null'
+        - if:
+            properties:
+              txStatus:
+                const: CONFIRMED
+          then:
+            properties:
+              confirmedAt:
+                $ref: '#/components/schemas/Timestamp'
+          else:
+            properties:
+              confirmedAt:
+                type: 'null'
     Error:
       type: object
       required: [code, message]
@@ -1398,6 +1554,7 @@ components:
             - UNAUTHENTICATED
             - ATTESTATION_CONFLICT
             - ATTESTATION_EXPIRED
+            - ATTESTATION_NOT_FOUND
             - CHALLENGE_INVALID
             - CHALLENGE_LOCKED
             - CHALLENGE_NOT_FOUND

@@ -1,19 +1,26 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import type { Pool } from "pg";
 import {
   type B2bAttestationDecisionResponse,
   type B2bAttestationPayload,
+  type B2bAttestationStatusResponse,
+  type B2bExecutionErrorCode,
   MAX_ATTESTATION_TTL_SECONDS,
   MAX_ISSUED_AT_SKEW_SECONDS,
   hashB2bAttestation,
+  isValidB2bIssuerId,
+  isValidB2bUuid,
   parseB2bAttestationRequest,
   parseRfc3339Seconds,
   verifyB2bAttestationSignature,
 } from "../b2b/attestation";
+import { getServerConfig } from "./config";
 import { toRfc3339Seconds } from "./crypto";
+import { getDbPool } from "./db";
 import { type ApiErrorCode, apiError, apiJson } from "./http";
-import { type ChainClient, ChainUnavailableError } from "./solana";
+import { buildApprovedCohortMappings } from "./pass-proof";
+import { type ChainClient, ChainUnavailableError, SolanaChainClient } from "./solana";
 
 if (typeof window !== "undefined") {
   throw new Error(
@@ -76,7 +83,7 @@ export interface B2bStoredAttestationRecord {
   commitmentAddress: string;
   outcome: B2bAttestationPayload["outcome"];
   action: B2bDecisionAction;
-  txStatus: "PENDING" | "CONFIRMED";
+  txStatus: "PENDING" | "CONFIRMED" | "FAILED";
   txSignature: string | null;
   recordedAt: string;
 }
@@ -103,6 +110,10 @@ export interface B2bAttestationStore {
     issuerId: string,
     decisionId: string,
   ): Promise<B2bStoredAttestationRecord | null>;
+  getAttestationStatus(
+    issuerId: string,
+    decisionId: string,
+  ): Promise<B2bAttestationStatusResponse | null>;
   reserveDecisionAndAttestation(params: {
     attestation: B2bAttestationPayload;
     signature: string;
@@ -144,7 +155,7 @@ export interface MemoryReviewDecisionEntry {
 }
 
 export class MemoryB2bAttestationStore implements B2bAttestationStore {
-  private readonly attestations = new Map<string, B2bStoredAttestationRecord>();
+  private readonly attestations = new Map<string, B2bAttestationStatusResponse>();
   readonly reviewDecisions: MemoryReviewDecisionEntry[] = [];
 
   private key(issuerId: string, decisionId: string): string {
@@ -159,11 +170,60 @@ export class MemoryB2bAttestationStore implements B2bAttestationStore {
     this.reviewDecisions.push(entry);
   }
 
+  private toStoredRecord(entry: B2bAttestationStatusResponse): B2bStoredAttestationRecord {
+    return {
+      issuerId: entry.issuerId,
+      decisionId: entry.decisionId,
+      canonicalHash: entry.canonicalHash,
+      reviewDecisionId: entry.reviewDecisionId,
+      commitmentAddress: entry.commitmentAddress,
+      outcome: entry.outcome,
+      action: entry.action,
+      txStatus: entry.txStatus,
+      txSignature: entry.txSignature,
+      recordedAt: entry.recordedAt,
+    };
+  }
+
   async findAttestation(
     issuerId: string,
     decisionId: string,
   ): Promise<B2bStoredAttestationRecord | null> {
-    return this.attestations.get(this.key(issuerId, decisionId)) ?? null;
+    const entry = this.attestations.get(this.key(issuerId, decisionId));
+    return entry ? this.toStoredRecord(entry) : null;
+  }
+
+  async getAttestationStatus(
+    issuerId: string,
+    decisionId: string,
+  ): Promise<B2bAttestationStatusResponse | null> {
+    const entry = this.attestations.get(this.key(issuerId, decisionId));
+    return entry ? { ...entry } : null;
+  }
+
+  setExecutionStatus(params: {
+    issuerId: string;
+    decisionId: string;
+    txStatus: "CONFIRMED" | "FAILED";
+    txSignature: string | null;
+    confirmedAt: string | null;
+    updatedAt: string;
+    errorCode: B2bExecutionErrorCode | null;
+    errorMessage: string | null;
+  }): void {
+    const entry = this.attestations.get(this.key(params.issuerId, params.decisionId));
+    if (!entry) return;
+    entry.txStatus = params.txStatus;
+    entry.txSignature = params.txSignature;
+    entry.confirmedAt = params.txStatus === "CONFIRMED" ? params.confirmedAt : null;
+    entry.updatedAt = params.updatedAt;
+    entry.errorCode = params.txStatus === "FAILED" ? params.errorCode : null;
+    entry.errorMessage = params.txStatus === "FAILED" ? params.errorMessage : null;
+    const decision = this.reviewDecisions.find((d) => d.id === entry.reviewDecisionId);
+    if (decision) {
+      decision.txStatus = params.txStatus;
+      decision.txSignature = params.txSignature;
+    }
   }
 
   async reserveDecisionAndAttestation(params: {
@@ -179,7 +239,7 @@ export class MemoryB2bAttestationStore implements B2bAttestationStore {
     );
     if (existing) {
       if (existing.canonicalHash === params.canonicalHash) {
-        return { kind: "REPLAYED", record: existing };
+        return { kind: "REPLAYED", record: this.toStoredRecord(existing) };
       }
       return { kind: "ATTESTATION_CONFLICT" };
     }
@@ -215,14 +275,25 @@ export class MemoryB2bAttestationStore implements B2bAttestationStore {
     this.attestations.set(this.key(params.attestation.issuerId, params.attestation.decisionId), {
       issuerId: params.attestation.issuerId,
       decisionId: params.attestation.decisionId,
-      canonicalHash: params.canonicalHash,
       reviewDecisionId,
       commitmentAddress: params.attestation.commitmentAddress,
+      cohortAddress: params.attestation.cohortAddress,
+      cohortId: params.attestation.cohortId,
+      courseId: params.attestation.courseId,
+      learnerWallet: params.attestation.learnerWallet,
+      policyVersion: params.attestation.policyVersion,
       outcome: params.attestation.outcome,
       action: params.action,
+      reason: params.attestation.reason,
       txStatus: "PENDING",
       txSignature: null,
+      errorCode: null,
+      errorMessage: null,
+      canonicalHash: params.canonicalHash,
+      evaluatedAt: params.attestation.evaluatedAt,
       recordedAt,
+      confirmedAt: null,
+      updatedAt: recordedAt,
     });
 
     return { kind: "RESERVED", reviewDecisionId, recordedAt };
@@ -240,10 +311,17 @@ export class MemoryB2bAttestationStore implements B2bAttestationStore {
       decision.txStatus = params.txStatus;
       decision.txSignature = params.txSignature;
     }
+    const nowIso = toRfc3339Seconds(new Date());
     for (const stored of this.attestations.values()) {
       if (stored.reviewDecisionId === params.reviewDecisionId) {
         stored.txStatus = params.txStatus;
         stored.txSignature = params.txSignature;
+        if (params.txStatus === "CONFIRMED") {
+          stored.confirmedAt = stored.confirmedAt ?? nowIso;
+          stored.updatedAt = nowIso;
+          stored.errorCode = null;
+          stored.errorMessage = null;
+        }
       }
     }
   }
@@ -304,7 +382,7 @@ export class PostgresB2bAttestationStore implements B2bAttestationStore {
     );
 
     const row = result.rows[0];
-    if (!row || row.tx_status === "FAILED") {
+    if (!row) {
       return null;
     }
 
@@ -319,6 +397,98 @@ export class PostgresB2bAttestationStore implements B2bAttestationStore {
       txStatus: row.tx_status,
       txSignature: row.tx_signature,
       recordedAt: toRfc3339Seconds(new Date(row.created_at)),
+    };
+  }
+
+  async getAttestationStatus(
+    issuerId: string,
+    decisionId: string,
+  ): Promise<B2bAttestationStatusResponse | null> {
+    const result = await this.pool.query<{
+      issuer_id: string;
+      decision_id: string;
+      review_decision_id: string;
+      commitment_address: string;
+      cohort_address: string;
+      cohort_id: string;
+      course_id: string;
+      learner_wallet: string;
+      policy_version: "v1" | "v2";
+      outcome: B2bAttestationPayload["outcome"];
+      action: B2bDecisionAction;
+      reason: string;
+      tx_status: "PENDING" | "CONFIRMED" | "FAILED";
+      tx_signature: string | null;
+      error_code: B2bExecutionErrorCode | null;
+      error_message: string | null;
+      payload_hash: string;
+      evaluated_at: Date | string;
+      created_at: Date | string;
+      confirmed_at: Date | string | null;
+      updated_at: Date | string;
+    }>(
+      `
+      SELECT
+        a.issuer_id,
+        a.decision_id,
+        a.review_decision_id,
+        a.commitment_address,
+        a.cohort_address,
+        a.cohort_id,
+        a.course_id,
+        a.learner_wallet,
+        a.policy_version,
+        a.outcome,
+        rd.action,
+        a.reason,
+        rd.tx_status,
+        rd.tx_signature,
+        a.error_code,
+        a.error_message,
+        a.payload_hash,
+        a.evaluated_at,
+        a.created_at,
+        a.confirmed_at,
+        COALESCE(rd.updated_at, rd.created_at) AS updated_at
+      FROM b2b_attestations AS a
+      JOIN review_decisions AS rd ON rd.id = a.review_decision_id
+      WHERE a.issuer_id = $1 AND a.decision_id = $2
+      LIMIT 1
+      `,
+      [issuerId, decisionId],
+    );
+
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const updatedAt = toRfc3339Seconds(new Date(row.updated_at));
+    const confirmedAt =
+      row.tx_status === "CONFIRMED"
+        ? toRfc3339Seconds(new Date(row.confirmed_at ?? row.updated_at))
+        : null;
+
+    return {
+      issuerId: row.issuer_id,
+      decisionId: row.decision_id,
+      reviewDecisionId: row.review_decision_id,
+      commitmentAddress: row.commitment_address,
+      cohortAddress: row.cohort_address,
+      cohortId: row.cohort_id,
+      courseId: row.course_id,
+      learnerWallet: row.learner_wallet,
+      policyVersion: row.policy_version,
+      outcome: row.outcome,
+      action: row.action,
+      reason: row.reason,
+      txStatus: row.tx_status,
+      txSignature: row.tx_signature,
+      errorCode: row.tx_status === "FAILED" ? row.error_code : null,
+      errorMessage: row.tx_status === "FAILED" ? row.error_message : null,
+      canonicalHash: row.payload_hash,
+      evaluatedAt: toRfc3339Seconds(new Date(row.evaluated_at)),
+      recordedAt: toRfc3339Seconds(new Date(row.created_at)),
+      confirmedAt,
+      updatedAt,
     };
   }
 
@@ -373,7 +543,7 @@ export class PostgresB2bAttestationStore implements B2bAttestationStore {
       );
 
       const existing = existingRes.rows[0];
-      if (existing && existing.tx_status !== "FAILED") {
+      if (existing) {
         await client.query("COMMIT");
         if (existing.payload_hash === params.canonicalHash) {
           return {
@@ -508,6 +678,17 @@ export class PostgresB2bAttestationStore implements B2bAttestationStore {
         [params.reviewDecisionId, params.txSignature],
       );
 
+      await this.pool.query(
+        `
+        UPDATE b2b_attestations
+        SET confirmed_at = COALESCE(confirmed_at, clock_timestamp()),
+            error_code = NULL,
+            error_message = NULL
+        WHERE review_decision_id = $1
+        `,
+        [params.reviewDecisionId],
+      );
+
       if (params.action === "RECORD_PASS") {
         await this.pool.query(
           `
@@ -555,7 +736,18 @@ export class PostgresB2bAttestationStore implements B2bAttestationStore {
           `,
           [params.issuerId, params.decisionId, params.reviewDecisionId],
         );
-        if (params.action === "RECORD_PASS") {
+        await this.pool.query(
+        `
+        UPDATE b2b_attestations
+        SET confirmed_at = COALESCE(confirmed_at, clock_timestamp()),
+            error_code = NULL,
+            error_message = NULL
+        WHERE review_decision_id = $1
+        `,
+        [params.reviewDecisionId],
+      );
+
+      if (params.action === "RECORD_PASS") {
           await client.query(
             `
             INSERT INTO settlement_jobs (id, commitment_address, job_type, status, attempts, tx_signature, last_error, updated_at)
@@ -892,7 +1084,7 @@ export async function verifyAndRecordB2bAttestation(
       signature,
       canonicalHash,
       action,
-      verifierWallet: deps.executor.verifierWallet,
+      verifierWallet: deps.executor.verifierWallet || cohort.verifier,
       recordedAt: nowDate,
     });
   } catch {
@@ -979,10 +1171,106 @@ export async function verifyAndRecordB2bAttestation(
   }
 }
 
+export type InternalKeyCheckResult =
+  | { ok: true }
+  | {
+      ok: false;
+      status: 401 | 503;
+      code: "UNAUTHENTICATED" | "TEMPORARILY_UNAVAILABLE";
+      message: string;
+    };
+
+export function verifyInternalB2bApiKey(
+  headers: Headers,
+  expectedKey: string | undefined = process.env.LOCKIN_B2B_INTERNAL_API_KEY,
+): InternalKeyCheckResult {
+  const configured = (expectedKey ?? "").trim();
+  if (configured.length === 0) {
+    return {
+      ok: false,
+      status: 503,
+      code: "TEMPORARILY_UNAVAILABLE",
+      message: "Internal B2B API is not configured in this environment.",
+    };
+  }
+
+  const provided = headers.get("x-lockin-internal-key")?.trim() ?? "";
+  if (provided.length === 0) {
+    return {
+      ok: false,
+      status: 401,
+      code: "UNAUTHENTICATED",
+      message: "Valid internal B2B API key required.",
+    };
+  }
+
+  const expectedDigest = createHash("sha256").update(configured, "utf8").digest();
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
+  if (!timingSafeEqual(expectedDigest, providedDigest)) {
+    return {
+      ok: false,
+      status: 401,
+      code: "UNAUTHENTICATED",
+      message: "Valid internal B2B API key required.",
+    };
+  }
+
+  return { ok: true };
+}
+
+export function buildDefaultLiveB2bDeps(): B2bVerifierDeps | null {
+  const config = getServerConfig();
+  if (!config.databaseUrl) {
+    return null;
+  }
+  const approvedMappings = buildApprovedCohortMappings(config);
+  if (approvedMappings.length === 0) {
+    return null;
+  }
+  const courseIdByCohort = new Map(
+    approvedMappings.map((entry) => [entry.policyAddress, entry.courseId]),
+  );
+  const issuerRegistry = parseB2bIssuerRegistryFromEnv(
+    process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON,
+  );
+  const pool = getDbPool();
+  const chainClient = new SolanaChainClient(config.rpcUrl, config.programId);
+  const store = new PostgresB2bAttestationStore(pool);
+
+  return {
+    cluster: config.cluster,
+    issuerRegistry,
+    chainClient,
+    store,
+    executor: {
+      // Empty verifierWallet instructs verifyAndRecordB2bAttestation to use the
+      // on-chain cohort policy's verifier pubkey without holding keys in web runtime.
+      verifierWallet: "",
+      async executeDecision() {
+        return { txStatus: "PENDING", txSignature: null };
+      },
+    },
+    resolveApprovedCourseIdForCohort(cohortAddress: string) {
+      return courseIdByCohort.get(cohortAddress) ?? null;
+    },
+  };
+}
+
 export async function respondToB2bAttestation(
   request: NextRequest,
-  deps: B2bVerifierDeps,
+  injectedDeps?: B2bVerifierDeps,
+  options?: { internalApiKey?: string },
 ): Promise<NextResponse> {
+  if (!injectedDeps || options?.internalApiKey !== undefined) {
+    const keyCheck = verifyInternalB2bApiKey(
+      request.headers,
+      options?.internalApiKey ?? process.env.LOCKIN_B2B_INTERNAL_API_KEY,
+    );
+    if (!keyCheck.ok) {
+      return apiError(keyCheck.status, keyCheck.code, keyCheck.message);
+    }
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -990,9 +1278,93 @@ export async function respondToB2bAttestation(
     return apiError(400, "BAD_REQUEST", "Request body must be valid JSON.");
   }
 
+  let deps: B2bVerifierDeps | null;
+  try {
+    deps = injectedDeps ?? buildDefaultLiveB2bDeps();
+  } catch {
+    return apiError(
+      503,
+      "TEMPORARILY_UNAVAILABLE",
+      "B2B verifier configuration is unavailable.",
+    );
+  }
+
+  if (!deps) {
+    return apiError(
+      503,
+      "TEMPORARILY_UNAVAILABLE",
+      "Internal B2B verifier is not configured in this environment.",
+    );
+  }
+
   const result = await verifyAndRecordB2bAttestation(body, deps);
   if (!result.ok) {
     return apiError(result.status, result.code, result.message);
   }
   return apiJson(result.body, result.status);
+}
+
+export async function respondToB2bAttestationStatus(
+  request: NextRequest,
+  params: { issuerId: string; decisionId: string },
+  injectedStore?: B2bAttestationStore,
+  options?: { internalApiKey?: string },
+): Promise<NextResponse> {
+  if (!injectedStore || options?.internalApiKey !== undefined) {
+    const keyCheck = verifyInternalB2bApiKey(
+      request.headers,
+      options?.internalApiKey ?? process.env.LOCKIN_B2B_INTERNAL_API_KEY,
+    );
+    if (!keyCheck.ok) {
+      return apiError(keyCheck.status, keyCheck.code, keyCheck.message);
+    }
+  }
+
+  if (!isValidB2bIssuerId(params.issuerId)) {
+    return apiError(400, "BAD_REQUEST", "issuerId path parameter is invalid.");
+  }
+  if (!isValidB2bUuid(params.decisionId)) {
+    return apiError(400, "BAD_REQUEST", "decisionId path parameter must be a valid UUID.");
+  }
+
+  let store: B2bAttestationStore;
+  try {
+    if (injectedStore) {
+      store = injectedStore;
+    } else {
+      const config = getServerConfig();
+      if (!config.databaseUrl) {
+        return apiError(
+          503,
+          "TEMPORARILY_UNAVAILABLE",
+          "Internal B2B status store is not configured in this environment.",
+        );
+      }
+      store = new PostgresB2bAttestationStore(getDbPool());
+    }
+  } catch {
+    return apiError(
+      503,
+      "TEMPORARILY_UNAVAILABLE",
+      "Internal B2B status store is temporarily unavailable.",
+    );
+  }
+
+  try {
+    const status = await store.getAttestationStatus(params.issuerId, params.decisionId);
+    if (!status) {
+      return apiError(
+        404,
+        "ATTESTATION_NOT_FOUND",
+        "Attestation not found for this issuer and decision ID.",
+      );
+    }
+    return apiJson(status, 200);
+  } catch {
+    return apiError(
+      503,
+      "TEMPORARILY_UNAVAILABLE",
+      "Could not load attestation execution status.",
+    );
+  }
 }

@@ -44,6 +44,17 @@ Before sending, integrators can check canonical serialization and Ed25519 signat
 const valid = client.verifyLocally(signed);
 ```
 
+### Polling Execution Status
+
+Once `POST /v1/internal/b2b/attestations` returns `201 Created` (`txStatus: "PENDING"`), poll the status endpoint behind the same `x-lockin-internal-key` header:
+
+```http
+GET /v1/internal/b2b/attestations/{issuerId}/{decisionId}
+X-LockIn-Internal-Key: <LOCKIN_B2B_INTERNAL_API_KEY>
+```
+
+The response includes `txStatus` (`PENDING`, `CONFIRMED`, or `FAILED`), `txSignature`, `confirmedAt` (UTC RFC 3339 seconds when confirmed, `null` otherwise), `updatedAt`, raw partner `reason` (without any `[b2b:...]` prefix), and partner-safe `errorCode` (`COMMITMENT_NOT_ACTIVE`, `REVIEW_WINDOW_EXPIRED`, `VERIFIER_MISMATCH`, `CHAIN_REJECTED`, `RETRY_EXHAUSTED`) + `errorMessage` when `FAILED`.
+
 ### Response Statuses and Safe Retry Rules
 
 | HTTP Status | `status` / `code` | Meaning | Retry Behavior |
@@ -78,8 +89,8 @@ Before onboarding a real Web3 community or LMS partner in Phase C (per [Final Pl
    - Move issuer registry from static env JSON (`LOCKIN_B2B_ISSUER_REGISTRY_JSON`) into a versioned Postgres table (`b2b_issuers` + `b2b_issuer_keys`) with dual-key rotation overlap windows and operator audit trail.
    - Document and automate the **revocation runbook**: setting `status = 'REVOKED'` immediately rejects new attestations (`403 ISSUER_REVOKED`), preserves already-confirmed decisions, and flags still-`ACTIVE` commitments for Lock-In fallback mentor review or incident cancellation (`Final Plan §8`).
 2. **Verifier Worker Integration & Transport Hardening**
-   - Connect the `PENDING` `review_decisions` rows created by live `POST /v1/internal/b2b/attestations` to the background verifier worker (`apps/web/scripts/worker.ts`) so the web tier never holds on-chain verifier private keys.
-   - Enforce per-issuer rate limiting, TLS/mTLS or scoped API tokens alongside Ed25519 payload signatures, and signed settlement status webhooks back to the partner.
+   - **Done (Phase B follow-up):** `apps/web/scripts/worker.ts` (`apps/web/lib/server/b2b-worker.ts`) now executes `PENDING` `review_decisions` rows linked to `b2b_attestations` across all approved cohorts, enforces pre-cutoff wait for `PROVISIONAL_FAIL`, reconciles crash-recovery confirmations, isolates B2B rows from quiz auto-pass, and exposes execution status via `GET /v1/internal/b2b/attestations/{issuerId}/{decisionId}` behind constant-time `x-lockin-internal-key` verification.
+   - **Remaining for Phase C:** per-issuer rate limiting, mTLS or per-partner scoped tokens (replacing the shared internal key before opening `/console`), and signed settlement status webhooks back to the partner.
 3. **Public SDK Packaging & zkTLS Scope (Deferred to Phase C)**
    - **Public npm SDK (`@lock-in/b2b-sdk`)**: extract `apps/web/lib/b2b/attestation.ts` and `sdk.ts` into a versioned publishable package only after one partner completes a Devnet dry run and agrees to a pilot scope/pricing offer (`Final Plan §13`).
    - **zkTLS evaluation**: keep signed attestations as the default for cooperative partners; open a targeted zkTLS spike only when a concrete external learning platform cannot issue reliable signed attestations and the required source-evidence claim is clearly specified.

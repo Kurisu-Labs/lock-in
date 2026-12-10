@@ -144,6 +144,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/internal/b2b/attestations/{issuerId}/{decisionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get execution status for a submitted B2B attestation.
+         * @description Internal B2B status endpoint behind the required x-lockin-internal-key header. Returns the partner attestation metadata, current review decision transaction status (PENDING, CONFIRMED, or FAILED), on-chain signature, confirmation timestamp, and partner-safe error details when FAILED.
+         */
+        get: operations["getB2bAttestationStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/course": {
         parameters: {
             query?: never;
@@ -611,14 +631,45 @@ export interface components {
             /** @enum {unknown} */
             action: "RECORD_PASS" | "RECORD_PROVISIONAL_FAIL";
             /** @enum {unknown} */
-            txStatus: "PENDING" | "CONFIRMED";
+            txStatus: "PENDING" | "CONFIRMED" | "FAILED";
             txSignature: string | null;
             canonicalHash: string;
             recordedAt: components["schemas"]["Timestamp"];
         };
+        /** @enum {string} */
+        B2bExecutionErrorCode: "COMMITMENT_NOT_ACTIVE" | "REVIEW_WINDOW_EXPIRED" | "VERIFIER_MISMATCH" | "CHAIN_REJECTED" | "RETRY_EXHAUSTED";
+        B2bAttestationStatusResponse: {
+            issuerId: string;
+            decisionId: components["schemas"]["Id"];
+            reviewDecisionId: components["schemas"]["Id"];
+            commitmentAddress: components["schemas"]["PublicKey"];
+            cohortAddress: components["schemas"]["PublicKey"];
+            cohortId: components["schemas"]["Id"];
+            courseId: components["schemas"]["Id"];
+            learnerWallet: components["schemas"]["PublicKey"];
+            /** @enum {unknown} */
+            policyVersion: "v1" | "v2";
+            /** @enum {unknown} */
+            outcome: "PASS" | "PROVISIONAL_FAIL";
+            /** @enum {unknown} */
+            action: "RECORD_PASS" | "RECORD_PROVISIONAL_FAIL";
+            /** @description Partner-supplied reason text without any internal prefix. */
+            reason: string;
+            /** @enum {unknown} */
+            txStatus: "PENDING" | "CONFIRMED" | "FAILED";
+            txSignature: string | null;
+            errorCode: components["schemas"]["B2bExecutionErrorCode"] | null;
+            /** @description Single partner-safe sentence describing why execution failed. Null unless txStatus is FAILED. */
+            errorMessage: string | null;
+            canonicalHash: string;
+            evaluatedAt: components["schemas"]["Timestamp"];
+            recordedAt: components["schemas"]["Timestamp"];
+            confirmedAt: components["schemas"]["NullableTimestamp"];
+            updatedAt: components["schemas"]["Timestamp"];
+        } & (unknown & unknown);
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXPIRED" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -858,6 +909,34 @@ export interface operations {
             403: components["responses"]["PrivateCourseError"];
             409: components["responses"]["PrivateCourseError"];
             422: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    getB2bAttestationStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issuerId: string;
+                decisionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded B2B attestation execution status. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2bAttestationStatusResponse"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
             503: components["responses"]["PrivateCourseError"];
         };
     };

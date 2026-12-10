@@ -25,7 +25,8 @@ export type WorkerJobType =
   | "RECORD_PASS"
   | "FINALIZE_UNAPPEALED"
   | "CANCEL_TIMED_OUT"
-  | "SETTLE";
+  | "SETTLE"
+  | "B2B_DECISION";
 
 export interface ReviewSubmissionRecord {
   id: string;
@@ -67,6 +68,7 @@ export interface ReviewDecisionRecord {
   txSignature: string | null;
   reason: string;
   updatedAt: Date;
+  isB2b?: boolean;
 }
 
 export type MentorQueueReason =
@@ -152,6 +154,9 @@ function isBlockingDecision(
   pendingStaleSeconds: number,
 ): boolean {
   if (decision.action === "MARK_RETAKE") return false;
+  if (decision.isB2b) {
+    return decision.txStatus === "CONFIRMED" || decision.txStatus === "PENDING";
+  }
   if (decision.action === "RECORD_PASS") {
     if (decision.txStatus === "CONFIRMED") return true;
     // Only treat a recently-updated PENDING RECORD_PASS as in-flight.
@@ -264,6 +269,12 @@ export function classifyCommitmentReviewRoute(
   const nowMs = (input.now ?? new Date(chainNow * 1000)).getTime();
   const pendingStaleSeconds =
     input.pendingStaleSeconds ?? DEFAULT_PENDING_DECISION_STALE_SECONDS;
+  if (decisions.some((d) => d.isB2b && d.txStatus === "PENDING")) {
+    return { route: "NO_ACTION", reason: "Waiting for B2B decision execution." };
+  }
+  if (decisions.some((d) => d.isB2b && d.txStatus === "CONFIRMED")) {
+    return { route: "NO_ACTION", reason: "A B2B review decision is already confirmed." };
+  }
   if (decisions.some((d) => isBlockingDecision(d, nowMs, pendingStaleSeconds))) {
     return { route: "NO_ACTION", reason: "A review decision is already pending or confirmed." };
   }
@@ -487,14 +498,19 @@ export class PostgresAutoPassStore implements AutoPassStore {
         tx_signature: string | null;
         reason: string;
         updated_at: Date | string;
+        is_b2b: boolean;
       }>(
         `
-        SELECT id, commitment_address, submission_id, action, outcome,
-               tx_status, tx_signature, reason,
-               COALESCE(updated_at, created_at) AS updated_at
-        FROM review_decisions
-        WHERE commitment_address = $1
-        ORDER BY created_at DESC
+        SELECT rd.id, rd.commitment_address, rd.submission_id, rd.action, rd.outcome,
+               rd.tx_status, rd.tx_signature, rd.reason,
+               COALESCE(rd.updated_at, rd.created_at) AS updated_at,
+               EXISTS (
+                 SELECT 1 FROM b2b_attestations AS ba
+                 WHERE ba.review_decision_id = rd.id
+               ) AS is_b2b
+        FROM review_decisions AS rd
+        WHERE rd.commitment_address = $1
+        ORDER BY rd.created_at DESC
         `,
         [commitmentAddress],
       ),
@@ -534,6 +550,7 @@ export class PostgresAutoPassStore implements AutoPassStore {
         txSignature: row.tx_signature,
         reason: row.reason,
         updatedAt: new Date(row.updated_at),
+        isB2b: Boolean(row.is_b2b),
       })),
     };
   }
@@ -586,28 +603,51 @@ export class PostgresAutoPassStore implements AutoPassStore {
         `lockin:record_pass:${params.commitmentAddress}`,
       ]);
 
+      // 0. Never create or overwrite an auto-pass row when any active B2B decision exists.
+      const activeB2bRes = await client.query<{ id: string }>(
+        `
+        SELECT rd.id
+        FROM review_decisions AS rd
+        JOIN b2b_attestations AS ba ON ba.review_decision_id = rd.id
+        WHERE rd.commitment_address = $1
+          AND rd.tx_status IN ('PENDING', 'CONFIRMED')
+        LIMIT 1
+        FOR UPDATE
+        `,
+        [params.commitmentAddress],
+      );
+      if (activeB2bRes.rows[0]) {
+        await client.query("COMMIT");
+        return null;
+      }
+
       // 1. Check any active (PENDING or CONFIRMED) RECORD_PASS row while locked.
       const activeRes = await client.query<{
         id: string;
         tx_status: ReviewDecisionRecord["txStatus"];
+        is_b2b: boolean;
       }>(
         `
-        SELECT id, tx_status
-        FROM review_decisions
-        WHERE commitment_address = $1
-          AND action = 'RECORD_PASS'
-          AND tx_status IN ('PENDING', 'CONFIRMED')
+        SELECT rd.id, rd.tx_status,
+               EXISTS (
+                 SELECT 1 FROM b2b_attestations AS ba
+                 WHERE ba.review_decision_id = rd.id
+               ) AS is_b2b
+        FROM review_decisions AS rd
+        WHERE rd.commitment_address = $1
+          AND rd.action = 'RECORD_PASS'
+          AND rd.tx_status IN ('PENDING', 'CONFIRMED')
         FOR UPDATE
         `,
         [params.commitmentAddress],
       );
       const activeRow = activeRes.rows[0];
       if (activeRow) {
-        if (activeRow.tx_status === "CONFIRMED") {
+        if (activeRow.tx_status === "CONFIRMED" || activeRow.is_b2b) {
           await client.query("COMMIT");
           return null;
         }
-        // Atomically take over only if the PENDING row is past the stale threshold.
+        // Atomically take over only if the PENDING row is past the stale threshold and not B2B-owned.
         const takenOver = await client.query<{ id: string; claim_token: string }>(
           `
           UPDATE review_decisions
@@ -619,6 +659,10 @@ export class PostgresAutoPassStore implements AutoPassStore {
           WHERE id = $1
             AND action = 'RECORD_PASS'
             AND tx_status = 'PENDING'
+            AND NOT EXISTS (
+              SELECT 1 FROM b2b_attestations AS ba
+              WHERE ba.review_decision_id = review_decisions.id
+            )
             AND COALESCE(updated_at, created_at) <= clock_timestamp() - ($6::double precision * INTERVAL '1 second')
           RETURNING id, updated_at::text AS claim_token
           `,
@@ -657,6 +701,10 @@ export class PostgresAutoPassStore implements AutoPassStore {
           WHERE commitment_address = $1
             AND action = 'RECORD_PASS'
             AND tx_status = 'FAILED'
+            AND NOT EXISTS (
+              SELECT 1 FROM b2b_attestations AS ba
+              WHERE ba.review_decision_id = review_decisions.id
+            )
           ORDER BY updated_at DESC, created_at DESC, id DESC
           LIMIT 1
           FOR UPDATE SKIP LOCKED
