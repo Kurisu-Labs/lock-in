@@ -30,15 +30,28 @@ const FILTERS: { value: TxStatus | null; label: string }[] = [
   { value: "FAILED", label: STATUS_LABEL.FAILED },
 ];
 
+const FILTER_TINT: Record<TxStatus | "ALL", string> = {
+  ALL: "tint-sky",
+  PENDING: "tint-butter",
+  CONFIRMED: "tint-mint",
+  FAILED: "tint-rose",
+};
+
 const EMPTY_FILTER_COPY: Record<TxStatus, string> = {
   PENDING: "Nothing is waiting. Every result you sent has been executed or has failed.",
-  CONFIRMED: "No result has been executed on-chain yet. Pending results usually confirm within a few minutes.",
+  CONFIRMED:
+    "No result has been executed on-chain yet. Pending results usually confirm within a few minutes.",
   FAILED: "No result has failed.",
 };
 
 type State =
   | { kind: "loading" }
-  | { kind: "ready"; list: ResultList; loadingMore: boolean; moreError: string | null }
+  | {
+      kind: "ready";
+      list: ResultList;
+      loadingMore: boolean;
+      moreError: string | null;
+    }
   | { kind: "error"; message: string };
 
 function filterHref(status: TxStatus | null): string {
@@ -56,7 +69,12 @@ export function ResultsView() {
     setState({ kind: "loading" });
     const result = await consoleApi.list({ status, limit: PAGE_SIZE });
     if (result.kind === "ok") {
-      setState({ kind: "ready", list: result.data, loadingMore: false, moreError: null });
+      setState({
+        kind: "ready",
+        list: result.data,
+        loadingMore: false,
+        moreError: null,
+      });
     } else if (result.kind === "unauthenticated") {
       redirectToSignIn();
     } else {
@@ -75,7 +93,11 @@ export function ResultsView() {
     if (state.kind !== "ready" || !state.list.nextCursor) return;
     const current = state.list;
     setState({ ...state, loadingMore: true, moreError: null });
-    const result = await consoleApi.list({ status, cursor: current.nextCursor, limit: PAGE_SIZE });
+    const result = await consoleApi.list({
+      status,
+      cursor: current.nextCursor,
+      limit: PAGE_SIZE,
+    });
     if (result.kind === "ok") {
       setState({
         kind: "ready",
@@ -103,17 +125,17 @@ export function ResultsView() {
   const backQuery = status ? `?back=${encodeURIComponent(`status=${status}`)}` : "";
 
   return (
-    <section className="panel" aria-labelledby="results-title">
-      <div className="wide stack-lg">
-        <div className="stack-sm">
+    <section className="workspace-page" aria-labelledby="results-title">
+      <div className="stack-lg">
+        <div className="stack-xs">
           <h1 id="results-title" className="page-title">
             Results
           </h1>
-          <p className="lead">Every learner result you sent, newest first.</p>
+          <p className="meta">Every learner result you sent, newest first.</p>
         </div>
 
         <nav aria-label="Filter by execution status">
-          <ul className="filter-tabs">
+          <ul className="stat-filters">
             {FILTERS.map((filter) => {
               const active = filter.value === status;
               const count = counts ? counts[filter.value ?? "all"] : null;
@@ -121,13 +143,12 @@ export function ResultsView() {
                 <li key={filter.label}>
                   <Link
                     href={filterHref(filter.value)}
-                    className="filter-tab"
+                    className={`stat-filter ${FILTER_TINT[filter.value ?? "ALL"]}`}
                     aria-current={active ? "page" : undefined}
-                    aria-label={count !== null ? `${filter.label}, ${count} results` : undefined}
                     scroll={false}
                   >
-                    {filter.label}
-                    {count !== null ? <span className="filter-count">{count}</span> : null}
+                    <span className="stat-filter-count mono">{count ?? "–"}</span>
+                    <span className="stat-filter-label">{filter.label}</span>
                   </Link>
                 </li>
               );
@@ -155,14 +176,14 @@ export function ResultsView() {
               </p>
               <p className="prose meta">
                 {partner.setup && !partner.setup.isComplete
-                  ? "Register your Ed25519 signing key, generate an API key, and bind your Devnet commitment policy before sending results."
-                  : "Results appear here as soon as your platform sends a signed attestation to Lock-In."}
+                  ? "Add your signing key, API key, and policy. Then results can arrive."
+                  : "Results appear here when your platform sends its first signed result."}
               </p>
               <div className="btn-row">
                 <Link href="/console/setup" className="btn btn-primary btn-small">
                   Open Setup
                 </Link>
-                <Link href="/docs#quickstart" className="btn btn-secondary btn-small">
+                <Link href="/docs#send" className="btn btn-secondary btn-small">
                   Integration guide
                 </Link>
               </div>

@@ -11,7 +11,7 @@ export default async function ResultPage({ params }: { params: Promise<{ decisio
   return (
     <Suspense
       fallback={
-        <section className="panel">
+        <section className="workspace-page">
           <p className="wide meta">Loading the result…</p>
         </section>
       }

@@ -2,7 +2,7 @@
 
 Direction file for **Lock-In Learn** (`apps/web`) and **Lock-In Protocol** (`apps/protocol`: the public site, the partner Console, and the internal Admin). Read it for direction, then apply the `antislop` skills in **during** mode while you build. It replaces v2 ("Maroon Ledger, Warm Hands"), archived at `design-system/archive/DESIGN-v2-maroon-ledger.md`.
 
-**Protocol specifics:** the public pages (Home, Showcase, Docs) keep a top navigation, since visitors browse rather than work. The Console and Admin are workspaces, so they add the same icon sidebar as Learn: Results and Setup in the Console, and one item per admin role in Admin, each with an account card holding the sign-out action.
+**Protocol specifics:** the public pages (Home, Showcase, Docs) keep a top navigation, since visitors browse rather than work. The Console and Admin are workspaces, so they add the same icon sidebar as Learn: Results and Setup in the Console, and one item per admin role in Admin, each with an account card holding the sign-out action. What every Protocol page shows (content, order, flows, assets, and copy budget) is defined in `design-system/pages/protocol.md`.
 
 ```
 Dial: ENERGY 2 / RHYTHM 2 / MOTION 1
@@ -43,7 +43,7 @@ Codecademy teaches a skill and asks for a commitment of time. Lock-In asks for a
 | Hard offset shadow when hovering a card | **Adapted** | Smaller (4px), and only on cards that are links, so it signals "this opens". |
 | Sign-up form with email, password, and social sign-in | **Not used** | Lock-In signs in with a Phantom wallet signature only. Identity is the wallet. There are no accounts or passwords. |
 | Three-question personalization onboarding | **Not used** | Lock-In has no feature or storage for it. Only the stepper shape is reused. |
-| Sidebar navigation with icons | **Used** | Primary navigation lives in a left sidebar on every page at 1024px and up, with an icon per destination and a small card for the active course. The header keeps only the wordmark, theme, and wallet. |
+| Sidebar navigation with icons | **Used** | Primary navigation lives in a left sidebar on every page at 1024px and up, with an icon per destination and a small card for the active course. The header keeps only the wordmark and wallet. |
 | Countdown promo banner | **Not used** | False urgency next to a real deposit erodes trust. Real deadlines already carry time pressure. |
 | Dot-grid background | **Not used** | Decoration with no job (antislop R-07). |
 | Ratings, enrolled counts, testimonials, "Our learners work at" | **Not used** | There is no real data for them (antislop R-17, R-18, R-36). |
@@ -71,18 +71,9 @@ Warm neutrals are the base. **Maroon is the accent and appears only where the us
 | `--accent-soft` | `#F6E9EB` | selected nav item and current step background only | accent text on it 8.7 |
 | `--brass` | `#E0A93B` | the locked seal and the pass moment, fill only | ink on brass 8.3 |
 
-### 3.2 Dark ("late-night study")
+### 3.2 Light only
 
-| Token | Hex | Measured contrast |
-|---|---|---|
-| `--paper` / `--surface` / `--surface-sunk` | `#121110` / `#1C1A18` / `#252220` | |
-| `--ink` / `--ink-2` / `--ink-3` | `#F3EFEA` / `#C8C0B6` / `#A0978C` | 15.2 / 9.6 / 6.0 on surface |
-| `--line` / `--line-strong` | `#2F2B27` / `#736A60` | strong 3.3 on surface |
-| `--accent` / `--on-accent` | `#E8899A` / `#1A0A0D` | accent 7.0 on surface, on-accent 7.8 |
-| `--accent-soft` | `#2E1C20` | accent on it 6.5 |
-| `--brass` | `#E8B04A` | ink `#1B1917` on brass 9.0 |
-
-Set the theme before first paint from `localStorage` (`lockin_theme`) or `prefers-color-scheme`. Both themes ship and both must pass.
+Learn and Protocol ship one light theme. There is no dark mode and no theme toggle, and `color-scheme: light` is set on `:root`. Dark columns in the tables below are kept for reference only and are not shipped.
 
 ### 3.3 Status (always icon + word, never color alone)
 
@@ -128,8 +119,8 @@ Where they appear:
 
 | Role | Family | Settings | Reason |
 |---|---|---|---|
-| UI and reading | **Archivo** (variable, `wdth` axis) | `font-stretch: 100%`, weights 400 / 600 / 700 | Already loaded and shared with Protocol. A plain grotesque reads well at small sizes. |
-| Display (home H1, result word) | Archivo | `font-stretch: 112%`, weight 700 | The width axis gives headings presence without a second family. |
+| UI and reading | **Figtree** (variable, via `next/font`, `--font-sans`) | weights 400 / 600 / 700 | A free, open-licensed geometric sans close to Apercu, the paid font Codecademy uses. Shared by Learn and Protocol. |
+| Display (home H1, result word) | Figtree | weight 700, tight letter-spacing | Weight and size carry headings; no second family. |
 | Data: money, addresses, dates, codes, card type bands | **JetBrains Mono** 500 | `font-variant-numeric: tabular-nums` | Mono marks "this is exact data", the same role mono plays on Codecademy. |
 
 | Token | Size / line-height | Use |
@@ -226,7 +217,7 @@ No uppercase eyebrows with wide tracking. Labels are sentence case. Text never g
 A slim header plus a left sidebar, the same on every page:
 
 ```
-Header:   LOCK-IN                                              [theme] [Sign in | wallet chip]
+Header:   LOCK-IN                                              [Sign in | wallet chip]
 Sidebar:  Home · My learning · Courses · Paths · Challenges    (icon + label each)
           [Your course card: title, status chip, Open My learning]   (only with a commitment)
 ```
@@ -235,7 +226,7 @@ Sidebar:  Home · My learning · Courses · Paths · Challenges    (icon + label
 - **Challenges moves from the footer into the main navigation.** It is a real destination today, and the footer is not a place anyone looks for it.
 - The wordmark sits left: that is where people look for "home", and it frees the center.
 - Active item: `--accent-soft` background, accent text, and `aria-current="page"`.
-- Under 1024px the sidebar is hidden. The header holds the wordmark, wallet chip, and a Menu button in one row, and the menu sheet lists the same five items with their icons, the theme toggle, and Account.
+- Under 1024px the sidebar is hidden. The header holds the wordmark, wallet chip, and a Menu button in one row, and the menu sheet lists the same five items with their icons and Account.
 - Every course page and sub-page shows a breadcrumb ("Courses / Solana Foundations / Join").
 - Every key screen keeps its own URL. Join steps use `?step=terms|lock|done`, and course sections use `?section=lessons|quiz|guide|submit`. Refresh and Back restore the same place.
 
@@ -361,7 +352,7 @@ One route with two layers: the contract header on top, the course workspace belo
 | Submitting | The button shows the phase and spinner; the rest of the page stays usable. |
 | Success | Brief confirmation, in place where the action happened. |
 | Disabled | Native `disabled`, 0.5 opacity, `not-allowed` cursor, and the reason next to it. |
-| Focus / hover / selected | Distinct in both themes. The focus ring is a 2px accent with a 2px offset. |
+| Focus / hover / selected | Distinct on paper and on every tint. The focus ring is a 2px accent with a 2px offset. |
 
 ## 12. Feature preservation map
 
@@ -373,7 +364,6 @@ Every feature Learn has today, and where it lives after the redesign. Implementa
 | Sign in with Phantom, sign-in message preview (mock) | Sign-in dialog (9.1) |
 | Account: address, copy, sign out | Wallet chip opens the account dialog |
 | Wrong network warning | Wallet chip danger state |
-| Light / dark theme | Header toggle and mobile menu |
 | Home pitch and deposit outcome table | Home hero and "What's on the line" panel |
 | Catalog with Course 1 and Course 2 (path-locked) | Courses grid and course cards |
 | Lessons with reading progress, readable before joining ("Preview lessons") | Workspace: Lessons section, open as a preview before joining |
@@ -426,14 +416,13 @@ Animate `transform` and `opacity` only. There are no scroll reveals, parallax, o
 - `commitment: null` is empty, while 503 is an error.
 - Full disclosure before locking.
 - Skip link, `h1 → h2 → h3`, 44px targets, a visible focus ring, and WCAG AA (4.5:1 text, 3:1 UI).
-- Both themes.
 - The mock dev drawer stays out of the learner's way.
 
 ## 16. Ship checklist
 
 - [ ] Every feature in section 12 is reachable, and every state still renders.
 - [ ] One primary action per screen. Accent fills only that button. Brass at most once.
-- [ ] Contrast checked in light and dark (section 3 values).
+- [ ] Contrast checked on paper, surface, and every tint (section 3 values).
 - [ ] 375px and 768px: one-row header, no wrapped money, no horizontal overflow, stepper vertical under 768.
 - [ ] Keyboard: tab order follows visual order, dialogs trap and return focus, and the section rail and stepper are operable.
 - [ ] Deep links: join steps and course sections restore after a refresh.

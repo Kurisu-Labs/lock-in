@@ -66,51 +66,6 @@
   --modal-shadow: var(--dialog-shadow);
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #121110;
-  --surface: #1c1a18;
-  --surface-sunk: #252220;
-  --ink: #f3efea;
-  --ink-2: #c8c0b6;
-  --ink-3: #a0978c;
-  --line: #2f2b27;
-  --line-strong: #736a60;
-  --accent: #e8899a;
-  --accent-hover: #f2a4b2;
-  --on-accent: #1a0a0d;
-  --accent-soft: #2e1c20;
-  --brass: #e8b04a;
-  --on-brass: #1b1917;
-  --brass-ink: #e8b04a;
-  --card-shadow: #000000;
-  --scrim: rgba(0, 0, 0, 0.64);
-  --dialog-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
-
-  --status-success-fg: #5bc28e;
-  --status-success-bg: #17261f;
-  --status-info-fg: #7fb0f0;
-  --status-info-bg: #172130;
-  --status-warning-fg: #e8b04a;
-  --status-warning-bg: #2a2012;
-  --status-danger-fg: #f07a5a;
-  --status-danger-bg: #2c1814;
-  --status-danger-fill: #c9441a;
-  --status-danger-fill-hover: #df5427;
-  --status-danger-on-fill: #ffffff;
-  --status-neutral-fg: #c8c0b6;
-  --status-neutral-bg: #252220;
-
-  --tint-butter: #3b3110;
-  --tint-mint: #173324;
-  --tint-sky: #172a42;
-  --tint-lilac: #2a2244;
-  --tint-apricot: #3d2617;
-  --tint-rose: #3b1c24;
-  --strip-bg: #3b3110;
-  --strip-ink: #ffe9a8;
-}
-
 *,
 *::before,
 *::after {
@@ -129,7 +84,7 @@ body {
   min-height: 100dvh;
   background-color: var(--paper);
   color: var(--ink);
-  font-family: var(--font-archivo), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   font-size: 1rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -264,10 +219,6 @@ svg {
   margin-inline-start: -9px;
 }
 
-:root[data-theme="dark"] .brand-logo {
-  filter: brightness(0) invert(1);
-}
-
 .nav-link {
   display: flex;
   align-items: center;
@@ -279,7 +230,9 @@ svg {
   font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out;
 }
 
 .nav-link:hover {
@@ -376,7 +329,7 @@ svg {
   border-radius: var(--radius-control);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.4;
@@ -404,7 +357,11 @@ svg {
   color: var(--ink);
   font-size: 0.875rem;
   font-weight: 600;
-  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .wallet-chip:hover {
@@ -447,7 +404,11 @@ svg {
   color: var(--ink-2);
   font-size: 0.875rem;
   font-weight: 600;
-  transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .icon-btn:hover {
@@ -570,7 +531,6 @@ svg {
   font-size: clamp(2.25rem, 5vw, 3.5rem);
   line-height: 1.1;
   font-weight: 700;
-  font-stretch: 112%;
   letter-spacing: -0.01em;
   color: var(--ink);
   text-wrap: balance;
@@ -581,7 +541,6 @@ svg {
   font-size: clamp(1.75rem, 3.4vw, 2.125rem);
   line-height: 1.2;
   font-weight: 700;
-  font-stretch: 106%;
   color: var(--ink);
   text-wrap: balance;
 }
@@ -703,8 +662,12 @@ svg {
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
-  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out,
-    color var(--dur-fast) ease-out;
+  transition:
+    background-color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out,
+    color var(--dur-fast) ease-out,
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
 .btn:disabled {
@@ -788,7 +751,9 @@ svg {
 }
 
 .card-link {
-  transition: transform var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out,
+  transition:
+    transform var(--dur-fast) ease-out,
+    box-shadow var(--dur-fast) ease-out,
     border-color var(--dur-fast) ease-out;
 }
 
@@ -1357,7 +1322,9 @@ svg {
   color: var(--ink-2);
   font-size: 0.9375rem;
   font-weight: 600;
-  transition: color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out;
+  transition:
+    color var(--dur-fast) ease-out,
+    border-color var(--dur-fast) ease-out;
 }
 
 .tab-btn:hover {
@@ -1487,7 +1454,7 @@ svg {
 }
 
 .course-card-band .status-badge {
-  font-family: var(--font-archivo), system-ui, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
 
 /* Callouts */
@@ -1950,7 +1917,9 @@ details[open] > .details-summary::after {
   border-radius: var(--radius-control);
   border: 1.5px solid var(--line-strong);
   background: var(--surface);
-  transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out;
+  transition:
+    border-color var(--dur-fast) ease-out,
+    background-color var(--dur-fast) ease-out;
 }
 
 .radio-option:hover {
@@ -2346,7 +2315,6 @@ details[open] > .details-summary::after {
     grid-auto-flow: row;
   }
 
-
   .catalog-row,
   .path-step-row {
     grid-template-columns: minmax(0, 1fr);
@@ -2484,4 +2452,22 @@ details[open] > .details-summary::after {
   .verify-proof-card {
     border-color: #000000;
   }
+}
+
+/* Capsule buttons lift on hover with a solid shadow, the same move as a course card. */
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.wallet-chip:hover:not(:disabled) {
+  border-color: var(--ink);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--card-shadow);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.wallet-chip:active:not(:disabled) {
+  transform: translate(0, 0);
+  box-shadow: 0 0 0 var(--card-shadow);
 }

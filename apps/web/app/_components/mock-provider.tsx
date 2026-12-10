@@ -55,7 +55,6 @@ import {
 } from "../../lib/policy";
 
 export type GlobalModalType = "connect" | "withdraw" | "appeal" | null;
-export type ThemeMode = "light" | "dark";
 export type AppMode = "mock" | "live";
 
 export type SubmitWorkResult =
@@ -80,7 +79,6 @@ interface MockContextValue {
   completedModules: string[];
   lastReceipt: SubmissionReceipt | null;
   activeModal: GlobalModalType;
-  theme: ThemeMode;
   actionError: string | null;
   txPhase: string | null;
   lastTxSignature: string | null;
@@ -91,7 +89,6 @@ interface MockContextValue {
   openModal: (modal: GlobalModalType) => void;
   closeModal: () => void;
   clearActionError: () => void;
-  toggleTheme: () => void;
   toggleModuleComplete: (moduleId: string) => void;
   simulateSignIn: () => void;
   simulateSignOut: () => void;
@@ -158,7 +155,6 @@ export function MockProvider({ children }: { children: ReactNode }) {
   const [completedModules, setCompletedModules] = useState<string[]>([]);
   const [lastReceipt, setLastReceipt] = useState<SubmissionReceipt | null>(null);
   const [activeModal, setActiveModal] = useState<GlobalModalType>(null);
-  const [theme, setTheme] = useState<ThemeMode>("light");
   const [actionError, setActionError] = useState<string | null>(null);
   const [txPhase, setTxPhase] = useState<string | null>(null);
   const [lastTxSignature, setLastTxSignature] = useState<string | null>(null);
@@ -266,8 +262,6 @@ export function MockProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const current = document.documentElement.dataset.theme;
-    setTheme(current === "dark" ? "dark" : "light");
     if (APP_MODE === "live") {
       const unsubscribePhantom = subscribePhantomAccountChange((nextWallet) => {
         const currentWallet = activeLiveWalletRef.current;
@@ -301,19 +295,6 @@ export function MockProvider({ children }: { children: ReactNode }) {
     },
     [clearTimers],
   );
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: ThemeMode = prev === "dark" ? "light" : "dark";
-      document.documentElement.dataset.theme = next;
-      try {
-        window.localStorage.setItem("lockin_theme", next);
-      } catch {
-        // Ignore storage errors in restricted browsing contexts.
-      }
-      return next;
-    });
-  }, []);
 
   const toggleModuleComplete = useCallback((moduleId: string) => {
     setCompletedModules((prev) =>
@@ -719,7 +700,6 @@ export function MockProvider({ children }: { children: ReactNode }) {
         completedModules,
         lastReceipt,
         activeModal,
-        theme,
         actionError,
         txPhase,
         lastTxSignature,
@@ -730,7 +710,6 @@ export function MockProvider({ children }: { children: ReactNode }) {
         openModal,
         closeModal,
         clearActionError,
-        toggleTheme,
         toggleModuleComplete,
         simulateSignIn,
         simulateSignOut,

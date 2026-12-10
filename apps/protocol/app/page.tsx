@@ -1,188 +1,258 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import {
+  EVIDENCE,
+  LEARN_URL,
+  POLICY_TYPES,
+  type PolicyKind,
+  PROOF_STATS,
+  SDK_PREVIEW,
+  repoDoc,
+} from "../lib/site";
+import { CodeBlock } from "./_components/code-block";
+import { CommitmentDemo } from "./_components/home/commitment-demo";
+import { FlowCarousel } from "./_components/home/flow-carousel";
+import { TypedWord } from "./_components/home/typed-word";
+import {
+  BookIcon,
+  CalendarIcon,
+  CheckIcon,
+  ClockIcon,
+  CoinsIcon,
+  DashboardIcon,
+  LockIcon,
+  ScaleIcon,
+  SealIcon,
+} from "./_components/icons";
 import { InfoTip } from "./_components/info-tip";
-import { CheckIcon, LockIcon, ScaleIcon, UnlockIcon } from "./_components/icons";
-import { EVIDENCE, PROGRAM_ID, explorerAddress, repoDoc, shortAddress } from "../lib/site";
 
-// The program has exactly three stages, so the homepage shows three.
-const FLOW: readonly {
-  title: string;
-  icon: ReactNode;
-  tint: string;
-  body: string;
-  rules: readonly string[];
-}[] = [
+const POLICY_ICONS: Record<PolicyKind, ReactNode> = {
+  cohort: <CalendarIcon />,
+  selfPaced: <ClockIcon />,
+  hybrid: <CoinsIcon />,
+  credential: <SealIcon />,
+};
+
+const FLOW = [
   {
-    title: "Set commitment terms",
-    icon: <LockIcon />,
+    title: "Policy",
+    line: "You write the rules once.",
     tint: "tint-butter",
-    body: "You publish a policy before anyone joins: the deposit, the deduction for not passing, the deadline, and how long review and appeals may take.",
-    rules: [
-      "Terms are written to a policy account and cannot be edited after it is created.",
-      "In current (v2) policies, a protocol-wide cap keeps the deduction below the full deposit.",
-      "In v2 policies, operator, verifier, appeal reviewer, and reserve must be four different addresses.",
-    ],
+    icon: <LockIcon />,
+    rules: "Stored on-chain before anyone joins and cannot be edited later.",
+    fragment: <span className="flow-fragment mono">20 Test USDC · 14 days · 50% if missed</span>,
   },
   {
-    title: "Verify a result",
-    icon: <ScaleIcon />,
+    title: "Result",
+    line: "You sign pass or fail.",
     tint: "tint-lilac",
-    body: "Your reviewer, or your platform through a signed result, records whether each learner passed. A learner who disagrees can appeal to a different reviewer.",
-    rules: [
-      "A pass needs work received before the deadline.",
-      "A fail stays provisional until the appeal window closes or an appeal is decided.",
-      "If review or appeal review runs late, anyone can cancel the commitment and the learner gets the full deposit back.",
-    ],
+    icon: <ScaleIcon />,
+    rules: "A fail stays provisional while the learner can appeal to a different reviewer.",
+    fragment: (
+      <span className="flow-fragment">
+        <span className="tag tag-ok">
+          <CheckIcon /> Pass
+        </span>
+        <span className="mono meta">signed · Ed25519</span>
+      </span>
+    ),
   },
   {
     title: "Settle",
-    icon: <UnlockIcon />,
+    line: "The escrow pays out.",
     tint: "tint-mint",
-    body: "Once a result is final, the program sends the refund to the learner and any deduction to the destination fixed in the policy.",
-    rules: [
-      "Anyone can submit settlement, so a learner can claim when your relay is offline.",
-      "Transfers and the settled state are written in one transaction.",
-      "A settled commitment rejects every later settlement attempt.",
-    ],
+    icon: <CoinsIcon />,
+    rules: "Anyone can settle a final result. Late reviews refund the learner in full.",
+    fragment: <span className="flow-fragment mono">+20.00 back to learner</span>,
   },
-];
+] as const;
 
-const GUARANTEES = [
-  { text: "Terms are fixed before anyone joins", tint: "tint-butter", icon: <LockIcon /> },
-  { text: "Fails can be appealed to a second reviewer", tint: "tint-lilac", icon: <ScaleIcon /> },
-  { text: "Late reviews refund the learner in full", tint: "tint-mint", icon: <UnlockIcon /> },
+const STEPS = [
+  { title: "Request access", href: "/console/sign-up" },
+  { title: "Register your signing key", href: "/console/sign-in?next=%2Fconsole%2Fsetup" },
+  { title: "Send signed results", href: "/docs#send" },
 ] as const;
 
 export default function ProtocolHome() {
+  const evidenceById = new Map(EVIDENCE.map((run) => [run.id, run]));
+
   return (
     <>
-      <section className="panel panel-hero" aria-labelledby="home-title">
-        <div className="hero-grid">
-          <div className="stack-lg">
-            <h1 id="home-title" className="display">
-              Study commitments that settle by your rules
-            </h1>
-            <p className="lead">
-              Learners lock a deposit in a Solana escrow. The program returns or deducts it exactly
-              as your policy says.
-            </p>
-            <div className="btn-row">
-              <Link href="/docs" className="btn btn-primary">
-                Read the integration guide
-              </Link>
-              <Link href="/showcase" className="btn btn-secondary">
-                See Lock-In Learn
-              </Link>
-            </div>
+      <section className="home-hero tint-butter" aria-labelledby="home-title">
+        <div className="home-hero-copy">
+          <h1 id="home-title" className="display home-title" aria-label="Make your cohorts finish.">
+            <span aria-hidden="true">
+              Make your <TypedWord /> finish.
+            </span>
+          </h1>
+          <p className="lead">
+            Learners lock a refundable deposit on Solana. Pass, and it comes back.
+          </p>
+          <div className="btn-row">
+            <Link href="/console/sign-up" className="btn btn-primary">
+              Get partner access
+            </Link>
+            <a href="#how" className="btn btn-tertiary">
+              See how it works
+            </a>
           </div>
-          <ul className="guarantee-card" aria-label="What the program guarantees">
-            {GUARANTEES.map((item) => (
-              <li key={item.text} className="guarantee-row">
-                <span className={`icon-chip ${item.tint}`} aria-hidden="true">
-                  {item.icon}
-                </span>
-                <span>{item.text}</span>
-                <CheckIcon className="guarantee-check" />
-              </li>
-            ))}
-          </ul>
+        </div>
+        <CommitmentDemo />
+      </section>
+
+      <section className="audience-card" aria-label="Who Lock-In is for">
+        <div className="audience-half">
+          <span className="icon-chip tint-sky" aria-hidden="true">
+            <DashboardIcon />
+          </span>
+          <div className="stack-xs">
+            <h2 className="h3">For platforms</h2>
+            <p className="meta">Add refundable stakes to your courses.</p>
+          </div>
+          <Link href="/console/sign-up" className="btn btn-primary">
+            Get partner access
+          </Link>
+        </div>
+        <div className="audience-half">
+          <span className="icon-chip tint-mint" aria-hidden="true">
+            <BookIcon />
+          </span>
+          <div className="stack-xs">
+            <h2 className="h3">For learners</h2>
+            <p className="meta">Lock a deposit, finish, get it back.</p>
+          </div>
+          <a href={LEARN_URL} className="btn btn-secondary">
+            Try Lock-In Learn
+          </a>
         </div>
       </section>
 
-      <section className="stack-md" aria-labelledby="flow-title">
-        <h2 id="flow-title" className="h2">
-          How a commitment runs
+      <section className="proof-strip" aria-label="Proof from Devnet">
+        {PROOF_STATS.map((stat) => (
+          <div key={stat.label} className="proof-tile">
+            <a href={stat.href} className="proof-value mono">
+              {stat.value}
+            </a>
+            <span className="proof-label">
+              {stat.label}
+              <InfoTip label={stat.label}>{stat.tip}</InfoTip>
+            </span>
+          </div>
+        ))}
+      </section>
+
+      <section id="how" className="home-section" aria-labelledby="how-title">
+        <h2 id="how-title" className="h2 flow-heading">
+          How it works
         </h2>
-        <ol className="stage-grid">
-          {FLOW.map((step, index) => (
-            <li key={step.title} className="stage-card">
-              <span className={`icon-chip ${step.tint}`} aria-hidden="true">
-                {step.icon}
+        <FlowCarousel labels={FLOW.map((node) => node.title)}>
+          {FLOW.map((node, index) => (
+            <li key={node.title} className="flow-node">
+              <span className={`icon-chip ${node.tint}`} aria-hidden="true">
+                {node.icon}
               </span>
-              <h3 className="h3 stage-title">
-                <span className="mono stage-num">{String(index + 1).padStart(2, "0")}</span>
-                {step.title}
-                <InfoTip label={`${step.title} rules`}>
-                  <span className="stack-xs" style={{ display: "block" }}>
-                    {step.rules.map((rule) => (
-                      <span key={rule} style={{ display: "block" }}>
-                        {rule}
-                      </span>
-                    ))}
-                  </span>
-                </InfoTip>
+              <h3 className="h3 flow-node-title">
+                <span className="mono flow-node-num">{index + 1}</span>
+                {node.title}
+                <InfoTip label={`${node.title} rules`}>{node.rules}</InfoTip>
               </h3>
-              <p className="meta">{step.body}</p>
+              <p className="meta">{node.line}</p>
+              {node.fragment}
             </li>
           ))}
-        </ol>
+        </FlowCarousel>
       </section>
 
-      <section className="panel" aria-labelledby="evidence-title">
-        <div className="stack-lg">
-          <div className="stack-sm">
-            <h2 id="evidence-title" className="h2">
-              What has run on Devnet
-              <InfoTip label="Devnet runs">
-                Internal test runs with Test USDC on program {shortAddress(PROGRAM_ID)}. Each row
-                links to its transactions and runbook.
-              </InfoTip>
-            </h2>
-            <p className="meta">
-              Program{" "}
-              <a href={explorerAddress(PROGRAM_ID)} className="mono">
-                {shortAddress(PROGRAM_ID)}
-              </a>
-            </p>
-          </div>
-          <table className="evidence">
-            <thead>
-              <tr>
-                <th scope="col">Run</th>
-                <th scope="col">What it showed</th>
-                <th scope="col">Sources</th>
-              </tr>
-            </thead>
-            <tbody>
-              {EVIDENCE.map((run) => (
-                <tr key={run.id}>
-                  <th scope="row" className="stack-xs">
-                    <span className="h3">{run.title}</span>
-                    <span className="meta when">
-                      <time dateTime={run.date}>{run.dateLabel}</time> · Devnet
-                    </span>
-                  </th>
-                  <td>{run.proved}</td>
-                  <td>
-                    <ul className="link-list">
-                      <li>
-                        <a href={explorerAddress(run.account.address)}>
-                          {run.account.label} <span className="mono">{shortAddress(run.account.address)}</span>
-                        </a>
-                      </li>
-                      <li>
-                        <a href={repoDoc(run.doc)}>Evidence and runbook</a>
-                      </li>
-                    </ul>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="panel panel-hero tint-mint" aria-labelledby="learn-title">
-        <div className="split">
-          <h2 id="learn-title" className="h2">
-            Lock-In Learn is the first app on the protocol
+      <section className="home-section" aria-labelledby="policies-title">
+        <div className="section-head">
+          <h2 id="policies-title" className="h2">
+            Policies you can run
           </h2>
-          <div className="btn-row">
-            <Link href="/showcase" className="btn btn-secondary">
-              Open the showcase
-            </Link>
-          </div>
+          <Link href="/showcase" className="btn btn-tertiary">
+            See every Devnet run
+          </Link>
         </div>
+        <ul className="policy-grid">
+          {POLICY_TYPES.map((policy) => {
+            const run = evidenceById.get(policy.evidenceId);
+            return (
+              <li key={policy.kind} className={`policy-card ${policy.tint}`}>
+                <span className="icon-chip" aria-hidden="true">
+                  {POLICY_ICONS[policy.kind]}
+                </span>
+                <h3 className="h3">{policy.title}</h3>
+                <p className="meta">{policy.line}</p>
+                {run && (
+                  <a href={repoDoc(run.doc)} className="policy-proof">
+                    <CheckIcon /> Proven on Devnet
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="home-section" aria-labelledby="product-title">
+        <div className="section-head">
+          <h2 id="product-title" className="h2">
+            See it working in Lock-In Learn
+          </h2>
+          <a href={LEARN_URL} className="btn btn-tertiary">
+            Open Lock-In Learn
+          </a>
+        </div>
+        <div className="screen-pair">
+          <figure className="screen-frame">
+            <Image
+              src="/screens/learn-home.webp"
+              alt="Lock-In Learn home: the deposit you lock, what comes back on a pass, and on a miss."
+              width={1920}
+              height={1000}
+              sizes="(max-width: 860px) 100vw, 560px"
+            />
+            <figcaption className="meta">Learners see the stakes before they join.</figcaption>
+          </figure>
+          <figure className="screen-frame">
+            <Image
+              src="/screens/learn-course.webp"
+              alt="A Lock-In Learn course page with the deposit terms panel beside the course header."
+              width={1920}
+              height={1000}
+              sizes="(max-width: 860px) 100vw, 560px"
+            />
+            <figcaption className="meta">Every course shows what is on the line.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section className="home-section integrate" aria-labelledby="integrate-title">
+        <div className="stack-md">
+          <h2 id="integrate-title" className="h2">
+            Integrate in three steps
+          </h2>
+          <ol className="integrate-steps">
+            {STEPS.map((step, index) => (
+              <li key={step.title}>
+                <span className="step-dot mono" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <Link href={step.href}>{step.title}</Link>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <CodeBlock label="TypeScript" code={SDK_PREVIEW} copyable />
+      </section>
+
+      <section className="closing-band tint-mint" aria-labelledby="closing-title">
+        <h2 id="closing-title" className="h2">
+          Ready to make learners finish?
+        </h2>
+        <Link href="/console/sign-up" className="btn btn-primary">
+          Get partner access
+        </Link>
       </section>
     </>
   );
