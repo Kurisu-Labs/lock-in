@@ -15,6 +15,7 @@ import {
   parseRfc3339Seconds,
   verifyB2bAttestationSignature,
 } from "../b2b/attestation";
+import { PostgresB2bIssuerRegistry } from "./b2b-issuer-store";
 import { getServerConfig } from "./config";
 import { toRfc3339Seconds } from "./crypto";
 import { getDbPool } from "./db";
@@ -45,7 +46,7 @@ export interface B2bIssuerRecord {
 }
 
 export interface B2bIssuerRegistry {
-  getIssuer(issuerId: string): B2bIssuerRecord | null;
+  getIssuer(issuerId: string): B2bIssuerRecord | null | Promise<B2bIssuerRecord | null>;
 }
 
 export class MemoryB2bIssuerRegistry implements B2bIssuerRegistry {
@@ -60,11 +61,15 @@ export class MemoryB2bIssuerRegistry implements B2bIssuerRegistry {
   getIssuer(issuerId: string): B2bIssuerRecord | null {
     return this.issuers.get(issuerId) ?? null;
   }
+
+  listIssuers(): B2bIssuerRecord[] {
+    return [...this.issuers.values()];
+  }
 }
 
 export function parseB2bIssuerRegistryFromEnv(
   rawJson: string | undefined,
-): B2bIssuerRegistry {
+): MemoryB2bIssuerRegistry {
   if (!rawJson || rawJson.trim().length === 0) {
     return new MemoryB2bIssuerRegistry([]);
   }
@@ -847,7 +852,7 @@ export async function verifyAndRecordB2bAttestation(
 
   const { attestation, signature } = parsed.value;
 
-  const issuer = deps.issuerRegistry.getIssuer(attestation.issuerId);
+  const issuer = await deps.issuerRegistry.getIssuer(attestation.issuerId);
   if (!issuer) {
     return {
       ok: false,
@@ -1254,10 +1259,10 @@ export function buildDefaultLiveB2bDeps(): B2bVerifierDeps | null {
   const courseIdByCohort = new Map(
     approvedMappings.map((entry) => [entry.policyAddress, entry.courseId]),
   );
-  const issuerRegistry = parseB2bIssuerRegistryFromEnv(
-    process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON,
-  );
   const pool = getDbPool();
+  const issuerRegistry = new PostgresB2bIssuerRegistry(
+    pool, parseB2bIssuerRegistryFromEnv(process.env.LOCKIN_B2B_ISSUER_REGISTRY_JSON),
+  );
   const chainClient = new SolanaChainClient(config.rpcUrl, config.programId);
   const store = new PostgresB2bAttestationStore(pool);
 
@@ -1321,11 +1326,13 @@ export async function respondToB2bAttestation(
     );
   }
 
-  const result = await verifyAndRecordB2bAttestation(body, deps);
-  if (!result.ok) {
-    return apiError(result.status, result.code, result.message);
+  try {
+    const result = await verifyAndRecordB2bAttestation(body, deps);
+    if (!result.ok) return apiError(result.status, result.code, result.message);
+    return apiJson(result.body, result.status);
+  } catch {
+    return apiError(503, "TEMPORARILY_UNAVAILABLE", "The B2B verifier is temporarily unavailable.");
   }
-  return apiJson(result.body, result.status);
 }
 
 export async function respondToB2bAttestationStatus(
