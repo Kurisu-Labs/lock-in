@@ -45,6 +45,7 @@ export default function DashboardPage() {
     simulateFinalizeUnappealed,
     simulateClaimSettlement,
     settleHybridPayment,
+    settleFixedReward,
     simulateFinalizeBonusPool,
     simulateClaimBonus,
     simulateTimeoutRefund,
@@ -164,7 +165,7 @@ export default function DashboardPage() {
               {enrollmentPaused
                 ? "Sign-ups are temporarily paused"
                 : canEnroll
-                  ? "You're invited to join"
+                  ? defaultCohort.openCourse ? "Ready to start" : "You're invited to join"
                   : "No active classes yet"}
             </h2>
             <p className="prose">
@@ -172,7 +173,9 @@ export default function DashboardPage() {
                 ? "New sign-ups are paused for now. You can still browse courses and try the practice quizzes."
                 : canEnroll
                   ? `Review the rules and lock your ${defaultPrincipal} Test USDC deposit to start ${defaultCourseItem.course.title}.`
-                  : "This pilot class is invite-only and your account is not on the list yet. You can still browse courses and try the practice quizzes."}
+                  : defaultCohort.openCourse
+                    ? "You can preview the lessons while the bonus pool is being funded."
+                    : "This pilot class is invite-only and your account is not on the list yet. You can still browse courses and try the practice quizzes."}
             </p>
             <div className="action-row">
               {canEnroll ? (
@@ -203,12 +206,17 @@ export default function DashboardPage() {
                 <dt>Deposit</dt>
                 <dd className="money">{defaultPrincipal} Test USDC</dd>
               </div>
-              <div className="kv-row">
-                <dt>Sign-ups close</dt>
-                <dd>
-                  <DeadlineValue iso={defaultCohort.enrollmentClosesAt} />
-                </dd>
-              </div>
+              {defaultCohort.openCourse ? (
+                <div className="kv-row">
+                  <dt>Bonus for passing</dt>
+                  <dd className="money">{formatUsdcAmount(defaultCohort.openCourse.bonus, defaultCohort.decimals)} Test USDC</dd>
+                </div>
+              ) : (
+                <div className="kv-row">
+                  <dt>Sign-ups close</dt>
+                  <dd><DeadlineValue iso={defaultCohort.enrollmentClosesAt} /></dd>
+                </div>
+              )}
               <div className="kv-row">
                 <dt>Submit by</dt>
                 <dd>
@@ -535,6 +543,8 @@ export default function DashboardPage() {
                       <p className="prose">
                         {cohort.hybrid
                           ? "Your stake and course payment can now be settled."
+                          : cohort.openCourse && finalized.outcome === "PASS"
+                            ? "Your refund and reserved bonus are ready to settle together."
                           : "Refunds are sent automatically. You can also claim yours right now directly from here."}
                       </p>
                       <div className="action-row">
@@ -544,7 +554,10 @@ export default function DashboardPage() {
                           onClick={simulateClaimSettlement}
                           disabled={isBusy}
                         >
-                          {isBusy ? (txPhase ?? "Sending refund...") : cohort.hybrid ? "Settle stake and course payment" : "Claim your refund"}
+                          {isBusy ? (txPhase ?? "Sending refund...")
+                            : cohort.hybrid ? "Settle stake and course payment"
+                            : cohort.openCourse && finalized.outcome === "PASS" ? "Claim refund and bonus"
+                            : "Claim your refund"}
                         </button>
                         {finalized.outcome === "PASS" && (
                           <Link href={`/verify/${finalized.address}`} className="btn btn-secondary">
@@ -748,6 +761,11 @@ export default function DashboardPage() {
                       )}
 
                       <div className="action-row">
+                        {cohort.openCourse && commitment.fixedReward?.status === "RESERVED" && (
+                          <button type="button" className="btn btn-secondary" onClick={settleFixedReward} disabled={isBusy}>
+                            {isBusy ? (txPhase ?? "Settling…") : finalized.outcome === "PASS" ? "Claim bonus" : "Complete settlement"}
+                          </button>
+                        )}
                         {cohort.hybrid && commitment.payment?.settledAt === null && (
                           <button
                             type="button"
@@ -795,6 +813,15 @@ export default function DashboardPage() {
                   </div>
 
                   <dl className="kv-list">
+                    {commitment.fixedReward && (
+                      <div className="kv-row">
+                        <dt>Bonus for passing</dt>
+                        <dd>
+                          {commitment.fixedReward.status === "RELEASED" ? "No bonus"
+                            : `${formatUsdcAmount(commitment.fixedReward.amount, cohort.decimals)} Test USDC · ${commitment.fixedReward.status === "PAID" ? "Paid" : "Reserved"}`}
+                        </dd>
+                      </div>
+                    )}
                     {cohort.hybrid && (
                       <>
                         <div className="kv-row">

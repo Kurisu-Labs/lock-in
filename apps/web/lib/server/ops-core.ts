@@ -10,7 +10,10 @@ import {
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import lockInIdl from "../../../../contracts/anchor/lock_in.json";
 import type { LockIn } from "../../../../contracts/anchor/lock_in";
-import { buildHybridPaymentSettlementTransaction } from "../client/escrow";
+import {
+  buildFixedRewardSettlementTransaction,
+  buildHybridPaymentSettlementTransaction,
+} from "../client/escrow";
 import {
   type OnChainCohortState,
   type OnChainCommitment,
@@ -136,6 +139,14 @@ export async function sendSettleTransactionWithAtas(
           false,
         ).instructions,
       );
+    }
+    if (cohort.openCourse) {
+      tx.add(...buildFixedRewardSettlementTransaction(
+        cohort,
+        commitment.learner,
+        payer.toBase58(),
+        false,
+      ).instructions);
     }
     return provider.sendAndConfirm(tx);
   }

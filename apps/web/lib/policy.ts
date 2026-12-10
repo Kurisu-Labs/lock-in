@@ -37,9 +37,10 @@ export const COURSE_DATA_V2 = httpFixtures.courseV2.response.body as Course;
 export const SIM_REFERENCE_NOW = "2027-01-05T12:00:00Z";
 
 export function getEnrollmentWindow(
-  cohort: Pick<Cohort, "enrollmentOpensAt" | "enrollmentClosesAt">,
+  cohort: Pick<Cohort, "enrollmentOpensAt" | "enrollmentClosesAt" | "openCourse">,
   nowMs: number,
 ): "upcoming" | "open" | "closed" {
+  if (cohort.openCourse) return "open";
   if (nowMs < Date.parse(cohort.enrollmentOpensAt)) return "upcoming";
   if (nowMs >= Date.parse(cohort.enrollmentClosesAt)) return "closed";
   return "open";

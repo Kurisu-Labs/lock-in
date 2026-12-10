@@ -17,6 +17,7 @@ import {
   buildCancelTimedOutTransaction,
   buildClaimBonusTransaction,
   buildExtendSelfPacedTransaction,
+  buildFixedRewardSettlementTransaction,
   buildFinalizeBonusPoolTransaction,
   buildHybridPaymentSettlementTransaction,
   buildFinalizeUnappealedFailTransaction,
@@ -101,6 +102,7 @@ interface MockContextValue {
   simulateFinalizeUnappealed: () => void;
   simulateClaimSettlement: () => void;
   settleHybridPayment: () => void;
+  settleFixedReward: () => void;
   simulateFinalizeBonusPool: () => void;
   simulateClaimBonus: () => void;
   simulateTimeoutRefund: () => void;
@@ -574,6 +576,13 @@ export function MockProvider({ children }: { children: ReactNode }) {
     );
   }, [runLiveChainTx]);
 
+  const settleFixedReward = useCallback(() => {
+    if (APP_MODE !== "live") return;
+    void runLiveChainTx(async (wallet, _connection, cohort) =>
+      buildFixedRewardSettlementTransaction(cohort, wallet, wallet),
+    );
+  }, [runLiveChainTx]);
+
   const simulateFinalizeBonusPool = useCallback(() => {
     if (APP_MODE === "live") {
       void runLiveChainTx(async (wallet, _connection, cohort) =>
@@ -732,6 +741,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
         simulateFinalizeUnappealed,
         simulateClaimSettlement,
         settleHybridPayment,
+        settleFixedReward,
         simulateFinalizeBonusPool,
         simulateClaimBonus,
         simulateTimeoutRefund,

@@ -29,7 +29,7 @@ export function mapCohortToCourse(
   const isV2 = cohort.policyVersion === "v2" && Boolean(cohort.v2);
   const v2 = cohort.v2;
   const bonusPool: components["schemas"]["CohortBonusPoolSummary"] | null =
-    isV2 && v2
+    isV2 && v2 && !cohort.openCourse
       ? {
           poolAddress: v2.bonusPool.address,
           vaultAddress: v2.bonusPool.vaultAddress,
@@ -91,8 +91,16 @@ export function mapCohortToCourse(
       slashBps: cohort.slashBps,
       maxAttempts: 2,
       policyVersion: isV2 ? "v2" : "v1",
-      bonusPool,
+      ...(!cohort.openCourse ? { bonusPool } : {}),
       ...(cohort.selfPaced ? { selfPaced: cohort.selfPaced } : {}),
+      ...(cohort.openCourse
+        ? {
+            openCourse: {
+              bonus: cohort.openCourse.bonus.toString(),
+              canReserveBonus: cohort.openCourse.canReserveBonus,
+            },
+          }
+        : {}),
       ...(cohort.hybrid
         ? {
             hybrid: {

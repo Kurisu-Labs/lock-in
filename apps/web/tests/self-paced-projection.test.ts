@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BN, Program } from "@anchor-lang/core";
 import {
+  AccountLayout,
+  AccountState,
+  TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+} from "@solana/spl-token";
+import {
   type AccountInfo,
   Connection,
   PublicKey,
@@ -18,10 +24,14 @@ import {
   SolanaChainClient,
   deriveBonusPoolPda,
   deriveCommitmentExtensionPda,
+  deriveCommitmentPda,
   deriveEnrollmentPda,
+  deriveFixedRewardPoolPda,
+  deriveFixedRewardReceiptPda,
   deriveHybridOfferPda,
   deriveHybridPolicyV2Pda,
   deriveHybridReceiptPda,
+  deriveOpenCoursePolicyV2Pda,
   derivePolicyV2Pda,
   deriveSelfPacedPolicyV2Pda,
   deriveSelfPacedSchedulePda,
@@ -47,6 +57,7 @@ test("Solana reads canonical v2 policy accounts and their configured schedule or
   const fixedPolicy = derivePolicyV2Pda(programId, operator, cohort.cohortId);
   const selfPacedPolicy = deriveSelfPacedPolicyV2Pda(programId, operator, cohort.cohortId);
   const hybridPolicy = deriveHybridPolicyV2Pda(programId, operator, cohort.cohortId);
+  const openCoursePolicy = deriveOpenCoursePolicyV2Pda(programId, operator, cohort.cohortId);
   const scheduleAddress = deriveSelfPacedSchedulePda(programId, selfPacedPolicy);
   const accounts = new Map<string, AccountInfo<Buffer>>();
   const accountInfo = (data: Buffer, owner = programId) => ({
@@ -89,7 +100,7 @@ test("Solana reads canonical v2 policy accounts and their configured schedule or
     count: cohort.enrolledCount,
     paused: false,
   });
-  for (const address of [fixedPolicy, selfPacedPolicy, hybridPolicy]) {
+  for (const address of [fixedPolicy, selfPacedPolicy, hybridPolicy, openCoursePolicy]) {
     const pool = await program.coder.accounts.encode("cohortBonusPool", {
       policy: address,
       status: { open: {} },
@@ -185,6 +196,60 @@ test("Solana reads canonical v2 policy accounts and their configured schedule or
   assert.deepEqual(publishedHybrid.data.cohort.openingPreview, published.data.cohort.openingPreview);
   assert.equal(publishedHybrid.data.cohort.selfPaced, undefined);
 
+  const openConfig = { ...config, cohortAddress: openCoursePolicy.toBase58() };
+  const openScheduleAddress = deriveSelfPacedSchedulePda(programId, openCoursePolicy);
+  const rewardPoolAddress = deriveFixedRewardPoolPda(programId, openCoursePolicy);
+  const bonusPoolAddress = deriveBonusPoolPda(programId, openCoursePolicy);
+  const mint = new PublicKey(cohort.testMint);
+  const bonusVaultAddress = getAssociatedTokenAddressSync(mint, bonusPoolAddress, true);
+  const encodeRewardPool = (policy: PublicKey) =>
+    program.coder.accounts.encode("fixedRewardPool", { policy, reserved: new BN(2_000_000) });
+  accounts.set(openScheduleAddress.toBase58(), accountInfo(await program.coder.accounts.encode(
+    "selfPacedSchedule",
+    { ...scheduleFields, policy: openCoursePolicy },
+  )));
+  const openRewardPool = await encodeRewardPool(openCoursePolicy);
+  let bonusVaultAmount = BigInt(4_000_000);
+  const writeBonusVault = (owner = bonusPoolAddress) => {
+    const data = Buffer.alloc(AccountLayout.span);
+    AccountLayout.encode({
+      mint,
+      owner,
+      amount: bonusVaultAmount,
+      delegateOption: 0,
+      delegate: PublicKey.default,
+      state: AccountState.Initialized,
+      isNativeOption: 0,
+      isNative: BigInt(0),
+      delegatedAmount: BigInt(0),
+      closeAuthorityOption: 0,
+      closeAuthority: PublicKey.default,
+    }, data);
+    accounts.set(bonusVaultAddress.toBase58(), accountInfo(data, TOKEN_PROGRAM_ID));
+  };
+  t.mock.method(Connection.prototype, "getMultipleAccountsInfo", async (addresses: PublicKey[]) =>
+    addresses.map((address) => accounts.get(address.toBase58()) ?? null),
+  );
+  writeBonusVault();
+  assert.equal((await getPublishedCourse(chain, openConfig)).status, 503);
+  accounts.set(rewardPoolAddress.toBase58(), accountInfo(openRewardPool, SystemProgram.programId));
+  assert.equal((await getPublishedCourse(chain, openConfig)).status, 503);
+  accounts.set(rewardPoolAddress.toBase58(), accountInfo(await encodeRewardPool(fixedPolicy)));
+  assert.equal((await getPublishedCourse(chain, openConfig)).status, 503);
+  accounts.set(rewardPoolAddress.toBase58(), accountInfo(openRewardPool));
+  writeBonusVault(operator);
+  assert.equal((await getPublishedCourse(chain, openConfig)).status, 503);
+  writeBonusVault();
+  const open = await getPublishedCourse(chain, openConfig);
+  assert(open.ok);
+  assertMatchesOpenApiSchema("Course", open.data);
+  assert.deepEqual(open.data.cohort.selfPaced, schedule);
+  assert.equal(open.data.cohort.bonusPool, undefined);
+  assert.deepEqual(open.data.cohort.openCourse, { bonus: "2000000", canReserveBonus: true });
+  bonusVaultAmount -= BigInt(1);
+  writeBonusVault();
+  assert.equal((await chain.getCohort(openConfig.cohortAddress))?.openCourse?.canReserveBonus, false);
+
   const learner = createTestWallet();
   const commitment = new PublicKey(createActiveCommitment(cohort, learner.address).address);
   const receiptAddress = deriveCommitmentExtensionPda(programId, commitment);
@@ -221,6 +286,62 @@ test("Solana reads canonical v2 policy accounts and their configured schedule or
   });
   accounts.set(hybridReceiptAddress, accountInfo(settledReceipt));
   assert.deepEqual(await chain.getHybridReceipt(commitment.toBase58()), { settledAt: usedAt });
+
+  const openCommitment = deriveCommitmentPda(programId, openCoursePolicy, learner.publicKey);
+  const rewardReceiptAddress = deriveFixedRewardReceiptPda(programId, openCommitment).toBase58();
+  const encodeReceipt = (address: PublicKey, settledAt: BN | null = null) =>
+    program.coder.accounts.encode("fixedRewardReceipt", {
+      commitment: address,
+      amount: new BN(2_000_000),
+      settledAt,
+    });
+  assert.equal(await chain.getFixedRewardReceipt(openCommitment.toBase58()), null);
+  const rewardReceipt = await encodeReceipt(openCommitment);
+  accounts.set(rewardReceiptAddress, accountInfo(rewardReceipt, SystemProgram.programId));
+  await assert.rejects(chain.getFixedRewardReceipt(openCommitment.toBase58()), ChainUnavailableError);
+  accounts.set(rewardReceiptAddress, accountInfo(await encodeReceipt(commitment)));
+  await assert.rejects(chain.getFixedRewardReceipt(openCommitment.toBase58()), ChainUnavailableError);
+  accounts.set(rewardReceiptAddress, accountInfo(rewardReceipt));
+  assert.deepEqual(await chain.getFixedRewardReceipt(openCommitment.toBase58()), {
+    amount: BigInt(2_000_000), settledAt: null,
+  });
+  accounts.set(rewardReceiptAddress, accountInfo(await encodeReceipt(openCommitment, new BN(usedAt))));
+  assert.deepEqual(await chain.getFixedRewardReceipt(openCommitment.toBase58()), {
+    amount: BigInt(2_000_000), settledAt: usedAt,
+  });
+
+  const commitmentFixture = await program.coder.accounts.encode("commitment", {
+    policy: openCoursePolicy,
+    learner: learner.publicKey,
+    principal: new BN(20_000_000),
+    state: { active: {} },
+    outcome: null,
+    funds: null,
+    lockedAt: new BN(usedAt),
+    cutoffAt: new BN(usedAt + schedule.courseDurationSeconds),
+    reviewDueAt: new BN(usedAt + schedule.courseDurationSeconds + cohort.reviewSeconds),
+    finalizedAt: null,
+    settledAt: null,
+    withdrawnAt: null,
+    appealClosesAt: null,
+    appealReviewDueAt: null,
+  });
+  const validAccount = { pubkey: openCommitment, account: accountInfo(commitmentFixture) };
+  const scan = t.mock.method(Connection.prototype, "getProgramAccounts", async () => [
+    { pubkey: fixedPolicy, account: accountInfo(commitmentFixture) },
+    { pubkey: openCommitment, account: accountInfo(commitmentFixture, SystemProgram.programId) },
+    { pubkey: openCommitment, account: accountInfo(policy) },
+    validAccount,
+    validAccount,
+  ]);
+  assert.deepEqual(await chain.listOpenCourseLearnerWallets(openConfig.cohortAddress), [learner.address]);
+  assert.deepEqual(scan.mock.calls[0]?.arguments[1], {
+    commitment: "confirmed",
+    filters: [
+      { memcmp: { offset: 0, bytes: "BH3K9zK5cJr" } },
+      { memcmp: { offset: 8, bytes: openCoursePolicy.toBase58() } },
+    ],
+  });
 
   await assert.rejects(chain.getChainUnixTime(true), ChainUnavailableError);
   const clockData = Buffer.alloc(40);
@@ -296,4 +417,78 @@ test("self-paced commitment projection uses the effective cutoff and the extensi
     throw new ChainUnavailableError();
   });
   assert.equal((await getMyCommitmentProjection(chain, learning, wallet.address, config)).status, 503);
+});
+
+test("open courses enroll without permits and track fixed rewards independently of stake", async (t) => {
+  const { cohort, config } = createTestV2CohortAndConfig();
+  const wallet = createTestWallet();
+  const learning = new MemoryPrivateLearningReader();
+  cohort.selfPaced = schedule;
+  cohort.openCourse = { bonus: BigInt(2_000_000), canReserveBonus: true };
+  cohort.enrolledCount = cohort.enrollmentCap;
+  assert(cohort.v2);
+  cohort.v2.bonusPool.status = "FINALIZED";
+
+  let receipt: { amount: bigint; settledAt: number | null } | null = null;
+  class OpenCourseChainClient extends FakeChainClient {
+    async getCommitmentExtension() {
+      return null;
+    }
+
+    async getFixedRewardReceipt() {
+      return receipt;
+    }
+  }
+  const chain = new OpenCourseChainClient(cohort, cohort.enrollmentClosesAt + 1);
+  const bonusRead = t.mock.method(chain, "getBonusClaim");
+  const load = () => getMyCommitmentProjection(chain, learning, wallet.address, config);
+  const project = async () => {
+    const result = await load();
+    assert(result.ok);
+    assertMatchesOpenApiSchema("MyCommitment", result.data);
+    return result.data;
+  };
+
+  assert.deepEqual(await project(), { wallet: wallet.address, canEnroll: true, commitment: null });
+  cohort.openCourse.canReserveBonus = false;
+  assert.equal((await project()).canEnroll, false);
+  cohort.openCourse.canReserveBonus = true;
+  cohort.enrollmentPaused = true;
+  assert.equal((await project()).canEnroll, false);
+  cohort.enrollmentPaused = false;
+
+  const commitment = createActiveCommitment(cohort, wallet.address);
+  chain.commitments.set(wallet.address, commitment);
+  assert.equal((await load()).status, 503);
+  receipt = { amount: BigInt(1), settledAt: null };
+  assert.equal((await load()).status, 503);
+
+  receipt = { amount: cohort.openCourse.bonus, settledAt: null };
+  const active = await project();
+  assert.equal(active.canEnroll, false);
+  assert.equal(active.commitment?.bonus, undefined);
+  assert.deepEqual(active.commitment?.fixedReward, { amount: "2000000", status: "RESERVED" });
+
+  const finalizedAt = chain.nowUnix + 10;
+  const settledAt = finalizedAt + 10;
+  const settled = {
+    ...commitment,
+    finalizedAt,
+    settledAt,
+    state: "SETTLED" as const,
+    funds: { refund: cohort.principal, slash: BigInt(0) },
+  };
+  chain.commitments.set(wallet.address, { ...settled, outcome: "PASS" });
+  assert.deepEqual((await project()).commitment?.fixedReward, {
+    amount: "2000000", status: "RESERVED",
+  });
+  receipt.settledAt = settledAt + 10;
+  assert.deepEqual((await project()).commitment?.fixedReward, { amount: "2000000", status: "PAID" });
+  for (const outcome of ["FAIL", "CANCELLED"] as const) {
+    chain.commitments.set(wallet.address, { ...settled, outcome });
+    assert.deepEqual((await project()).commitment?.fixedReward, {
+      amount: "2000000", status: "RELEASED",
+    });
+  }
+  assert.equal(bonusRead.mock.callCount(), 0);
 });

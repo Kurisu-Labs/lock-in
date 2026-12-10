@@ -99,7 +99,12 @@ pub struct CohortConfigV2 {
 }
 
 impl CohortConfigV2 {
-    pub(crate) fn validate(&self, operator: Pubkey, protocol: &ProtocolConfig) -> Result<()> {
+    pub(crate) fn validate(
+        &self,
+        operator: Pubkey,
+        protocol: &ProtocolConfig,
+        open_course: bool,
+    ) -> Result<()> {
         require!(
             self.slash_bps <= protocol.max_slash_bps && protocol.max_slash_bps < BPS,
             LockInError::SlashCapExceeded
@@ -123,21 +128,31 @@ impl CohortConfigV2 {
         }
         require!(
             self.principal > 0
-                && self.enrollment_cap > 0
+                && self.review_seconds > 0
+                && self.appeal_seconds > 0
+                && self.appeal_review_seconds > 0
+                && !self.rubric_version.is_empty()
+                && self.rubric_version.len() <= 64
+                && self.protocol_fee_bps <= BPS
+                && self.bonus_cap_bps <= BPS,
+            LockInError::InvalidPolicy
+        );
+        if open_course {
+            require!(
+                self.principal >= 10 && self.protocol_fee_bps == 0 && self.bonus_cap_bps == 0,
+                LockInError::InvalidPolicy
+            );
+            return Ok(());
+        }
+        require!(
+            self.enrollment_cap > 0
                 && self
                     .principal
                     .checked_mul(u64::from(self.enrollment_cap))
                     .is_some()
                 && self.enrollment_opens_at < self.enrollment_closes_at
                 && self.enrollment_closes_at <= self.course_deadline_at
-                && self.review_seconds > 0
-                && self.appeal_seconds > 0
-                && self.appeal_review_seconds > 0
-                && self.claim_duration_seconds > 0
-                && !self.rubric_version.is_empty()
-                && self.rubric_version.len() <= 64
-                && self.protocol_fee_bps <= BPS
-                && self.bonus_cap_bps <= BPS,
+                && self.claim_duration_seconds > 0,
             LockInError::InvalidPolicy
         );
         let latest_review_end = self
@@ -200,6 +215,21 @@ pub struct BonusClaim {
     pub commitment: Pubkey,
     pub amount: u64,
     pub claimed_at: i64,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct FixedRewardPool {
+    pub policy: Pubkey,
+    pub reserved: u64,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct FixedRewardReceipt {
+    pub commitment: Pubkey,
+    pub amount: u64,
+    pub settled_at: Option<i64>,
 }
 
 #[event]

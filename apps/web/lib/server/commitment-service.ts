@@ -99,7 +99,7 @@ export async function getMyCommitmentProjection(
     }
 
     const [{ hasPermit, commitment }, chainNow] = await Promise.all([
-      chain.getPermitAndCommitment(config.cohortAddress, wallet),
+      chain.getPermitAndCommitment(config.cohortAddress, wallet, Boolean(cohort.openCourse)),
       nowUnixOverride !== undefined
         ? Promise.resolve(nowUnixOverride)
         : chain.getChainUnixTime(Boolean(cohort.selfPaced)),
@@ -107,11 +107,13 @@ export async function getMyCommitmentProjection(
 
     if (!commitment) {
       const canEnroll =
-        hasPermit &&
         !cohort.enrollmentPaused &&
-        cohort.enrolledCount < cohort.enrollmentCap &&
-        chainNow >= cohort.enrollmentOpensAt &&
-        chainNow < cohort.enrollmentClosesAt;
+        (cohort.openCourse
+          ? cohort.openCourse.canReserveBonus
+          : hasPermit &&
+            cohort.enrolledCount < cohort.enrollmentCap &&
+            chainNow >= cohort.enrollmentOpensAt &&
+            chainNow < cohort.enrollmentClosesAt);
 
       return {
         ok: true,
@@ -125,6 +127,7 @@ export async function getMyCommitmentProjection(
     }
 
     const shouldFetchBonusClaim =
+      !cohort.openCourse &&
       cohort.policyVersion === "v2" &&
       Boolean(cohort.v2) &&
       cohort.v2?.bonusPool.status !== "OPEN" &&
@@ -136,24 +139,42 @@ export async function getMyCommitmentProjection(
       throw new ChainUnavailableError("Commitment extension state is unavailable.");
     }
 
-    const [submissions, latestReason, bonusClaim, extensionReceipt, hybridReceipt] = await Promise.all([
-      learningReader.getSubmissions(commitment.address),
-      commitment.state === "ACTIVE"
-        ? Promise.resolve(null)
-        : learningReader.getLatestDecisionReason(commitment.address),
-      shouldFetchBonusClaim && chain.getBonusClaim
-        ? chain.getBonusClaim(cohort.cohortAddress, commitment.address)
-        : Promise.resolve(null),
-      cohort.selfPaced && chain.getCommitmentExtension
-        ? chain.getCommitmentExtension(commitment.address)
-        : Promise.resolve(null),
-      cohort.hybrid && chain.getHybridReceipt
-        ? chain.getHybridReceipt(commitment.address)
-        : Promise.resolve(null),
-    ]);
+    const [submissions, latestReason, bonusClaim, extensionReceipt, hybridReceipt, rewardReceipt] =
+      await Promise.all([
+        learningReader.getSubmissions(commitment.address),
+        commitment.state === "ACTIVE"
+          ? Promise.resolve(null)
+          : learningReader.getLatestDecisionReason(commitment.address),
+        shouldFetchBonusClaim && chain.getBonusClaim
+          ? chain.getBonusClaim(cohort.cohortAddress, commitment.address)
+          : Promise.resolve(null),
+        cohort.selfPaced && chain.getCommitmentExtension
+          ? chain.getCommitmentExtension(commitment.address)
+          : Promise.resolve(null),
+        cohort.hybrid && chain.getHybridReceipt
+          ? chain.getHybridReceipt(commitment.address)
+          : Promise.resolve(null),
+        cohort.openCourse && chain.getFixedRewardReceipt
+          ? chain.getFixedRewardReceipt(commitment.address)
+          : Promise.resolve(null),
+      ]);
 
     if (cohort.hybrid && !hybridReceipt) {
       throw new ChainUnavailableError("Hybrid payment receipt is unavailable.");
+    }
+    if (cohort.openCourse && rewardReceipt?.amount !== commitment.principal / BigInt(10)) {
+      throw new ChainUnavailableError("Fixed reward receipt is unavailable or invalid.");
+    }
+    let fixedReward: components["schemas"]["Commitment"]["fixedReward"];
+    if (rewardReceipt) {
+      let status: NonNullable<typeof fixedReward>["status"] = "RESERVED";
+      if (rewardReceipt.settledAt !== null) {
+        if (commitment.state !== "SETTLED" || !commitment.outcome) {
+          throw new ChainUnavailableError("Fixed reward settlement does not match the commitment.");
+        }
+        status = commitment.outcome === "PASS" ? "PAID" : "RELEASED";
+      }
+      fixedReward = { amount: rewardReceipt.amount.toString(), status };
     }
 
     const attemptsUsed = Math.min(2, submissions.length);
@@ -198,7 +219,7 @@ export async function getMyCommitmentProjection(
         : null);
 
     const bonus: components["schemas"]["CommitmentBonus"] | null =
-      cohort.policyVersion === "v2" && cohort.v2
+      !cohort.openCourse && cohort.policyVersion === "v2" && cohort.v2
         ? projectCommitmentBonus({
             pool: {
               status: cohort.v2.bonusPool.status,
@@ -259,6 +280,7 @@ export async function getMyCommitmentProjection(
         canSubmit,
       },
       ...(bonus !== null ? { bonus } : {}),
+      ...(fixedReward ? { fixedReward } : {}),
       ...(extension ? { extension } : {}),
       ...(hybridReceipt
         ? {

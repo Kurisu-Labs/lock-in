@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import anchor from "@anchor-lang/core";
 import { verifyBonusPoolV2 } from "./bonus-pool.mjs";
 import { verifyHybridV2 } from "./hybrid.mjs";
+import { verifyOpenCourseV2 } from "./open-course.mjs";
 import { verifySelfPacedV2 } from "./self-paced.mjs";
 import {
 	closeAccount,
@@ -69,6 +70,11 @@ test("Legacy and v2 escrow work on the same local validator", async (t) => {
 		commitment: "confirmed",
 	});
 	const program = new Program(idl, provider);
+	assert.equal(
+		typeof program.methods.initializeOpenCourseV2,
+		"function",
+		"The program must expose open course initialization",
+	);
 	assert.equal(
 		typeof program.methods.initializeHybridCohortV2,
 		"function",
@@ -669,6 +675,19 @@ test("Legacy and v2 escrow work on the same local validator", async (t) => {
 		"Self-paced funding uses chain time and allows one extension before settlement",
 		() =>
 			verifySelfPacedV2({
+				connection,
+				provider,
+				program,
+				payer,
+				mint,
+				verifier,
+				reviewer,
+			}),
+	);
+	await t.test(
+		"Open courses reserve 10% rewards for permitless signup and settle each outcome",
+		() =>
+			verifyOpenCourseV2({
 				connection,
 				provider,
 				program,

@@ -43,6 +43,8 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
   const { cohort } = course;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const hybrid = cohort.hybrid;
+  const openCourse = cohort.openCourse;
+  const fixedBonus = openCourse ? formatUsdcAmount(openCourse.bonus, cohort.decimals) : null;
   const checkoutTotal = formatUsdcAmount(
     (BigInt(cohort.openingPreview.principal) + BigInt(hybrid?.price ?? "0")).toString(),
     cohort.decimals,
@@ -146,7 +148,12 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             </tbody>
           </table>
 
-          {showPooledBonus && cohort.bonusPool ? (
+          {openCourse ? (
+            <p className="meta-text" style={{ margin: 0 }}>
+              When you start, the pool reserves <strong className="money">{fixedBonus} Test USDC</strong> for you.
+              If you pass, you receive it with your deposit refund. Deductions from final failures go into the same pool.
+            </p>
+          ) : showPooledBonus && cohort.bonusPool ? (
             <p className="meta-text" style={{ margin: 0 }}>
               If you pass, you may also get a share of the deposits deducted from learners who fail.
               Your bonus is capped at{" "}
@@ -177,18 +184,18 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
         <div className="stack-md">
           <h2 className="section-h2">Schedule &amp; fairness windows</h2>
           <dl className="kv-list">
-            <div className="kv-row">
-              <dt>Sign-ups open</dt>
-              <dd>
-                <DeadlineValue iso={cohort.enrollmentOpensAt} />
-              </dd>
-            </div>
-            <div className="kv-row">
-              <dt>Sign-ups close</dt>
-              <dd>
-                <DeadlineValue iso={cohort.enrollmentClosesAt} />
-              </dd>
-            </div>
+            {!openCourse && (
+              <>
+                <div className="kv-row">
+                  <dt>Sign-ups open</dt>
+                  <dd><DeadlineValue iso={cohort.enrollmentOpensAt} /></dd>
+                </div>
+                <div className="kv-row">
+                  <dt>Sign-ups close</dt>
+                  <dd><DeadlineValue iso={cohort.enrollmentClosesAt} /></dd>
+                </div>
+              </>
+            )}
             <div className="kv-row">
               <dt>Submit by</dt>
               <dd>
@@ -268,10 +275,12 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
                   <dt>Passing guide version</dt>
                   <dd className="mono">{course.rubricVersion}</dd>
                 </div>
-                <div className="kv-row">
-                  <dt>{cohort.selfPaced ? "Latest possible cutoff in UTC" : "Deadline in UTC"}</dt>
-                  <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
-                </div>
+                {!openCourse && (
+                  <div className="kv-row">
+                    <dt>{cohort.selfPaced ? "Latest possible cutoff in UTC" : "Deadline in UTC"}</dt>
+                    <dd className="mono">{formatUtcDayAndTime(cohort.courseDeadlineAt)}</dd>
+                  </div>
+                )}
                 {[
                   {
                     label: cohort.bonusPool ? "Bonus pool PDA" : "Forfeited funds destination",
@@ -314,7 +323,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
           <div className="stack-sm" aria-live="polite">
             <div className="skeleton-line" style={{ width: "65%" }} />
             <div className="skeleton-line" style={{ width: "100%" }} />
-            <span className="meta-text">Checking your invite...</span>
+            <span className="meta-text">Checking course status…</span>
           </div>
         ) : isUnavailable ? (
           <div className="stack-md">
@@ -349,9 +358,15 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
               Preview lessons
             </Link>
           </div>
+        ) : openCourse?.canReserveBonus === false ? (
+          <div className="stack-md">
+            <p className="prose">New deposits are paused until the bonus pool has more funds.</p>
+            <button type="button" className="btn btn-secondary" onClick={simulateRetrySync}>Refresh status</button>
+            <Link href={courseItem.coursePath} className="btn btn-tertiary">Preview lessons</Link>
+          </div>
         ) : !isSignedIn ? (
           <div className="stack-md">
-            <p className="prose">Sign in with the wallet you registered for this class.</p>
+            <p className="prose">{openCourse ? "Sign in with your wallet to start the course." : "Sign in with the wallet you registered for this class."}</p>
             <button type="button" className="btn btn-primary" onClick={() => openModal("connect")}>
               Sign in with Phantom
             </button>
@@ -368,7 +383,9 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
         ) : (
           <div className="stack-md">
             <p className="meta-text" style={{ margin: 0 }}>
-              {hybrid
+              {openCourse
+                ? "Confirm the terms below to lock your deposit and start your timer."
+                : hybrid
                 ? "Your account is invited. Confirm the three points below to continue to checkout."
                 : "Your account is invited. Confirm the three points below to lock your deposit."}
             </p>
@@ -449,7 +466,7 @@ export function CourseRules({ courseItem }: { courseItem: CourseCatalogItem }) {
             )}
             <div className="kv-row">
               <dt>If you pass</dt>
-              <dd className="money">{passRefund} refunded</dd>
+              <dd className="money">{passRefund} refunded{fixedBonus && ` + ${fixedBonus} Test USDC bonus`}</dd>
             </div>
             <div className="kv-row">
               <dt>If you do not pass</dt>

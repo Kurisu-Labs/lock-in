@@ -266,6 +266,7 @@ pub mod lock_in {
             &mut accounts.enrollment,
             &mut accounts.bonus_pool,
             config,
+            false,
         )
     }
 
@@ -290,8 +291,41 @@ pub mod lock_in {
             &mut accounts.enrollment,
             &mut accounts.bonus_pool,
             config,
+            false,
         )?;
         accounts.schedule.set_inner(schedule);
+        Ok(())
+    }
+
+    pub fn initialize_open_course_v2(
+        ctx: Context<InitializeOpenCourseV2>,
+        config: CohortConfigV2,
+        course_duration_seconds: i64,
+        extension_seconds: i64,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let policy = accounts.policy.key();
+        let schedule = SelfPacedSchedule {
+            policy,
+            course_duration_seconds,
+            extension_seconds,
+        };
+        open_course_cutoff(&schedule, &config, Clock::get()?.unix_timestamp)?;
+        initialize_policy_v2(
+            accounts.operator.key(),
+            &accounts.mint,
+            &accounts.protocol_config,
+            &mut accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.bonus_pool,
+            config,
+            true,
+        )?;
+        accounts.schedule.set_inner(schedule);
+        accounts.reward_pool.set_inner(FixedRewardPool {
+            policy,
+            reserved: 0,
+        });
         Ok(())
     }
 
@@ -322,6 +356,7 @@ pub mod lock_in {
             &mut accounts.enrollment,
             &mut accounts.bonus_pool,
             config,
+            false,
         )?;
         transfer_v2(
             accounts.token_program.key(),
@@ -373,11 +408,16 @@ pub mod lock_in {
             },
             now,
             cutoff_at,
+            false,
         )
     }
 
     pub fn open_self_paced_commitment_v2(ctx: Context<OpenSelfPacedCommitmentV2>) -> Result<()> {
         let accounts = ctx.accounts;
+        require!(
+            !is_open_course(&accounts.policy),
+            LockInError::WrongCohortMode
+        );
         let now = Clock::get()?.unix_timestamp;
         let cutoff_at = accounts.schedule.cutoff(now)?;
         fund_commitment_v2(
@@ -393,6 +433,7 @@ pub mod lock_in {
             },
             now,
             cutoff_at,
+            false,
         )
     }
 
@@ -413,6 +454,7 @@ pub mod lock_in {
             },
             now,
             cutoff_at,
+            false,
         )?;
         transfer_v2(
             accounts.token_program.key(),
@@ -430,16 +472,60 @@ pub mod lock_in {
         Ok(())
     }
 
+    pub fn open_course_commitment_v2(ctx: Context<OpenCourseCommitmentV2>) -> Result<()> {
+        let accounts = ctx.accounts;
+        require!(!accounts.enrollment.paused, LockInError::EnrollmentClosed);
+        let now = Clock::get()?.unix_timestamp;
+        let cutoff_at = open_course_cutoff(&accounts.schedule, &accounts.policy.config, now)?;
+        let amount = accounts.policy.config.principal / 10;
+        let reserved = accounts
+            .reward_pool
+            .reserved
+            .checked_add(amount)
+            .ok_or(LockInError::RewardPoolInsufficient)?;
+        require!(
+            amount > 0 && reserved <= accounts.bonus_vault.amount,
+            LockInError::RewardPoolInsufficient
+        );
+        fund_commitment_v2(
+            &accounts.policy,
+            &mut accounts.enrollment,
+            &mut accounts.commitment,
+            CommitmentFunding {
+                learner: accounts.learner.to_account_info(),
+                mint: &accounts.mint,
+                learner_token: accounts.learner_token.to_account_info(),
+                vault: accounts.vault.to_account_info(),
+                token_program: accounts.token_program.key(),
+            },
+            now,
+            cutoff_at,
+            true,
+        )?;
+        accounts.reward_pool.reserved = reserved;
+        accounts.reward_receipt.set_inner(FixedRewardReceipt {
+            commitment: accounts.commitment.key(),
+            amount,
+            settled_at: None,
+        });
+        Ok(())
+    }
+
     pub fn extend_self_paced_commitment_v2(
         ctx: Context<ExtendSelfPacedCommitmentV2>,
     ) -> Result<()> {
         let accounts = ctx.accounts;
         let now = Clock::get()?.unix_timestamp;
         let config = &accounts.policy.config;
+        let latest_cutoff = if is_open_course(&accounts.policy) {
+            i64::MAX
+        } else {
+            config.course_deadline_at
+        };
         accounts.commitment.extend(
             now,
             accounts.schedule.extension_seconds,
-            config.course_deadline_at,
+            latest_cutoff,
             config.review_seconds,
         )?;
         accounts.extension.set_inner(CommitmentExtension {
@@ -460,9 +546,12 @@ pub mod lock_in {
         ctx.accounts
             .commitment
             .record_pass(submission_received_at, Clock::get()?.unix_timestamp)?;
-        ctx.accounts
-            .bonus_pool
-            .note_pass(ctx.accounts.commitment.principal)
+        if !is_open_course(&ctx.accounts.policy) {
+            ctx.accounts
+                .bonus_pool
+                .note_pass(ctx.accounts.commitment.principal)?;
+        }
+        Ok(())
     }
 
     pub fn record_provisional_fail_v2(ctx: Context<VerifierActionV2>) -> Result<()> {
@@ -492,7 +581,7 @@ pub mod lock_in {
             outcome,
             ctx.accounts.policy.config.slash_bps,
         )?;
-        if outcome == Outcome::Pass {
+        if outcome == Outcome::Pass && !is_open_course(&ctx.accounts.policy) {
             ctx.accounts
                 .bonus_pool
                 .note_pass(ctx.accounts.commitment.principal)?;
@@ -548,7 +637,9 @@ pub mod lock_in {
             learner.as_ref(),
             &[ctx.bumps.commitment],
         ];
-        accounts.bonus_pool.note_settlement(funds.slash)?;
+        if !is_open_course(&accounts.policy) {
+            accounts.bonus_pool.note_settlement(funds.slash)?;
+        }
         for (amount, destination) in [
             (funds.refund, accounts.learner_token.to_account_info()),
             (funds.slash, accounts.bonus_vault.to_account_info()),
@@ -655,7 +746,48 @@ pub mod lock_in {
         Ok(())
     }
 
+    pub fn settle_fixed_reward_v2(ctx: Context<SettleFixedRewardV2>) -> Result<()> {
+        let accounts = ctx.accounts;
+        require!(
+            accounts.reward_receipt.settled_at.is_none(),
+            LockInError::FixedRewardAlreadySettled
+        );
+        require!(
+            accounts.commitment.state == CommitmentState::Settled,
+            LockInError::FixedRewardPrincipalNotSettled
+        );
+        let outcome = accounts
+            .commitment
+            .outcome
+            .ok_or(LockInError::WrongCommitmentState)?;
+        let amount = accounts.reward_receipt.amount;
+        accounts.reward_pool.reserved = accounts
+            .reward_pool
+            .reserved
+            .checked_sub(amount)
+            .ok_or(LockInError::PoolAccounting)?;
+        if outcome == Outcome::Pass {
+            let policy = accounts.policy.key();
+            let seeds: &[&[u8]] = &[b"bonus_pool", policy.as_ref(), &[ctx.bumps.bonus_pool]];
+            transfer_v2(
+                accounts.token_program.key(),
+                &accounts.mint,
+                accounts.bonus_vault.to_account_info(),
+                accounts.learner_token.to_account_info(),
+                accounts.bonus_pool.to_account_info(),
+                amount,
+                &[seeds],
+            )?;
+        }
+        accounts.reward_receipt.settled_at = Some(Clock::get()?.unix_timestamp);
+        Ok(())
+    }
+
     pub fn finalize_bonus_pool_v2(ctx: Context<FinalizeBonusPoolV2>) -> Result<()> {
+        require!(
+            !is_open_course(&ctx.accounts.policy),
+            LockInError::WrongCohortMode
+        );
         let config = &ctx.accounts.policy.config;
         ctx.accounts.bonus_pool.finalize(
             Clock::get()?.unix_timestamp,
@@ -765,9 +897,10 @@ fn initialize_policy_v2(
     enrollment: &mut Account<CohortEnrollment>,
     bonus_pool: &mut Account<CohortBonusPool>,
     config: CohortConfigV2,
+    open_course: bool,
 ) -> Result<()> {
     require_eq!(mint.decimals, 6, LockInError::WrongMintDecimals);
-    config.validate(operator, protocol_config)?;
+    config.validate(operator, protocol_config, open_course)?;
     let bonus_pool_key = bonus_pool.key();
     require!(
         config.reserve != bonus_pool_key && config.fee_destination != Some(bonus_pool_key),
@@ -798,6 +931,35 @@ fn validate_fixed_policy(policy: Pubkey, operator: Pubkey, cohort_id: &[u8; 16])
     Ok(())
 }
 
+fn is_open_course(policy: &Account<CohortPolicyV2>) -> bool {
+    let (open_policy, _) = Pubkey::find_program_address(
+        &[
+            b"cohort_open_v2",
+            policy.operator.as_ref(),
+            &policy.config.cohort_id,
+        ],
+        &ID,
+    );
+    policy.key() == open_policy
+}
+
+fn open_course_cutoff(
+    schedule: &SelfPacedSchedule,
+    config: &CohortConfigV2,
+    now: i64,
+) -> Result<i64> {
+    require!(
+        schedule.course_duration_seconds > 0 && schedule.extension_seconds > 0,
+        LockInError::InvalidPolicy
+    );
+    let cutoff = schedule.cutoff(now)?;
+    let extended = deadline(cutoff, schedule.extension_seconds)?;
+    let review_due = deadline(extended, config.review_seconds)?;
+    let appeal_closes = deadline(review_due, config.appeal_seconds)?;
+    deadline(appeal_closes, config.appeal_review_seconds)?;
+    Ok(cutoff)
+}
+
 struct CommitmentFunding<'a, 'info> {
     learner: AccountInfo<'info>,
     mint: &'a Account<'info, Mint>,
@@ -813,18 +975,23 @@ fn fund_commitment_v2<'info>(
     funding: CommitmentFunding<'_, 'info>,
     now: i64,
     cutoff_at: i64,
+    open_course: bool,
 ) -> Result<()> {
     let config = &policy.config;
     require!(
         !enrollment.paused
-            && now >= config.enrollment_opens_at
-            && now < config.enrollment_closes_at,
+            && (open_course
+                || (now >= config.enrollment_opens_at && now < config.enrollment_closes_at)),
         LockInError::EnrollmentClosed
     );
     require!(
-        enrollment.count < config.enrollment_cap,
+        open_course || enrollment.count < config.enrollment_cap,
         LockInError::EnrollmentCapReached
     );
+    let next_count = enrollment
+        .count
+        .checked_add(1)
+        .ok_or(LockInError::EnrollmentCapReached)?;
     let review_due_at = deadline(cutoff_at, config.review_seconds)?;
     let learner = funding.learner.key();
     transfer_v2(
@@ -852,7 +1019,7 @@ fn fund_commitment_v2<'info>(
         appeal_closes_at: None,
         appeal_review_due_at: None,
     });
-    enrollment.count += 1;
+    enrollment.count = next_count;
     Ok(())
 }
 
@@ -982,6 +1149,12 @@ pub enum LockInError {
     HybridPaymentAlreadySettled,
     #[msg("Unused hybrid cashback has already been reclaimed.")]
     UnusedHybridCashbackAlreadyReclaimed,
+    #[msg("The reward pool does not have enough unreserved funds.")]
+    RewardPoolInsufficient,
+    #[msg("This fixed reward has already been settled.")]
+    FixedRewardAlreadySettled,
+    #[msg("Settle the commitment principal before settling its fixed reward.")]
+    FixedRewardPrincipalNotSettled,
 }
 
 #[cfg(test)]

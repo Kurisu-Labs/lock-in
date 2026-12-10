@@ -702,7 +702,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CohortBonusPoolSummary'
             - type: 'null'
-          description: On-chain v2 cohort bonus pool summary. Null or omitted for v1 cohorts.
+          description: On-chain v2 cohort bonus pool summary. Omitted for open courses and null or omitted for v1 cohorts.
         selfPaced:
           type: object
           required: [courseDurationSeconds, extensionSeconds]
@@ -717,6 +717,18 @@ components:
               type: integer
               minimum: 1
               description: Time added to the learner's cutoff if the extension is used.
+        openCourse:
+          type: object
+          required: [bonus, canReserveBonus]
+          additionalProperties: false
+          description: Fixed reward terms for an open self-paced course.
+          properties:
+            bonus:
+              $ref: '#/components/schemas/Amount'
+              description: Test USDC bonus reserved at lock and paid on PASS, rounded down to one tenth of principal in atomic units.
+            canReserveBonus:
+              type: boolean
+              description: Whether the reward pool currently has enough unreserved Test USDC for another lock.
         hybrid:
           type: object
           required: [price, cashback, creator, sponsor]
@@ -731,6 +743,8 @@ components:
               $ref: '#/components/schemas/PublicKey'
             sponsor:
               $ref: '#/components/schemas/PublicKey'
+      dependentRequired:
+        openCourse: [selfPaced]
     CohortBonusPoolSummary:
       type: object
       required:
@@ -817,7 +831,7 @@ components:
           $ref: '#/components/schemas/PublicKey'
         canEnroll:
           type: boolean
-          description: True when permit, policy, cap, timing and current enrollment permit a new lock.
+          description: Whether the wallet can create a new commitment under the current policy. Open courses require an available reward and do not require a permit or an enrollment window.
         commitment:
           oneOf:
             - $ref: '#/components/schemas/Commitment'
@@ -868,7 +882,17 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CommitmentBonus'
             - type: 'null'
-          description: On-chain bonus pool eligibility and claim state for v2 cohorts. Null or omitted for v1 cohorts.
+          description: On-chain bonus pool eligibility and claim state for legacy v2 cohorts. Omitted for open courses and null or omitted for v1 cohorts.
+        fixedReward:
+          type: object
+          required: [amount, status]
+          additionalProperties: false
+          description: Test USDC reward for an open-course commitment. The reward stays reserved until reward settlement, when PASS pays it and FAIL or CANCELLED releases it.
+          properties:
+            amount:
+              $ref: '#/components/schemas/Amount'
+            status:
+              enum: [RESERVED, PAID, RELEASED]
         extension:
           type: object
           required: [canExtend, usedAt]
