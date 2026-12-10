@@ -18,6 +18,10 @@ export type B2bAttestationSubmissionRequest =
   components["schemas"]["B2bAttestationSubmissionRequest"];
 export type B2bAttestationDecisionResponse =
   components["schemas"]["B2bAttestationDecisionResponse"];
+export type B2bAttestationStatusResponse =
+  components["schemas"]["B2bAttestationStatusResponse"];
+export type B2bExecutionErrorCode =
+  components["schemas"]["B2bExecutionErrorCode"];
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const BASE58_MAP = new Map<string, number>(
@@ -108,6 +112,14 @@ export function isValidBase58Ed25519PublicKey(input: unknown): input is string {
   if (typeof input !== "string") return false;
   const decoded = decodeBase58(input);
   return decoded !== null && decoded.length === 32;
+}
+
+export function isValidB2bIssuerId(input: unknown): input is string {
+  return typeof input === "string" && ISSUER_ID_PATTERN.test(input);
+}
+
+export function isValidB2bUuid(input: unknown): input is string {
+  return typeof input === "string" && UUID_PATTERN.test(input);
 }
 
 export function createEd25519PrivateKeyFromSeed(seed32: Uint8Array): KeyObject {

@@ -269,6 +269,15 @@ assert.equal(
   http.b2bAttestationAccepted.response.body.canonicalHash,
   b2bFixtures.cases.valid.canonicalHash,
 );
+assert.equal(http.b2bAttestationStatusPending.response.body.txStatus, "PENDING");
+assert.equal(http.b2bAttestationStatusPending.response.body.confirmedAt, null);
+assert.equal(http.b2bAttestationStatusPending.response.body.errorCode, null);
+assert.equal(http.b2bAttestationStatusConfirmed.response.body.txStatus, "CONFIRMED");
+assert(http.b2bAttestationStatusConfirmed.response.body.confirmedAt);
+assert.equal(http.b2bAttestationStatusFailed.response.body.txStatus, "FAILED");
+assert.equal(http.b2bAttestationStatusFailed.response.body.confirmedAt, null);
+assert.equal(http.b2bAttestationStatusFailed.response.body.errorCode, "REVIEW_WINDOW_EXPIRED");
+assert(!http.b2bAttestationStatusConfirmed.response.body.reason.startsWith("[b2b:"));
 
 console.log(
   `Validated ${Object.keys(http).length} HTTP fixtures, ${cases.length} settlement cases, and ${Object.keys(b2bFixtures.cases).length} B2B attestation cases.`,

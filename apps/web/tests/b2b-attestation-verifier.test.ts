@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { NextRequest } from "next/server";
 import { POST as deployedAttestationRoute } from "../app/v1/internal/b2b/attestations/route";
 import {
   type B2bAttestationPayload,
@@ -378,9 +379,23 @@ test("B4-02 fails closed on RPC outage (503) and allows safe retry with same dec
 });
 
 
-test("the deployed B2B route refuses intake without a verifier worker", async () => {
-  const response = await deployedAttestationRoute();
-  assert.equal(response.status, 503);
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.equal((await response.json()).code, "TEMPORARILY_UNAVAILABLE");
+test("the deployed B2B route returns 503 when LOCKIN_B2B_INTERNAL_API_KEY is not configured", async () => {
+  const prevKey = process.env.LOCKIN_B2B_INTERNAL_API_KEY;
+  delete process.env.LOCKIN_B2B_INTERNAL_API_KEY;
+  try {
+    const response = await deployedAttestationRoute(
+      new NextRequest("http://127.0.0.1:3000/v1/internal/b2b/attestations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(FIXTURES.cases.valid.request),
+      }),
+    );
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal((await response.json()).code, "TEMPORARILY_UNAVAILABLE");
+  } finally {
+    if (prevKey !== undefined) {
+      process.env.LOCKIN_B2B_INTERNAL_API_KEY = prevKey;
+    }
+  }
 });

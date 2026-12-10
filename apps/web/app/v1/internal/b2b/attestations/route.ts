@@ -1,11 +1,8 @@
-import { apiError } from "../../../../../lib/server/http";
+import type { NextRequest } from "next/server";
+import { respondToB2bAttestation } from "../../../../../lib/server/b2b-verifier";
 
 export const runtime = "nodejs";
 
-export async function POST() {
-  return apiError(
-    503,
-    "TEMPORARILY_UNAVAILABLE",
-    "B2B attestation intake is disabled until verifier worker integration is available.",
-  );
+export async function POST(request: NextRequest) {
+  return respondToB2bAttestation(request);
 }

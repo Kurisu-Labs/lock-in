@@ -131,7 +131,7 @@ End-to-end owner: **Arya** (per [Phase B workflow proposal](lock-in-phase-b-spri
 
 ### B4-03 — Contoh integrator dan catatan kesiapan Tahap C
 
-**Arya · Done.** Thin TypeScript SDK (`apps/web/lib/b2b/sdk.ts`), runnable demo (`npm run demo:b2b`), SDK/demo tests (`apps/web/tests/b2b-sdk-b4-03.test.ts`), and [B4-03 integrator guide & Phase C notes](lock-in-b4-03-b2b-integrator-guide-and-phase-c-notes.md).
+**Arya · Done.** Thin TypeScript SDK (`apps/web/lib/b2b/sdk.ts`), runnable demo (`npm run demo:b2b`), SDK/demo tests (`apps/web/tests/b2b-sdk-b4-03.test.ts`), [B4-03 integrator guide & Phase C notes](lock-in-b4-03-b2b-integrator-guide-and-phase-c-notes.md), and on-chain worker execution + status endpoint (`b2b-worker.ts`, `008_b2b_onchain_execution.sql`, `GET /v1/internal/b2b/attestations/{issuerId}/{decisionId}`).
 
 - [x] Buat satu klien contoh internal, dokumentasikan payload, cara verifikasi, status, dan retry. Jalankan demo satu hasil sah dan satu penolakan.
 - [x] Catat pekerjaan tersisa untuk integrasi mitra, termasuk cara mendaftarkan dan mencabut issuer. Bawa kebutuhan SDK publik atau zkTLS ke perencanaan Tahap C.
