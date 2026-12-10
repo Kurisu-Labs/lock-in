@@ -186,10 +186,9 @@ a:hover {
 
 .brand {
   display: inline-flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 2px;
   min-height: 44px;
-  padding-top: 11px;
   color: var(--maroon-ink);
   text-decoration: none;
 }
@@ -198,11 +197,15 @@ a:hover {
   color: var(--maroon-ink);
 }
 
-.brand-wordmark {
-  font-size: 1.05rem;
-  font-stretch: 120%;
-  font-weight: 800;
-  letter-spacing: 0.05em;
+.brand-logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  margin-inline-start: -8px;
+}
+
+:root[data-theme="dark"] .brand-logo {
+  filter: brightness(0) invert(1);
 }
 
 .brand-product {

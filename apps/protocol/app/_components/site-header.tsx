@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import lockInLogo from "../../../../design-system/assets/lock-in-logo.png";
 
 const NAV = [
   { href: "/", label: "Protocol" },
@@ -101,9 +103,7 @@ export function SiteHeader() {
     <>
       <header className="site-header">
         <Link href="/" className="brand" aria-label="Lock-In Protocol home">
-          <span className="brand-wordmark" aria-hidden="true">
-            LOCK-IN
-          </span>
+          <Image src={lockInLogo} className="brand-logo" alt="" sizes="132px" loading="eager" />
           <span className="brand-product" aria-hidden="true">
             Protocol
           </span>
