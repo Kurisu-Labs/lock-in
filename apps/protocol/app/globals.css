@@ -682,13 +682,26 @@ a:hover {
   gap: 10px;
 }
 
-.flow-node + .flow-node::before {
+/* Connector: a line from this step's icon to the next step's icon, ending in an arrowhead. */
+.flow-node:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 18px;
-  left: -32px;
-  width: 24px;
-  border-top: 2px dashed var(--line-strong);
+  top: 17px;
+  left: 48px;
+  right: -28px;
+  border-top: 2px solid var(--line-strong);
+}
+
+.flow-node:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: -28px;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid var(--line-strong);
 }
 
 .flow-node-title {
@@ -851,13 +864,18 @@ a:hover {
     gap: 28px;
   }
 
-  .flow-node + .flow-node::before {
-    top: -20px;
+  .flow-node:not(:last-child)::after {
+    top: auto;
+    bottom: -22px;
     left: 17px;
-    width: 0;
-    height: 14px;
+    right: auto;
+    height: 16px;
     border-top: 0;
-    border-left: 2px dashed var(--line-strong);
+    border-left: 2px solid var(--line-strong);
+  }
+
+  .flow-node:not(:last-child)::before {
+    display: none;
   }
 
   .closing-band {
