@@ -2443,13 +2443,128 @@
   "adminIssuerApproval": {
     "operationId": "applyAdminIssuerAction",
     "request": {
-      "path": { "issuerId": "devnet-partner" },
-      "body": { "action": "APPROVE" }
+      "path": {
+        "issuerId": "devnet-partner"
+      },
+      "body": {
+        "action": "APPROVE"
+      }
     },
     "response": {
       "status": 200,
-      "headers": { "Cache-Control": "no-store" },
-      "body": { "status": "APPLIED" }
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "APPLIED"
+      }
+    }
+  },
+  "partnerRegisterCreated": {
+    "operationId": "registerPartnerAccount",
+    "request": {
+      "body": {
+        "email": "founder@acme-academy.dev",
+        "password": "acme-password-2026",
+        "organizationName": "Acme Academy",
+        "description": "Cohort-based Solana engineering bootcamp.",
+        "websiteUrl": "https://acme-academy.dev"
+      }
+    },
+    "response": {
+      "status": 201,
+      "headers": {
+        "Cache-Control": "no-store",
+        "Set-Cookie": "lockin_partner_session=example-token; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800"
+      },
+      "body": {
+        "issuerId": "acme-academy",
+        "organizationName": "Acme Academy",
+        "email": "founder@acme-academy.dev",
+        "status": "PENDING_APPROVAL"
+      }
+    }
+  },
+  "partnerSetupSigningKeyOk": {
+    "operationId": "updatePartnerSigningKey",
+    "request": {
+      "body": {
+        "signingPublicKey": "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "acme-academy",
+        "label": "Acme Academy",
+        "email": "founder@acme-academy.dev",
+        "status": "ACTIVE",
+        "cluster": "devnet",
+        "cohortAddresses": [],
+        "courseIds": [],
+        "setup": {
+          "hasSigningKey": true,
+          "signingPublicKey": "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+          "hasApiKey": false,
+          "apiKeyPrefix": null,
+          "hasPolicy": false,
+          "isComplete": false
+        }
+      }
+    }
+  },
+  "partnerSetupApiKeyOk": {
+    "operationId": "rotatePartnerApiKey",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "apiKey": "lki_live_example1234567890abcdef1234567890",
+        "apiKeyPrefix": "lki_live_exa",
+        "rotatedAt": "2027-01-14T12:10:00Z"
+      }
+    }
+  },
+  "partnerSetupPolicyOk": {
+    "operationId": "updatePartnerPolicyScope",
+    "request": {
+      "body": {
+        "cohortAddress": "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1",
+        "courseId": "9e3e183e-c378-47c5-a189-24a546c2ebd1",
+        "policyVersion": "v2"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "issuerId": "acme-academy",
+        "label": "Acme Academy",
+        "email": "founder@acme-academy.dev",
+        "status": "ACTIVE",
+        "cluster": "devnet",
+        "cohortAddresses": [
+          "ELci6joJnmSY5pfq6Nh1MYhJXMaUww179xRKaGkicGs1"
+        ],
+        "courseIds": [
+          "9e3e183e-c378-47c5-a189-24a546c2ebd1"
+        ],
+        "setup": {
+          "hasSigningKey": true,
+          "signingPublicKey": "EbBrdQnMBhN8n7b9fG5zjQCqHUZDGmxkoZCmm5xv5N6e",
+          "hasApiKey": true,
+          "apiKeyPrefix": "lki_live_exa",
+          "hasPolicy": true,
+          "isComplete": true
+        }
+      }
     }
   }
 }

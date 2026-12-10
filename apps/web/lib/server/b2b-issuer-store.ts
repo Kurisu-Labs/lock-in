@@ -9,6 +9,7 @@ export interface StoredIssuer {
   description: string | null;
   status: IssuerStatus;
   signing_public_key: string | null;
+  api_key_hash: string | null;
   allowed_clusters: B2bIssuerRecord["allowedClusters"] | null;
   allowed_cohort_addresses: string[] | null;
   allowed_course_ids: string[] | null;
@@ -17,7 +18,7 @@ export interface StoredIssuer {
 }
 
 const registryColumns = `
-  issuer_id, organization_name, description, status, signing_public_key,
+  issuer_id, organization_name, description, status, signing_public_key, api_key_hash,
   allowed_clusters, allowed_cohort_addresses, allowed_course_ids,
   allowed_policy_versions, revoked_at
 `;
@@ -64,6 +65,7 @@ export class PostgresB2bIssuerRegistry implements B2bIssuerRegistry {
       label: row.organization_name,
       status: row.status,
       publicKey: row.signing_public_key ?? "",
+      apiKeyHash: row.api_key_hash ?? null,
       revokedAt: row.revoked_at?.toISOString() ?? null,
       allowedClusters: row.allowed_clusters ?? [],
       allowedCohortAddresses: row.allowed_cohort_addresses ?? [],

@@ -127,9 +127,8 @@ export function SignInForm() {
       </div>
 
       <p className="meta">
-        Need a partner account? Ask the Lock-In team to provision your email for your organization.
-        See <Link href="/docs#quickstart">the integration guide</Link> for how signed results are
-        sent.
+        New organization? <Link href="/console/sign-up">Request partner access</Link>. See{" "}
+        <Link href="/docs#quickstart">the integration guide</Link> for how signed results are sent.
       </p>
     </div>
   );

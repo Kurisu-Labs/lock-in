@@ -8,14 +8,27 @@ export type ExecutionErrorCode =
   | "CHAIN_REJECTED"
   | "RETRY_EXHAUSTED";
 
+export interface PartnerSetupState {
+  hasSigningKey: boolean;
+  signingPublicKey: string | null;
+  hasApiKey: boolean;
+  apiKeyPrefix: string | null;
+  hasPolicy: boolean;
+  isComplete: boolean;
+}
+
 export interface PartnerMe {
   issuerId: string;
   label: string;
   email?: string | null;
-  status: "ACTIVE" | "REVOKED";
+  description?: string | null;
+  websiteUrl?: string | null;
+  rejectionReason?: string | null;
+  status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "REVOKED";
   cluster: "devnet";
   cohortAddresses: string[];
   courseIds: string[];
+  setup?: PartnerSetupState;
 }
 
 export interface ResultListItem {
@@ -119,10 +132,49 @@ async function call<T>(path: string, init?: RequestInit): Promise<ApiOutcome<T>>
 }
 
 export const consoleApi = {
+  registerAccount(input: {
+    email: string;
+    password: string;
+    organizationName: string;
+    description?: string;
+    websiteUrl?: string;
+  }) {
+    return call<{
+      issuerId: string;
+      organizationName: string;
+      email: string;
+      status: "PENDING_APPROVAL";
+    }>("/v1/partner/auth/register", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
   loginWithEmail(email: string, password: string) {
     return call<{ issuerId: string; email: string }>("/v1/partner/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+  },
+  updateSigningKey(signingPublicKey: string) {
+    return call<PartnerMe>("/v1/partner/setup/credentials", {
+      method: "PATCH",
+      body: JSON.stringify({ signingPublicKey }),
+    });
+  },
+  rotateApiKey() {
+    return call<{ apiKey: string; apiKeyPrefix: string; rotatedAt: string }>(
+      "/v1/partner/setup/api-key",
+      { method: "POST" },
+    );
+  },
+  updatePolicyScope(input: {
+    cohortAddress: string;
+    courseId: string;
+    policyVersion?: "v1" | "v2";
+  }) {
+    return call<PartnerMe>("/v1/partner/setup/policy", {
+      method: "PATCH",
+      body: JSON.stringify(input),
     });
   },
   challenge(issuerId: string, publicKey: string) {

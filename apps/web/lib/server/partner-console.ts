@@ -65,6 +65,29 @@ export interface StoredPartnerChallenge {
   expiresAt: Date;
 }
 
+export type PartnerOrganizationStatus =
+  | "PENDING_APPROVAL"
+  | "ACTIVE"
+  | "REJECTED"
+  | "REVOKED";
+
+export interface PartnerOrganizationRecord {
+  issuerId: string;
+  organizationName: string;
+  description: string;
+  websiteUrl: string | null;
+  status: PartnerOrganizationStatus;
+  signingPublicKey: string | null;
+  apiKeyPrefix: string | null;
+  hasApiKey: boolean;
+  allowedClusters: ("devnet" | "localnet")[];
+  allowedCohortAddresses: string[];
+  allowedCourseIds: string[];
+  allowedPolicyVersions: ("v1" | "v2")[];
+  rejectionReason: string | null;
+  revokedAt: string | null;
+}
+
 export interface PartnerUserRecord {
   id: string;
   email: string;
@@ -100,6 +123,33 @@ export interface PartnerConsoleStore {
   consumeChallenge(challengeId: string, now: Date): Promise<StoredPartnerChallenge | null>;
   findUserByEmail(email: string): Promise<PartnerUserRecord | null>;
   findUserById(userId: string): Promise<PartnerUserRecord | null>;
+  findOrganization(issuerId: string): Promise<PartnerOrganizationRecord | null>;
+  registerOrganizationAndUser(params: {
+    issuerId: string;
+    organizationName: string;
+    description: string;
+    websiteUrl: string | null;
+    userId: string;
+    email: string;
+    passwordHash: string;
+    displayName: string;
+  }): Promise<{ ok: true } | { ok: false; reason: "EMAIL_EXISTS" }>;
+  updateOrganizationSigningKey(
+    issuerId: string,
+    signingPublicKey: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord>;
+  updateOrganizationApiKey(
+    issuerId: string,
+    apiKeyHash: string,
+    apiKeyPrefix: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<void>;
+  addOrganizationPolicyScope(
+    issuerId: string,
+    policy: { cohortAddress: string; courseId: string; policyVersion: "v1" | "v2" },
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord>;
   insertSession(session: StoredPartnerSession & { id: string; tokenHash: string }): Promise<void>;
   findActiveSession(tokenHash: string, now: Date): Promise<StoredPartnerSession | null>;
   revokeSession(tokenHash: string, now: Date): Promise<void>;
@@ -309,6 +359,197 @@ export class PostgresPartnerConsoleStore implements PartnerConsoleStore {
     };
   }
 
+  async findOrganization(issuerId: string): Promise<PartnerOrganizationRecord | null> {
+    const result = await this.pool.query<{
+      issuer_id: string;
+      organization_name: string;
+      description: string;
+      website_url: string | null;
+      status: PartnerOrganizationStatus;
+      signing_public_key: string | null;
+      api_key_hash: string | null;
+      api_key_prefix: string | null;
+      allowed_clusters: ("devnet" | "localnet")[];
+      allowed_cohort_addresses: string[];
+      allowed_course_ids: string[];
+      allowed_policy_versions: ("v1" | "v2")[];
+      rejection_reason: string | null;
+      revoked_at: Date | string | null;
+    }>(
+      `
+      SELECT
+        issuer_id, organization_name, description, website_url, status,
+        signing_public_key, api_key_hash, api_key_prefix,
+        allowed_clusters, allowed_cohort_addresses, allowed_course_ids, allowed_policy_versions,
+        rejection_reason, revoked_at
+      FROM b2b_issuers
+      WHERE issuer_id = $1
+      LIMIT 1
+      `,
+      [issuerId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      issuerId: row.issuer_id,
+      organizationName: row.organization_name,
+      description: row.description,
+      websiteUrl: row.website_url,
+      status: row.status,
+      signingPublicKey: row.signing_public_key,
+      apiKeyPrefix: row.api_key_prefix,
+      hasApiKey: Boolean(row.api_key_hash),
+      allowedClusters: row.allowed_clusters ?? ["devnet"],
+      allowedCohortAddresses: row.allowed_cohort_addresses ?? [],
+      allowedCourseIds: row.allowed_course_ids ?? [],
+      allowedPolicyVersions: row.allowed_policy_versions ?? ["v2"],
+      rejectionReason: row.rejection_reason,
+      revokedAt: row.revoked_at ? toRfc3339Seconds(new Date(row.revoked_at)) : null,
+    };
+  }
+
+  async registerOrganizationAndUser(params: {
+    issuerId: string;
+    organizationName: string;
+    description: string;
+    websiteUrl: string | null;
+    userId: string;
+    email: string;
+    passwordHash: string;
+    displayName: string;
+  }): Promise<{ ok: true } | { ok: false; reason: "EMAIL_EXISTS" }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `
+        INSERT INTO b2b_issuers (
+          issuer_id, organization_name, description, website_url, status
+        )
+        VALUES ($1, $2, $3, $4, 'PENDING_APPROVAL')
+        `,
+        [params.issuerId, params.organizationName, params.description, params.websiteUrl],
+      );
+      await client.query(
+        `
+        INSERT INTO partner_users (id, email, password_hash, issuer_id, display_name, status)
+        VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
+        `,
+        [
+          params.userId,
+          params.email,
+          params.passwordHash,
+          params.issuerId,
+          params.displayName,
+        ],
+      );
+      await client.query("COMMIT");
+      return { ok: true };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      if ((error as { code?: string }).code === "23505") {
+        return { ok: false, reason: "EMAIL_EXISTS" };
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async ensureOrgRow(issuerId: string, seedOrg?: PartnerOrganizationRecord): Promise<void> {
+    if (!seedOrg) return;
+    await this.pool.query(
+      `
+      INSERT INTO b2b_issuers (
+        issuer_id, organization_name, description, website_url, status,
+        signing_public_key, allowed_clusters, allowed_cohort_addresses,
+        allowed_course_ids, allowed_policy_versions
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8::text[], $9::text[], $10::text[])
+      ON CONFLICT (issuer_id) DO NOTHING
+      `,
+      [
+        issuerId,
+        seedOrg.organizationName,
+        seedOrg.description,
+        seedOrg.websiteUrl,
+        seedOrg.status,
+        seedOrg.signingPublicKey,
+        seedOrg.allowedClusters,
+        seedOrg.allowedCohortAddresses,
+        seedOrg.allowedCourseIds,
+        seedOrg.allowedPolicyVersions,
+      ],
+    );
+  }
+
+  async updateOrganizationSigningKey(
+    issuerId: string,
+    signingPublicKey: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord> {
+    await this.ensureOrgRow(issuerId, seedOrg);
+    await this.pool.query(
+      `
+      UPDATE b2b_issuers
+      SET signing_public_key = $2, updated_at = NOW()
+      WHERE issuer_id = $1
+      `,
+      [issuerId, signingPublicKey],
+    );
+    const updated = await this.findOrganization(issuerId);
+    if (!updated) throw new Error(`Organization not found: ${issuerId}`);
+    return updated;
+  }
+
+  async updateOrganizationApiKey(
+    issuerId: string,
+    apiKeyHash: string,
+    apiKeyPrefix: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<void> {
+    await this.ensureOrgRow(issuerId, seedOrg);
+    await this.pool.query(
+      `
+      UPDATE b2b_issuers
+      SET api_key_hash = $2, api_key_prefix = $3, updated_at = NOW()
+      WHERE issuer_id = $1
+      `,
+      [issuerId, apiKeyHash, apiKeyPrefix],
+    );
+  }
+
+  async addOrganizationPolicyScope(
+    issuerId: string,
+    policy: { cohortAddress: string; courseId: string; policyVersion: "v1" | "v2" },
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord> {
+    await this.ensureOrgRow(issuerId, seedOrg);
+    await this.pool.query(
+      `
+      UPDATE b2b_issuers
+      SET allowed_cohort_addresses = CASE
+            WHEN $2 = ANY(allowed_cohort_addresses) THEN allowed_cohort_addresses
+            ELSE array_append(allowed_cohort_addresses, $2)
+          END,
+          allowed_course_ids = CASE
+            WHEN $3::text = ANY(allowed_course_ids) THEN allowed_course_ids
+            ELSE array_append(allowed_course_ids, $3::text)
+          END,
+          allowed_policy_versions = CASE
+            WHEN $4 = ANY(allowed_policy_versions) THEN allowed_policy_versions
+            ELSE array_append(allowed_policy_versions, $4)
+          END,
+          updated_at = NOW()
+      WHERE issuer_id = $1
+      `,
+      [issuerId, policy.cohortAddress, policy.courseId, policy.policyVersion],
+    );
+    const updated = await this.findOrganization(issuerId);
+    if (!updated) throw new Error(`Organization not found: ${issuerId}`);
+    return updated;
+  }
+
   async insertSession(
     session: StoredPartnerSession & { id: string; tokenHash: string },
   ): Promise<void> {
@@ -489,6 +730,8 @@ function tallyCounts(entries: { status: TxStatus; n: number }[]): PartnerListPag
 }
 
 export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
+  readonly organizations = new Map<string, PartnerOrganizationRecord>();
+  readonly apiKeyHashes = new Map<string, string>();
   readonly users = new Map<string, PartnerUserRecord>();
   readonly challenges = new Map<string, StoredPartnerChallenge & { consumedAt: Date | null }>();
   readonly sessions = new Map<string, StoredPartnerSession & { revokedAt: Date | null }>();
@@ -502,8 +745,117 @@ export class MemoryPartnerConsoleStore implements PartnerConsoleStore {
   }[] = [];
   readonly attestations: B2bAttestationStatusResponse[] = [];
 
+  seedOrganization(org: PartnerOrganizationRecord): void {
+    this.organizations.set(org.issuerId, {
+      ...org,
+      allowedClusters: [...org.allowedClusters],
+      allowedCohortAddresses: [...org.allowedCohortAddresses],
+      allowedCourseIds: [...org.allowedCourseIds],
+      allowedPolicyVersions: [...org.allowedPolicyVersions],
+    });
+  }
+
   seedUser(user: PartnerUserRecord): void {
     this.users.set(user.email.toLowerCase(), { ...user, email: user.email.toLowerCase() });
+  }
+
+  async findOrganization(issuerId: string): Promise<PartnerOrganizationRecord | null> {
+    const org = this.organizations.get(issuerId);
+    return org
+      ? {
+          ...org,
+          allowedClusters: [...org.allowedClusters],
+          allowedCohortAddresses: [...org.allowedCohortAddresses],
+          allowedCourseIds: [...org.allowedCourseIds],
+          allowedPolicyVersions: [...org.allowedPolicyVersions],
+        }
+      : null;
+  }
+
+  async registerOrganizationAndUser(params: {
+    issuerId: string;
+    organizationName: string;
+    description: string;
+    websiteUrl: string | null;
+    userId: string;
+    email: string;
+    passwordHash: string;
+    displayName: string;
+  }): Promise<{ ok: true } | { ok: false; reason: "EMAIL_EXISTS" }> {
+    const email = params.email.toLowerCase();
+    if (this.users.has(email)) {
+      return { ok: false, reason: "EMAIL_EXISTS" };
+    }
+    this.organizations.set(params.issuerId, {
+      issuerId: params.issuerId,
+      organizationName: params.organizationName,
+      description: params.description,
+      websiteUrl: params.websiteUrl,
+      status: "PENDING_APPROVAL",
+      signingPublicKey: null,
+      apiKeyPrefix: null,
+      hasApiKey: false,
+      allowedClusters: ["devnet"],
+      allowedCohortAddresses: [],
+      allowedCourseIds: [],
+      allowedPolicyVersions: ["v2"],
+      rejectionReason: null,
+      revokedAt: null,
+    });
+    this.users.set(email, {
+      id: params.userId,
+      email,
+      passwordHash: params.passwordHash,
+      issuerId: params.issuerId,
+      displayName: params.displayName,
+      status: "ACTIVE",
+    });
+    return { ok: true };
+  }
+
+  async updateOrganizationSigningKey(
+    issuerId: string,
+    signingPublicKey: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord> {
+    const current = this.organizations.get(issuerId) ?? seedOrg;
+    if (!current) throw new Error(`Organization not found: ${issuerId}`);
+    const next: PartnerOrganizationRecord = { ...current, signingPublicKey };
+    this.organizations.set(issuerId, next);
+    return { ...next };
+  }
+
+  async updateOrganizationApiKey(
+    issuerId: string,
+    apiKeyHash: string,
+    apiKeyPrefix: string,
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<void> {
+    const current = this.organizations.get(issuerId) ?? seedOrg;
+    if (!current) throw new Error(`Organization not found: ${issuerId}`);
+    this.apiKeyHashes.set(issuerId, apiKeyHash);
+    this.organizations.set(issuerId, { ...current, apiKeyPrefix, hasApiKey: true });
+  }
+
+  async addOrganizationPolicyScope(
+    issuerId: string,
+    policy: { cohortAddress: string; courseId: string; policyVersion: "v1" | "v2" },
+    seedOrg?: PartnerOrganizationRecord,
+  ): Promise<PartnerOrganizationRecord> {
+    const current = this.organizations.get(issuerId) ?? seedOrg;
+    if (!current) throw new Error(`Organization not found: ${issuerId}`);
+    const next: PartnerOrganizationRecord = {
+      ...current,
+      allowedCohortAddresses: Array.from(
+        new Set([...current.allowedCohortAddresses, policy.cohortAddress]),
+      ),
+      allowedCourseIds: Array.from(new Set([...current.allowedCourseIds, policy.courseId])),
+      allowedPolicyVersions: Array.from(
+        new Set([...current.allowedPolicyVersions, policy.policyVersion]),
+      ),
+    };
+    this.organizations.set(issuerId, next);
+    return { ...next };
   }
 
   async findUserByEmail(email: string): Promise<PartnerUserRecord | null> {
@@ -835,6 +1187,47 @@ export async function createPartnerSession(
   };
 }
 
+async function lookupOrganization(
+  store: PartnerConsoleStore,
+  registry: B2bIssuerRegistry,
+  issuerId: string,
+): Promise<PartnerOrganizationRecord | null> {
+  const fromDb = await store.findOrganization(issuerId);
+  if (fromDb) return fromDb;
+  const fromEnv = await registry.getIssuer(issuerId);
+  if (!fromEnv) return null;
+  return {
+    issuerId: fromEnv.issuerId,
+    organizationName: fromEnv.label || fromEnv.issuerId,
+    description: "",
+    websiteUrl: null,
+    status: fromEnv.status,
+    signingPublicKey: fromEnv.publicKey || null,
+    apiKeyPrefix: null,
+    hasApiKey: true,
+    allowedClusters: [...fromEnv.allowedClusters],
+    allowedCohortAddresses: [...fromEnv.allowedCohortAddresses],
+    allowedCourseIds: [...fromEnv.allowedCourseIds],
+    allowedPolicyVersions: [...fromEnv.allowedPolicyVersions],
+    rejectionReason: null,
+    revokedAt: fromEnv.revokedAt,
+  };
+}
+
+function orgToIssuerRecord(org: PartnerOrganizationRecord): B2bIssuerRecord {
+  return {
+    issuerId: org.issuerId,
+    label: org.organizationName,
+    publicKey: org.signingPublicKey ?? "",
+    status: org.status === "ACTIVE" ? "ACTIVE" : "REVOKED",
+    revokedAt: org.revokedAt,
+    allowedClusters: [...org.allowedClusters],
+    allowedCohortAddresses: [...org.allowedCohortAddresses],
+    allowedCourseIds: [...org.allowedCourseIds],
+    allowedPolicyVersions: [...org.allowedPolicyVersions],
+  };
+}
+
 export async function createPartnerEmailSession(
   store: PartnerConsoleStore,
   registry: B2bIssuerRegistry,
@@ -863,11 +1256,11 @@ export async function createPartnerEmailSession(
     return fail(401, "UNAUTHENTICATED", "Invalid email or password.");
   }
 
-  const issuer = await registry.getIssuer(user.issuerId);
-  if (!issuer) {
+  const org = await lookupOrganization(store, registry, user.issuerId);
+  if (!org) {
     return fail(401, "UNAUTHENTICATED", "Invalid email or password.");
   }
-  if (issuer.status !== "ACTIVE") {
+  if (org.status === "REVOKED") {
     return fail(403, "ISSUER_REVOKED", "This issuer has been revoked.");
   }
 
@@ -907,21 +1300,21 @@ export async function createPartnerEmailSession(
   };
 }
 
-/** Resolves the session to its issuer + optional email, rejecting revoked issuers, disabled users, and removed keys. */
+/** Resolves the session to its organization + optional email, rejecting revoked issuers, disabled users, and removed keys. */
 export async function resolvePartnerSessionContext(
   store: PartnerConsoleStore,
   registry: B2bIssuerRegistry,
   cookieHeader: string | null,
   sessionSecret: string,
   now: Date = new Date(),
-): Promise<{ issuer: B2bIssuerRecord; email: string | null } | null> {
+): Promise<{ org: PartnerOrganizationRecord; issuer: B2bIssuerRecord; email: string | null } | null> {
   const token = extractPartnerSessionToken(cookieHeader);
   if (!token) return null;
   const tokenHash = hashSessionToken(token, sessionSecret);
   const session = await store.findActiveSession(tokenHash, now);
   if (!session) return null;
-  const issuer = await registry.getIssuer(session.issuerId);
-  if (issuer?.status !== "ACTIVE") {
+  const org = await lookupOrganization(store, registry, session.issuerId);
+  if (!org || org.status === "REVOKED") {
     await store.revokeSession(tokenHash, now);
     return null;
   }
@@ -931,16 +1324,17 @@ export async function resolvePartnerSessionContext(
       await store.revokeSession(tokenHash, now);
       return null;
     }
-    return { issuer, email: user.email };
+    return { org, issuer: orgToIssuerRecord(org), email: user.email };
   }
-  if (!session.publicKey || !isSignInAllowed(issuer, session.publicKey)) {
+  const envIssuer = await registry.getIssuer(session.issuerId);
+  if (!session.publicKey || !envIssuer || !isSignInAllowed(envIssuer, session.publicKey)) {
     await store.revokeSession(tokenHash, now);
     return null;
   }
-  return { issuer, email: null };
+  return { org, issuer: envIssuer, email: null };
 }
 
-/** Resolves the session to its issuer, rejecting revoked issuers and removed console keys. */
+/** Resolves the session to its active issuer, rejecting revoked/inactive issuers and removed console keys. */
 export async function resolvePartnerSession(
   store: PartnerConsoleStore,
   registry: B2bIssuerRegistry,
@@ -949,7 +1343,37 @@ export async function resolvePartnerSession(
   now: Date = new Date(),
 ): Promise<B2bIssuerRecord | null> {
   const resolved = await resolvePartnerSessionContext(store, registry, cookieHeader, sessionSecret, now);
-  return resolved ? resolved.issuer : null;
+  if (resolved?.org.status !== "ACTIVE") return null;
+  return resolved.issuer;
+}
+
+export function buildPartnerMeFromOrg(
+  org: PartnerOrganizationRecord,
+  cluster: "devnet",
+  email: string | null = null,
+): PartnerMeResponse {
+  const hasSigningKey = Boolean(org.signingPublicKey);
+  const hasPolicy = org.allowedCohortAddresses.length > 0 && org.allowedCourseIds.length > 0;
+  return {
+    issuerId: org.issuerId,
+    label: org.organizationName,
+    ...(email ? { email } : {}),
+    description: org.description || null,
+    websiteUrl: org.websiteUrl,
+    rejectionReason: org.status === "REJECTED" ? org.rejectionReason : null,
+    status: org.status,
+    cluster,
+    cohortAddresses: [...org.allowedCohortAddresses],
+    courseIds: [...org.allowedCourseIds],
+    setup: {
+      hasSigningKey,
+      signingPublicKey: org.signingPublicKey,
+      hasApiKey: org.hasApiKey,
+      apiKeyPrefix: org.apiKeyPrefix,
+      hasPolicy,
+      isComplete: org.status === "ACTIVE" && hasSigningKey && org.hasApiKey && hasPolicy,
+    },
+  };
 }
 
 export function buildPartnerMe(
@@ -957,15 +1381,26 @@ export function buildPartnerMe(
   cluster: "devnet",
   email: string | null = null,
 ): PartnerMeResponse {
-  return {
-    issuerId: issuer.issuerId,
-    label: issuer.label,
-    ...(email ? { email } : {}),
-    status: issuer.status,
+  return buildPartnerMeFromOrg(
+    {
+      issuerId: issuer.issuerId,
+      organizationName: issuer.label || issuer.issuerId,
+      description: "",
+      websiteUrl: null,
+      status: issuer.status,
+      signingPublicKey: issuer.publicKey || null,
+      apiKeyPrefix: null,
+      hasApiKey: true,
+      allowedClusters: [...issuer.allowedClusters],
+      allowedCohortAddresses: [...issuer.allowedCohortAddresses],
+      allowedCourseIds: [...issuer.allowedCourseIds],
+      allowedPolicyVersions: [...issuer.allowedPolicyVersions],
+      rejectionReason: null,
+      revokedAt: issuer.revokedAt,
+    },
     cluster,
-    cohortAddresses: [...issuer.allowedCohortAddresses],
-    courseIds: [...issuer.allowedCourseIds],
-  };
+    email,
+  );
 }
 
 export function parsePartnerListQuery(
@@ -1113,7 +1548,7 @@ function unavailable(message = "The partner console is temporarily unavailable."
   return apiError(503, "TEMPORARILY_UNAVAILABLE", message);
 }
 
-function loadDeps(injected?: PartnerRouteDeps): PartnerRouteDeps | null {
+export function loadPartnerDeps(injected?: PartnerRouteDeps): PartnerRouteDeps | null {
   if (injected) return injected;
   try {
     return buildLivePartnerDeps();
@@ -1122,8 +1557,16 @@ function loadDeps(injected?: PartnerRouteDeps): PartnerRouteDeps | null {
   }
 }
 
-function checkOrigin(request: NextRequest, deps: PartnerRouteDeps) {
+export function checkPartnerOrigin(request: NextRequest, deps: PartnerRouteDeps) {
   return verifyBrowserOrigin(request.headers, deps.protocolOrigin);
+}
+
+function loadDeps(injected?: PartnerRouteDeps): PartnerRouteDeps | null {
+  return loadPartnerDeps(injected);
+}
+
+function checkOrigin(request: NextRequest, deps: PartnerRouteDeps) {
+  return checkPartnerOrigin(request, deps);
 }
 
 async function readJson(request: NextRequest): Promise<{ ok: true; body: unknown } | { ok: false }> {
@@ -1137,7 +1580,7 @@ async function readJson(request: NextRequest): Promise<{ ok: true; body: unknown
 async function requireSessionContext(
   request: NextRequest,
   deps: PartnerRouteDeps,
-): Promise<{ issuer: B2bIssuerRecord; email: string | null } | NextResponse> {
+): Promise<{ org: PartnerOrganizationRecord; issuer: B2bIssuerRecord; email: string | null } | NextResponse> {
   const originCheck = checkOrigin(request, deps);
   if (!originCheck.ok) return apiError(400, "BAD_REQUEST", "Request origin is not allowed.");
   const resolved = await resolvePartnerSessionContext(
@@ -1153,11 +1596,27 @@ async function requireSessionContext(
   return resolved;
 }
 
+export async function requireActivePartnerOrganization(
+  request: NextRequest,
+  deps: PartnerRouteDeps,
+): Promise<{ org: PartnerOrganizationRecord; issuer: B2bIssuerRecord; email: string | null } | NextResponse> {
+  const resolved = await requireSessionContext(request, deps);
+  if (resolved instanceof NextResponse) return resolved;
+  if (resolved.org.status !== "ACTIVE") {
+    return apiError(
+      403,
+      "ISSUER_NOT_ACTIVE",
+      "Your organization must be approved by the Lock-In team before using this endpoint.",
+    );
+  }
+  return resolved;
+}
+
 async function requireIssuer(
   request: NextRequest,
   deps: PartnerRouteDeps,
 ): Promise<B2bIssuerRecord | NextResponse> {
-  const resolved = await requireSessionContext(request, deps);
+  const resolved = await requireActivePartnerOrganization(request, deps);
   return resolved instanceof NextResponse ? resolved : resolved.issuer;
 }
 
@@ -1304,7 +1763,7 @@ export async function respondToPartnerMe(
   try {
     const resolved = await requireSessionContext(request, deps);
     if (resolved instanceof NextResponse) return resolved;
-    return apiJson(buildPartnerMe(resolved.issuer, deps.cluster, resolved.email), 200);
+    return apiJson(buildPartnerMeFromOrg(resolved.org, deps.cluster, resolved.email), 200);
   } catch {
     return unavailable();
   }

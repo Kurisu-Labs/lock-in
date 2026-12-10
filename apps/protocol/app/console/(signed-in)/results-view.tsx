@@ -17,7 +17,7 @@ import {
   parseStatusFilter,
   shortKey,
 } from "../../../lib/console-api";
-import { useSignInRedirect } from "../_components/console-session";
+import { usePartner, useSignInRedirect } from "../_components/console-session";
 import { CopyKey } from "../_components/copy-key";
 import { RetryNotice } from "../_components/retry-notice";
 import { StatusBadge } from "../_components/status-badge";
@@ -46,6 +46,7 @@ function filterHref(status: TxStatus | null): string {
 }
 
 export function ResultsView() {
+  const partner = usePartner();
   const params = useSearchParams();
   const status = parseStatusFilter(params.get("status"));
   const redirectToSignIn = useSignInRedirect();
@@ -150,13 +151,24 @@ export function ResultsView() {
         {state.kind === "ready" && state.list.items.length === 0 ? (
           status === null ? (
             <div className="empty-state stack-sm">
-              <p className="h3">No results sent yet</p>
+              <p className="h3">
+                {partner.setup && !partner.setup.isComplete
+                  ? "Finish setting up your integration"
+                  : "No results sent yet"}
+              </p>
               <p className="prose meta">
-                Results appear here as soon as your platform sends a signed attestation to Lock-In.
+                {partner.setup && !partner.setup.isComplete
+                  ? "Register your Ed25519 signing key, generate an API key, and bind your Devnet commitment policy before sending results."
+                  : "Results appear here as soon as your platform sends a signed attestation to Lock-In."}
               </p>
-              <p>
-                <Link href="/docs#quickstart">Read the integration guide</Link>
-              </p>
+              <div className="btn-row">
+                <Link href="/console/setup" className="btn btn-primary btn-small">
+                  Open Setup
+                </Link>
+                <Link href="/docs#quickstart" className="btn btn-secondary btn-small">
+                  Integration guide
+                </Link>
+              </div>
             </div>
           ) : (
             <div className="empty-state stack-sm">
