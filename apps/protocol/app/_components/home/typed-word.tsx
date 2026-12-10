@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-const WORDS = ["cohorts", "bootcamps", "self-paced courses"] as const;
+const WORDS = ["cohorts", "bootcamps", "courses"] as const;
 const TYPE_MS = 70;
 const DELETE_MS = 40;
 const HOLD_MS = 1800;
