@@ -310,6 +310,11 @@ export interface components {
             rubricVersion: string;
             /** @description Relative URL for course content, quiz and rubric. */
             courseUrl: string;
+            assessment?: {
+                requiresArtifact: boolean;
+                passingScore: number;
+                totalQuestions: number;
+            };
             cohort: components["schemas"]["Cohort"];
         };
         Cohort: {

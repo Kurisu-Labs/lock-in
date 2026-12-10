@@ -13,6 +13,7 @@ import { formatUsdcAmount } from "../../../lib/format";
 import {
   SUBMISSION_FIXTURES,
   type CourseCatalogItem,
+  getEnrollmentWindow,
 } from "../../../lib/policy";
 import { TopNavBar } from "../../_components/app-shell";
 import { AlertIcon, CheckCircleIcon, LockIcon, UnlockIcon } from "../../_components/icons";
@@ -34,6 +35,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
     mode,
     course: liveCourse,
     scenario,
+    enrollmentPaused,
     submissionMockMode,
     completedModules,
     lastReceipt,
@@ -63,10 +65,14 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
   const course = mode === "live" ? liveCourse : courseItem.course;
   if (!course) return <CoursePolicyStatus title={courseItem.course.title} />;
   const { cohort } = course;
+  const assessment = course.assessment;
+  const quizOnly = assessment?.requiresArtifact === false;
   const principal = formatUsdcAmount(cohort.openingPreview.principal, cohort.decimals);
   const commitment = scenario.data?.commitment ?? null;
   const isSignedIn = scenario.status !== 401;
   const isUnavailable = scenario.status === 503;
+  const canStart = mode === "live" && !enrollmentPaused &&
+    getEnrollmentWindow(cohort, Date.now()) === "open" && (!isSignedIn || scenario.data?.canEnroll);
 
   const progressPercent = Math.round((completedModules.length / COURSE_MODULES.length) * 100);
   const allModulesDone = completedModules.length === COURSE_MODULES.length;
@@ -87,7 +93,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
       return;
     }
 
-    const trimmedUrl = artifactUrl.trim();
+    const trimmedUrl = quizOnly ? "" : artifactUrl.trim();
     if (trimmedUrl.length > 0 && !trimmedUrl.startsWith("https://")) {
       setSubmitError("Project link must start with https://");
       return;
@@ -152,8 +158,8 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
               View my progress
             </Link>
           ) : (
-            <Link href={courseItem.rulesPath} className="btn btn-secondary">
-              Rules &amp; deposit ({principal} Test USDC)
+            <Link href={courseItem.rulesPath} className={canStart ? "btn btn-primary" : "btn btn-secondary"}>
+              {canStart ? "Start course" : mode === "live" ? "View class rules" : `Rules & deposit (${principal} Test USDC)`}
             </Link>
           )}
         </div>
@@ -395,7 +401,12 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
           >
             <h2 className="section-h2">What you need to pass</h2>
 
-            <table className="ledger-table">
+            {quizOnly ? (
+              <p className="prose">
+                Answer at least {assessment.passingScore} of {assessment.totalQuestions} questions
+                correctly before your deadline. Your quiz is checked automatically.
+              </p>
+            ) : <table className="ledger-table">
               <thead>
                 <tr>
                   <th>Part</th>
@@ -412,7 +423,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table>}
 
             <div className="action-row">
               <Link href={courseItem.rulesPath} className="btn btn-primary">
@@ -440,7 +451,9 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
               <div className="stack-md">
                 <h2 className="section-h2">Sign in to submit work</h2>
                 <p className="prose">
-                  Sign in with your invited account to submit your graded quiz and project link.
+                  {quizOnly
+                    ? "Sign in with your invited wallet to submit the graded quiz."
+                    : "Sign in with your invited wallet to submit the graded quiz and project link."}
                 </p>
                 <div className="action-row">
                   <button
@@ -601,7 +614,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                   </fieldset>
                 ))}
 
-                <div className="field-group">
+                {!quizOnly && <div className="field-group">
                   <label htmlFor="artifact-url" className="field-label">
                     Project link (https://)
                   </label>
@@ -616,7 +629,7 @@ export function CourseWorkspace({ courseItem }: { courseItem: CourseCatalogItem 
                   <span className="meta-text">
                     Share a public https:// link so a reviewer can verify your work.
                   </span>
-                </div>
+                </div>}
 
                 {submitError && (
                   <div className="callout-danger stack-sm" role="alert">

@@ -627,6 +627,19 @@ components:
           type: string
           pattern: '^/courses/[a-z0-9-]+$'
           description: Relative URL for course content, quiz and rubric.
+        assessment:
+          type: object
+          additionalProperties: false
+          required: [requiresArtifact, passingScore, totalQuestions]
+          properties:
+            requiresArtifact:
+              type: boolean
+            passingScore:
+              type: integer
+              minimum: 1
+            totalQuestions:
+              type: integer
+              minimum: 1
         cohort:
           $ref: '#/components/schemas/Cohort'
     Cohort:
