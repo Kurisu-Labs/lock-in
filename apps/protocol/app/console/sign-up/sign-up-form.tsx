@@ -26,6 +26,18 @@ export function SignUpForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    void consoleApi.me().then((result) => {
+      if (!cancelled && result.kind === "ok") {
+        router.replace("/console");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 

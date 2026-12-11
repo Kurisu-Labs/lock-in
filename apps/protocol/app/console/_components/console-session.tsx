@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { type PartnerMe, consoleApi, signInPath } from "../../../lib/console-api";
 import { AppSidebar } from "../../_components/app-sidebar";
 import { CheckIcon, ChecklistIcon, SlidersIcon } from "../../_components/icons";
@@ -32,9 +32,11 @@ export function useConsoleSession(): ConsoleSessionContextValue {
 export function useSignInRedirect(): () => void {
   const router = useRouter();
   const pathname = usePathname() ?? "/console";
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   return useCallback(() => {
-    router.replace(signInPath(`${pathname}${window.location.search}`));
-  }, [router, pathname]);
+    router.replace(signInPath(`${pathnameRef.current}${window.location.search}`));
+  }, [router]);
 }
 
 type State =

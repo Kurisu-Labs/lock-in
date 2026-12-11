@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import lockInLogo from "../../../../design-system/assets/lock-in-logo.png";
+import { consoleApi } from "../../lib/console-api";
 
 const NAV = [
   { href: "/", label: "Protocol" },
@@ -35,13 +36,28 @@ function NavLinks({ pathname }: { pathname: string }) {
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hasPartnerSession, setHasPartnerSession] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Inside the Console and Admin the sidebar holds the account; the header keeps only the brand.
+  const inWorkspace = pathname.startsWith("/console") || pathname.startsWith("/admin");
 
   // Close the mobile menu after navigating.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on every route change
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (inWorkspace) return;
+    let cancelled = false;
+    void consoleApi.me().then((result) => {
+      if (!cancelled) setHasPartnerSession(result.kind === "ok");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [inWorkspace]);
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -57,9 +73,11 @@ export function SiteHeader() {
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen, closeMenu]);
 
-  // Inside the Console and Admin the sidebar holds the account; the header keeps only the brand.
-  const inWorkspace = pathname.startsWith("/console") || pathname.startsWith("/admin");
-  const authLinks = inWorkspace ? null : (
+  const authLinks = inWorkspace ? null : hasPartnerSession ? (
+    <Link href="/console" className="btn btn-primary btn-small">
+      Console
+    </Link>
+  ) : (
     <>
       <Link href="/console/sign-in" className="btn btn-tertiary btn-small">
         Sign in

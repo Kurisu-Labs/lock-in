@@ -24,6 +24,18 @@ export function SignInForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    void consoleApi.me().then((result) => {
+      if (!cancelled && result.kind === "ok") {
+        router.replace(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [router, next]);
+
+  useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 
