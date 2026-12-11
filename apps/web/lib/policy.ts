@@ -30,6 +30,16 @@ export function isFinalOrSettled(
   );
 }
 
+export function canClaimLateReviewRefund(
+  commitment: Pick<Commitment, "state" | "reviewDueAt" | "appealReviewDueAt">,
+  nowMs: number | null,
+): boolean {
+  const deadline = commitment.state === "ACTIVE"
+    ? commitment.reviewDueAt
+    : commitment.state === "APPEALED" ? commitment.appealReviewDueAt : null;
+  return deadline !== null && nowMs !== null && nowMs >= Date.parse(deadline);
+}
+
 export const SETTLEMENT_POLICY = settlementFixtures.policy;
 export const SETTLEMENT_CASES = settlementFixtures.cases;
 export const COURSE_DATA = httpFixtures.course.response.body as Course;

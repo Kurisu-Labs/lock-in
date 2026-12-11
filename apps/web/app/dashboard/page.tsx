@@ -11,6 +11,7 @@ import {
 import {
   PUBLISHED_COURSES,
   SIM_REFERENCE_NOW,
+  canClaimLateReviewRefund,
   getEnrolledCourses,
   isFinalOrSettled,
 } from "../../lib/policy";
@@ -64,7 +65,7 @@ export default function DashboardPage() {
     simulateRetrySync,
   } = useMockApp();
 
-  const updatesLiveClock = mode === "live" && Boolean(liveCourse?.cohort.selfPaced);
+  const updatesLiveClock = mode === "live" && Boolean(scenario.data?.commitment);
   const [nowMs, setNowMs] = useState<number | null>(() =>
     mode === "mock" ? new Date(SIM_REFERENCE_NOW).getTime() : null,
   );
@@ -285,10 +286,9 @@ export default function DashboardPage() {
               commitment.appealClosesAt !== null &&
               nowMs !== null &&
               nowMs >= new Date(commitment.appealClosesAt).getTime();
-            const isSelfPacedReviewOverdue =
-              Boolean(cohort.selfPaced) &&
-              nowMs !== null &&
-              nowMs >= new Date(commitment.reviewDueAt).getTime();
+            const canClaimTimeoutRefund = canClaimLateReviewRefund(commitment, nowMs);
+            const isSelfPacedReviewOverdue = Boolean(cohort.selfPaced) && canClaimTimeoutRefund;
+            const canShowRecovery = mode === "mock" || canClaimTimeoutRefund;
             const canFinalizePool = canFinalizeBonusPoolNow({
               enrollmentClosesAt: cohort.enrollmentClosesAt,
               bonusPool: cohort.bonusPool,
@@ -434,6 +434,12 @@ export default function DashboardPage() {
                         reviewed within <strong>{formatDurationFriendly(cohort.reviewSeconds)}</strong>.
                         If the review is late, you can claim a full refund.
                       </p>
+                      <dl className="kv-list">
+                        <div className="kv-row">
+                          <dt>Decision expected by</dt>
+                          <dd><DeadlineValue iso={commitment.reviewDueAt} /></dd>
+                        </div>
+                      </dl>
                       <div className="action-row">
                         <button
                           type="button"
@@ -444,14 +450,16 @@ export default function DashboardPage() {
                           <RefreshIcon width={16} height={16} />
                           <span>Refresh status</span>
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={simulateTimeoutRefund}
-                          disabled={isBusy}
-                        >
-                          Claim late-review refund
-                        </button>
+                        {canShowRecovery && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={simulateTimeoutRefund}
+                            disabled={isBusy}
+                          >
+                            Claim late-review refund
+                          </button>
+                        )}
                       </div>
                     </>
                   )}
@@ -547,14 +555,16 @@ export default function DashboardPage() {
                           <RefreshIcon width={16} height={16} />
                           <span>Refresh status</span>
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={simulateTimeoutRefund}
-                          disabled={isBusy}
-                        >
-                          Claim late-review refund
-                        </button>
+                        {canShowRecovery && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={simulateTimeoutRefund}
+                            disabled={isBusy}
+                          >
+                            Claim late-review refund
+                          </button>
+                        )}
                       </div>
                     </>
                   )}

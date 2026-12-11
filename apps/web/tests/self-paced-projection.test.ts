@@ -16,6 +16,7 @@ import {
 } from "@solana/web3.js";
 import type { LockIn } from "../../../contracts/anchor/lock_in";
 import lockInIdl from "../../../contracts/anchor/lock_in.json";
+import { canClaimLateReviewRefund } from "../lib/policy";
 import { getMyCommitmentProjection } from "../lib/server/commitment-service";
 import { getPublishedCourse } from "../lib/server/course-service";
 import { toRfc3339Seconds, uuidToBytes16 } from "../lib/server/crypto";
@@ -491,4 +492,25 @@ test("open courses enroll without permits and track fixed rewards independently 
     });
   }
   assert.equal(bonusRead.mock.callCount(), 0);
+});
+
+test("late-review refunds require the current review deadline to have passed", () => {
+  const active = {
+    state: "ACTIVE" as const,
+    reviewDueAt: "2027-01-05T13:00:00Z",
+    appealReviewDueAt: null,
+  };
+  const deadline = Date.parse(active.reviewDueAt);
+  assert.equal(canClaimLateReviewRefund(active, null), false);
+  assert.equal(canClaimLateReviewRefund(active, deadline - 1), false);
+  assert.equal(canClaimLateReviewRefund(active, deadline), true);
+
+  const appealed = { ...active, state: "APPEALED" as const, appealReviewDueAt: "2027-01-05T13:05:00Z" };
+  const appealDeadline = Date.parse(appealed.appealReviewDueAt);
+  assert.equal(canClaimLateReviewRefund(appealed, deadline), false);
+  assert.equal(canClaimLateReviewRefund(appealed, appealDeadline), true);
+  assert.equal(canClaimLateReviewRefund({ ...appealed, appealReviewDueAt: null }, appealDeadline), false);
+  for (const state of ["PROVISIONAL_FAIL", "FINAL", "SETTLED"] as const) {
+    assert.equal(canClaimLateReviewRefund({ ...appealed, state }, appealDeadline), false);
+  }
 });
