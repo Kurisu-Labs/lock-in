@@ -22,6 +22,8 @@ import { CopyKey } from "../_components/copy-key";
 import { RetryNotice } from "../_components/retry-notice";
 import { StatusBadge } from "../_components/status-badge";
 
+import { DemoPassForm } from "./demo-pass-form";
+
 const PAGE_SIZE = 50;
 const FILTERS: { value: TxStatus | null; label: string }[] = [
   { value: null, label: "All" },
@@ -133,6 +135,8 @@ export function ResultsView() {
           </h1>
           <p className="meta">Every learner result you sent, newest first.</p>
         </div>
+
+        <DemoPassForm />
 
         <nav aria-label="Filter by execution status">
           <ul className="stat-filters">

@@ -803,6 +803,85 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /v1/partner/demo-pass:
+    get:
+      tags: [Partner]
+      operationId: getPartnerDemoPassOptions
+      summary: List the wallets available to the configured Devnet rehearsal account.
+      security:
+        - partnerSession: []
+      responses:
+        '200':
+          description: The approved Devnet rehearsal wallet list.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [wallets]
+                properties:
+                  wallets:
+                    type: array
+                    minItems: 1
+                    maxItems: 10
+                    items:
+                      $ref: '#/components/schemas/PublicKey'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
+    post:
+      tags: [Partner]
+      operationId: sendPartnerDemoPass
+      summary: Send a signed PASS for an allowlisted Devnet rehearsal wallet.
+      security:
+        - partnerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [wallet]
+              properties:
+                wallet:
+                  $ref: '#/components/schemas/PublicKey'
+      responses:
+        '200':
+          description: Existing decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2bAttestationDecisionResponse'
+        '201':
+          description: The worker can now process the signed result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/B2bAttestationDecisionResponse'
+        '400':
+          $ref: '#/components/responses/PrivateCourseError'
+        '401':
+          $ref: '#/components/responses/PrivateCourseError'
+        '403':
+          $ref: '#/components/responses/PrivateCourseError'
+        '404':
+          $ref: '#/components/responses/PrivateCourseError'
+        '409':
+          $ref: '#/components/responses/PrivateCourseError'
+        '422':
+          $ref: '#/components/responses/PrivateCourseError'
+        '429':
+          $ref: '#/components/responses/PrivateCourseError'
+        '503':
+          $ref: '#/components/responses/PrivateCourseError'
   /v1/partner/attestations:
     get:
       tags: [Partner]
@@ -2618,6 +2697,7 @@ components:
             - ATTESTATION_EXECUTION_FAILED
             - ATTESTATION_EXPIRED
             - ATTESTATION_NOT_FOUND
+            - DEMO_PASS_UNAVAILABLE
             - CHALLENGE_INVALID
             - CHALLENGE_LOCKED
             - CHALLENGE_NOT_FOUND

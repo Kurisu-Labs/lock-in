@@ -34,6 +34,14 @@ npm run worker -- --once
 5. Poll `GET /v1/internal/b2b/attestations/{issuerId}/{decisionId}` with `X-LockIn-Internal-Key`:
    - Confirm `txStatus: "CONFIRMED"`, non-null `txSignature` and `confirmedAt`, raw partner `reason` (no `[b2b:...]` prefix), and `errorCode: null`.
 
+## Run a live Console rehearsal
+
+Set the sensitive `LOCKIN_DEVNET_DEMO_PASS_JSON` environment variable in the Learn server for a time-limited rehearsal. Include `issuerId`, the exact partner account `email`, the configured Learn `policy` address, up to ten `wallets` (public keys), `expiresAt` as an ISO 8601 UTC time, and the dedicated partner `signingSeedHex` (32 bytes encoded as hex). The registered partner signing public key must match the seed. Remove or expire the configuration after the rehearsal.
+
+Only that Console account sees **Send a Devnet demo result**. Lock Test USDC from an approved wallet before clicking **Send PASS**. The server signs and records a queued attestation using the normal partner verifier. **Results** shows the transaction once the worker confirms it.
+
+Keep the Solana verifier and relayer credentials on the worker host. With the chosen Devnet policy and grading configuration, run the worker for the rehearsal window with `npm run worker -- --interval-seconds 15`. The worker covers both the on-chain decision and the settlement. Start it before opening the demo and stop it after the rehearsal.
+
 ## Verification status (December 10, 2026)
 
 - `npm run check`, 90 web tests, the repo-local B2B demo, and a live-mode Next.js build passed on `d617540`.

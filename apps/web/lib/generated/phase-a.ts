@@ -413,6 +413,24 @@ export interface paths {
         patch: operations["updatePartnerPolicyScope"];
         trace?: never;
     };
+    "/v1/partner/demo-pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the wallets available to the configured Devnet rehearsal account. */
+        get: operations["getPartnerDemoPassOptions"];
+        put?: never;
+        /** Send a signed PASS for an allowlisted Devnet rehearsal wallet. */
+        post: operations["sendPartnerDemoPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/partner/attestations": {
         parameters: {
             query?: never;
@@ -1147,7 +1165,7 @@ export interface components {
         } & (unknown & unknown);
         Error: {
             /** @enum {unknown} */
-            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "EMAIL_ALREADY_REGISTERED" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_ACTIVE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "ISSUER_STATUS_CONFLICT" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
+            code: "BAD_REQUEST" | "UNAUTHENTICATED" | "ATTESTATION_CONFLICT" | "ATTESTATION_EXECUTION_FAILED" | "ATTESTATION_EXPIRED" | "ATTESTATION_NOT_FOUND" | "DEMO_PASS_UNAVAILABLE" | "CHALLENGE_INVALID" | "CHALLENGE_LOCKED" | "CHALLENGE_NOT_FOUND" | "COHORT_NOT_FOUND" | "COMMITMENT_ALREADY_DECIDED" | "COMMITMENT_NOT_ACTIVE" | "COMMITMENT_NOT_FOUND" | "COURSE_LOCKED" | "COURSE_NOT_FOUND" | "CREDENTIAL_FORBIDDEN" | "CREDENTIAL_ISSUANCE_IN_PROGRESS" | "EMAIL_ALREADY_REGISTERED" | "INVALID_ATTESTATION_SIGNATURE" | "ISSUER_NOT_ACTIVE" | "ISSUER_NOT_REGISTERED" | "ISSUER_REVOKED" | "ISSUER_STATUS_CONFLICT" | "POLICY_MISMATCH" | "SUBMISSION_CLOSED" | "RETAKE_NOT_AVAILABLE" | "ATTEMPT_LIMIT_REACHED" | "IDEMPOTENCY_CONFLICT" | "RATE_LIMITED" | "TEMPORARILY_UNAVAILABLE";
             message: string;
         };
     };
@@ -1868,6 +1886,76 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    getPartnerDemoPassOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The approved Devnet rehearsal wallet list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        wallets: components["schemas"]["PublicKey"][];
+                    };
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
+        };
+    };
+    sendPartnerDemoPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    wallet: components["schemas"]["PublicKey"];
+                };
+            };
+        };
+        responses: {
+            /** @description Existing decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2bAttestationDecisionResponse"];
+                };
+            };
+            /** @description The worker can now process the signed result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2bAttestationDecisionResponse"];
+                };
+            };
+            400: components["responses"]["PrivateCourseError"];
+            401: components["responses"]["PrivateCourseError"];
+            403: components["responses"]["PrivateCourseError"];
+            404: components["responses"]["PrivateCourseError"];
+            409: components["responses"]["PrivateCourseError"];
+            422: components["responses"]["PrivateCourseError"];
+            429: components["responses"]["PrivateCourseError"];
+            503: components["responses"]["PrivateCourseError"];
         };
     };
     listPartnerAttestations: {

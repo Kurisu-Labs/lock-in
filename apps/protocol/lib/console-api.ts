@@ -203,6 +203,15 @@ export const consoleApi = {
     const suffix = query.toString();
     return call<ResultList>(`/v1/partner/attestations${suffix ? `?${suffix}` : ""}`);
   },
+  demoPassOptions() {
+    return call<{ wallets: string[] }>("/v1/partner/demo-pass");
+  },
+  sendDemoPass(wallet: string) {
+    return call<{ decisionId: string }>("/v1/partner/demo-pass", {
+      method: "POST",
+      body: JSON.stringify({ wallet }),
+    });
+  },
   detail(decisionId: string) {
     return call<ResultDetail>(`/v1/partner/attestations/${encodeURIComponent(decisionId)}`);
   },

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { NextRequest } from "next/server";
+import { deriveEd25519PublicKeyBase58 } from "../lib/b2b/attestation";
 import {
   type B2bVerifierDeps,
   MemoryB2bAttestationStore,
@@ -11,6 +12,7 @@ import {
   verifyPerIssuerB2bApiKey,
 } from "../lib/server/b2b-verifier";
 import { MemoryRateLimitStore } from "../lib/server/http";
+import { respondToPartnerDemoPass } from "../lib/server/partner-demo-pass";
 import {
   MemoryPartnerConsoleStore,
   type PartnerRouteDeps,
@@ -24,6 +26,7 @@ import {
   respondToPartnerUpdateSigningKey,
 } from "../lib/server/partner-onboarding";
 import type { ChainClient } from "../lib/server/solana";
+import { FakeChainClient, createActiveCommitment, createTestCohortAndConfig, createTestWallet } from "./helpers";
 
 const DUMMY_CHAIN: ChainClient = {
   async getCohort() {
@@ -338,4 +341,78 @@ test("Per-issuer API key authorizes B2B attestation endpoints for its own active
     { internalApiKey: "different-global-internal-key", issuerRegistry: registry },
   );
   assert.equal(statusCrossIssuer.status, 401);
+});
+
+test("Devnet Send PASS signs a queued result only for the configured partner and demo wallet", async () => {
+  const { store, deps: partner } = createHarness();
+  const { cohort, config: courseConfig } = createTestCohortAndConfig();
+  cohort.openCourse = { bonus: BigInt(2_000_000), canReserveBonus: true };
+  const wallet = createTestWallet().address;
+  const commitment = createActiveCommitment(cohort, wallet);
+  const chain = new FakeChainClient(cohort, commitment.lockedAt + 10);
+  chain.commitments.set(wallet, commitment);
+  const email = "rehearsal@example.test";
+  const origin = partner.protocolOrigin;
+  const register = await respondToPartnerRegister(new NextRequest(`${origin}/v1/partner/auth/register`, {
+    method: "POST",
+    headers: { origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: "synthetic-password", organizationName: "Devnet Rehearsal" }),
+  }), partner);
+  assert.equal(register.status, 201);
+  const { issuerId } = await register.json();
+  const cookie = register.headers.get("set-cookie")?.split(";")[0] ?? "";
+  assert.ok(cookie);
+  const org = await store.findOrganization(issuerId);
+  assert.ok(org);
+
+  const signingSeed = Buffer.alloc(32, 7);
+  const signingPublicKey = deriveEd25519PublicKeyBase58(signingSeed);
+  store.seedOrganization({
+    ...org, status: "ACTIVE", signingPublicKey, hasApiKey: true,
+    allowedCohortAddresses: [cohort.cohortAddress], allowedCourseIds: [courseConfig.course.courseId],
+    allowedPolicyVersions: ["v1"],
+  });
+  const verifier: B2bVerifierDeps = {
+    cluster: "devnet", chainClient: chain,
+    issuerRegistry: new MemoryB2bIssuerRegistry([{
+      issuerId, label: "Devnet Rehearsal", status: "ACTIVE", publicKey: signingPublicKey, revokedAt: null,
+      allowedClusters: ["devnet"], allowedCourseIds: [courseConfig.course.courseId],
+      allowedCohortAddresses: [cohort.cohortAddress], allowedPolicyVersions: ["v1"],
+    }]),
+    store: new MemoryB2bAttestationStore(),
+    executor: {
+      verifierWallet: cohort.verifier,
+      async executeDecision() { return { txStatus: "PENDING", txSignature: null }; },
+    },
+    resolveApprovedCourseIdForCohort: () => courseConfig.course.courseId,
+    now: () => new Date(chain.nowUnix * 1000),
+  };
+  const config = { issuerId, email, policy: cohort.cohortAddress, wallets: [wallet], signingSeed };
+  const deps = { partner, verifier, config, verifyDevnet: async () => true };
+  function request(wallet?: string, requestOrigin = origin) {
+    return new NextRequest(`${origin}/v1/partner/demo-pass`, {
+      method: wallet ? "POST" : "GET",
+      headers: { origin: requestOrigin, cookie, "Content-Type": "application/json" },
+      body: wallet ? JSON.stringify({ wallet }) : undefined,
+    });
+  }
+
+  const options = await respondToPartnerDemoPass(request(), deps);
+  assert.equal(options.status, 200);
+  assert.deepEqual(await options.json(), { wallets: [wallet] });
+  assert.equal((await respondToPartnerDemoPass(request(wallet, "https://wrong.example"), deps)).status, 400);
+  assert.equal((await respondToPartnerDemoPass(request(createTestWallet().address), deps)).status, 400);
+  assert.equal((await respondToPartnerDemoPass(request(wallet), {
+    ...deps, config: { ...config, email: "another@example.test" },
+  })).status, 404);
+  assert.equal((await respondToPartnerDemoPass(request(wallet), {
+    ...deps, verifyDevnet: async () => false,
+  })).status, 404);
+
+  const accepted = await respondToPartnerDemoPass(request(wallet), deps);
+  assert.equal(accepted.status, 201, JSON.stringify(await accepted.clone().json()));
+  const result = await accepted.json();
+  assert.equal(result.txStatus, "PENDING");
+  assert.equal(result.commitmentAddress, commitment.address);
+  assert.equal((await respondToPartnerDemoPass(request(wallet), deps)).status, 409);
 });

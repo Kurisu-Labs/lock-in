@@ -2566,5 +2566,47 @@
         }
       }
     }
+  },
+  "partnerDemoPassOptions": {
+    "operationId": "getPartnerDemoPassOptions",
+    "response": {
+      "status": 200,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "wallets": [
+          "FEVhqn1vSjixwMr7T6Rj1t3R3CGD1DcJoHMw9kTGDJXW"
+        ]
+      }
+    }
+  },
+  "partnerDemoPassAccepted": {
+    "operationId": "sendPartnerDemoPass",
+    "request": {
+      "body": {
+        "wallet": "FEVhqn1vSjixwMr7T6Rj1t3R3CGD1DcJoHMw9kTGDJXW"
+      }
+    },
+    "response": {
+      "status": 201,
+      "headers": {
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "status": "ACCEPTED",
+        "replayed": false,
+        "decisionId": "4c2a7e10-8b14-4d6f-9c21-1f8e4a3b5c01",
+        "reviewDecisionId": "b8c4e5f1-2345-4678-9abc-def012345678",
+        "issuerId": "partner-solana-guild-devnet",
+        "commitmentAddress": "7G8H9J1K2L3M4N5P6Q7R8S9T1U2V3W4X5Y6Z7A8B9C1D",
+        "outcome": "PASS",
+        "action": "RECORD_PASS",
+        "txStatus": "PENDING",
+        "txSignature": null,
+        "canonicalHash": "98a5dab93bce8395d634870fc16b68719bb5b96c24e2f37d2e62c1351745c984",
+        "recordedAt": "2027-01-14T12:10:00Z"
+      }
+    }
   }
 }
