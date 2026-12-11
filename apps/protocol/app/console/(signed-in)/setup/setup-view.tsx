@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useId, useState } from "react";
 import { consoleApi } from "../../../../lib/console-api";
-import { buildSdkSnippet } from "../../../../lib/site";
+import { KEYGEN_CLI, buildSdkSnippet } from "../../../../lib/site";
 import { CheckIcon } from "../../../_components/icons";
 import { CodeBlock } from "../../../_components/code-block";
 import { useConsoleSession, useSignInRedirect } from "../../_components/console-session";
@@ -192,6 +192,18 @@ export function SetupView() {
                     disabled={savingKey}
                   />
                 </div>
+                <details className="details-box">
+                  <summary className="details-summary">How to generate a signing key</summary>
+                  <div className="details-body">
+                    <div className="stack-sm">
+                      <CodeBlock label="Solana CLI" code={KEYGEN_CLI} copyable />
+                      <p className="meta">
+                        Paste only the public key here. Keep the secret key on your backend.{" "}
+                        <Link href="/docs#keygen">Node.js and SDK loading</Link>
+                      </p>
+                    </div>
+                  </div>
+                </details>
                 <div className="btn-row">
                   <button type="submit" className="btn btn-primary" disabled={savingKey}>
                     {savingKey ? "Saving key…" : "Save signing key"}

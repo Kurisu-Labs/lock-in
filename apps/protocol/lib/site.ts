@@ -201,3 +201,19 @@ export const CURL_SNIPPET = `curl -X POST "$LOCKIN_API_URL/v1/internal/b2b/attes
   -H "content-type: application/json" \\
   -H "x-lockin-internal-key: $LOCKIN_PARTNER_API_KEY" \\
   -d @signed-attestation.json`;
+
+/** Generating a dedicated Ed25519 signing keypair, shown in Docs and Console setup. */
+export const KEYGEN_CLI = `solana-keygen new --no-bip39-passphrase -o partner-signing-key.json
+solana-keygen pubkey partner-signing-key.json`;
+
+export const KEYGEN_NODE = `import { Keypair } from "@solana/web3.js";
+
+const keypair = Keypair.generate();
+console.log(keypair.publicKey.toBase58()); // paste into Console setup
+// Store keypair.secretKey on your backend only, e.g. in your secrets manager.`;
+
+export const KEYGEN_LOAD = `import { readFileSync } from "node:fs";
+
+// The SDK takes the 32-byte seed: the first half of a Solana secret key.
+const secretKey = Uint8Array.from(JSON.parse(readFileSync("partner-signing-key.json", "utf8")));
+const privateKey = secretKey.slice(0, 32);`;

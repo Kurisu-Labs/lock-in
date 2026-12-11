@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { CURL_SNIPPET, REPO_URL, buildSdkSnippet, repoDoc } from "../../lib/site";
+import {
+  CURL_SNIPPET,
+  KEYGEN_CLI,
+  KEYGEN_LOAD,
+  KEYGEN_NODE,
+  REPO_URL,
+  buildSdkSnippet,
+  repoDoc,
+} from "../../lib/site";
 import { CodeBlock } from "../_components/code-block";
 import {
   BookIcon,
@@ -367,6 +375,26 @@ export default function DocsPage() {
                 </span>
               </li>
             </ul>
+            <div className="stack-sm" id="keygen">
+              <h3 className="h3">Generate a signing key</h3>
+              <p className="meta">
+                Create a keypair just for Lock-In. Paste only the Base58 public key into Console
+                setup. Keep the secret key on your backend and never send it to Lock-In.
+              </p>
+              <CodeBlock label="Solana CLI" code={KEYGEN_CLI} copyable />
+              <details className="details-box">
+                <summary className="details-summary">Node.js instead of the CLI</summary>
+                <div className="details-body">
+                  <CodeBlock label="@solana/web3.js" code={KEYGEN_NODE} copyable />
+                </div>
+              </details>
+              <details className="details-box">
+                <summary className="details-summary">Load the key into the SDK</summary>
+                <div className="details-body">
+                  <CodeBlock label="Pass this as privateKey" code={KEYGEN_LOAD} copyable />
+                </div>
+              </details>
+            </div>
           </section>
 
           <section id="send" className="doc-section stack-md" aria-labelledby="send-h">
@@ -409,7 +437,9 @@ export default function DocsPage() {
             </div>
             <details className="details-box">
               <summary className="details-summary">Canonical bytes that get signed</summary>
-              <CodeBlock label="Signed bytes, one field per line" code={CANONICAL} />
+              <div className="details-body">
+                <CodeBlock label="Signed bytes, one field per line" code={CANONICAL} />
+              </div>
             </details>
           </section>
 
@@ -472,7 +502,9 @@ export default function DocsPage() {
             <CodeBlock label="Terminal" code={QUICKSTART} copyable />
             <details className="details-box">
               <summary className="details-summary">Example output</summary>
-              <CodeBlock label="Output" code={DEMO_OUTPUT} />
+              <div className="details-body">
+                <CodeBlock label="Output" code={DEMO_OUTPUT} />
+              </div>
             </details>
             <ul className="ref-links">
               <li>
