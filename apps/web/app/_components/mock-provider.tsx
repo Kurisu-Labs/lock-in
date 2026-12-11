@@ -1,6 +1,6 @@
 "use client";
 
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -50,6 +50,7 @@ import {
   type ScenarioId,
   type SubmissionMockMode,
   type SubmissionReceipt,
+  canClaimLateReviewRefund,
   getScenario,
   isFinalOrSettled,
 } from "../../lib/policy";
@@ -598,7 +599,25 @@ export function MockProvider({ children }: { children: ReactNode }) {
 
   const simulateTimeoutRefund = useCallback(() => {
     if (APP_MODE === "live") {
-      void runLiveChainTx(async (wallet, _connection, cohort) => buildCancelTimedOutTransaction(cohort, wallet));
+      void runLiveChainTx(async (wallet, connection, cohort) => {
+        const current = await apiGetMyCommitment();
+        if (!current.ok) throw new Error(current.error.message);
+        const commitment = current.data.commitment;
+        if (current.data.wallet !== wallet || commitment?.cohortId !== cohort.cohortId) {
+          throw new Error("Refresh your learning progress before requesting a refund.");
+        }
+        if (commitment.state !== "ACTIVE" && commitment.state !== "APPEALED") {
+          await refreshLiveState();
+          throw new Error("A review decision is already available. Check the current result.");
+        }
+        const clock = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY, "confirmed");
+        if (!clock || clock.data.length < 40) throw new Error("Could not check the Solana review deadline.");
+        const chainNowMs = Number(new DataView(clock.data.buffer, clock.data.byteOffset).getBigInt64(32, true)) * 1000;
+        if (!canClaimLateReviewRefund(commitment, chainNowMs)) {
+          throw new Error("The review deadline has not passed. Check again after the deadline.");
+        }
+        return buildCancelTimedOutTransaction(cohort, wallet);
+      });
       return;
     }
 
@@ -608,7 +627,7 @@ export function MockProvider({ children }: { children: ReactNode }) {
       setIsBusy(false);
       setScenarioIdState("reviewTimedOut");
     }, 360);
-  }, [clearTimers, runLiveChainTx, schedule]);
+  }, [clearTimers, refreshLiveState, runLiveChainTx, schedule]);
 
   const simulateRetrySync = useCallback(() => {
     setActionError(null);
