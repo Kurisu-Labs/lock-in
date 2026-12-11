@@ -1,7 +1,7 @@
 // Every external fact on the Protocol site comes from this file, with its source.
 
 export const REPO_URL = "https://github.com/Kurisu-Labs/lock-in";
-export const LEARN_URL = "https://lock-in-omega-ten.vercel.app/courses";
+export const LEARN_URL = "https://learn-lock-in.vercel.app/courses";
 export const PROGRAM_ID = "Cgfax19CNsKFXJnn4JdJS7JmjdPoze4kq7V77pqXcdBM";
 
 export function repoDoc(path: string): string {

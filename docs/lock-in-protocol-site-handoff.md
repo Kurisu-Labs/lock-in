@@ -20,7 +20,7 @@ Use **Protocol**, **Showcase**, and **Docs** as the public navigation. Make **Re
 ## Start here
 
 1. Create the Protocol homepage. Describe the organizer's job in plain terms. Set commitment rules, receive a verified result, and settle according to those rules. Link to the integration docs and Learn.
-2. Add `/showcase`. Show Lock-In Learn as the first consumer. **Try Lock-In Learn** should open [the current Learn deployment](https://lock-in-omega-ten.vercel.app/courses). Add an external card when the partner and its link are confirmed.
+2. Add `/showcase`. Show Lock-In Learn as the first consumer. **Try Lock-In Learn** should open [the current Learn deployment](https://learn-lock-in.vercel.app/courses). Add an external card when the partner and its link are confirmed.
 3. Add `/docs`. Publish a short overview and a repo-local quickstart adapted from the [internal integrator guide](lock-in-b4-03-b2b-integrator-guide-and-phase-c-notes.md). The quickstart runs after cloning and installing with `npm ci`. Use `npm run demo:b2b` for the in-memory simulation. The deployed attestation endpoint returns 503 until its verifier worker can execute decisions.
 4. Leave the console out of the first release. Once the integration works on Devnet, add a signed-in `/console` with a commitment list and detail view. Start with result, refund, and bonus status. Enforce program ownership on the server before a partner can see its records.
 
